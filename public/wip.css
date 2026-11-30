@@ -195,3 +195,13 @@ html:not([data-tema="claro"]) .wip-rev-tabla .wip-rev-bien{color:#4ade80}
   .wip-revisar .fm-dialogo-cuerpo{padding:12px 16px 6px}
   .wip-revisar .fm-dialogo-acciones{padding:14px 16px 18px}
 }
+/* Archivo con fechas: rango de fechas que se guardan y "solo días sin datos". */
+.wip-rev-rango-campos{display:flex;align-items:center;gap:8px}
+.wip-rev-rango-campos .t1-rango-a{color:var(--fm-suave);font-weight:700}
+.wip-rev-check{display:flex;align-items:center;gap:9px;min-height:42px;color:var(--fm-texto);font-size:14px;font-weight:700;cursor:pointer}
+.wip-rev-check input{flex:none;width:18px;height:18px;margin:0;accent-color:#e0b400;cursor:pointer}
+.wip-rev-check input:focus-visible{outline:3px solid #ffba48;outline-offset:2px}
+.wip-rev-fecha .wip-rev-rango{flex:1 1 100%}
+.wip-rev-seleccion{padding:9px 14px;border:1px solid #ffd10059;border-radius:12px;background:var(--fm-velo-2)}
+.wip-rev-seleccion[data-tipo="aviso"]{border-color:#e0b400;color:#8a6600;font-weight:700}
+html:not([data-tema="claro"]) .wip-rev-seleccion[data-tipo="aviso"]{color:#ffd100}

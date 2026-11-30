@@ -86,7 +86,7 @@ export interface FilaWip {
 const mas = (...v: (number | null)[]) => (v.every(x => x === null) ? null : v.reduce<number>((s, x) => s + (x ?? 0), 0));
 const entre = (v: number | null, d: number) => (v === null ? null : v / d);
 
-export function filasWip(c: ColumnasWip): FilaWip[] {
+it export function filasWip(c: ColumnasWip): FilaWip[] {
   return c.fecha.map((fecha, i) => {
     const estados = c.estados.map(e => e[i]);
     const [, , , , armado4, verif5, verif6, cargue7, fin8] = estados;
@@ -224,6 +224,20 @@ export function soloNorte(c: ColumnasWip): { columnas: ColumnasWip; otros: strin
     c.estados.forEach((e, j) => r.estados[j].push(e[i]));
   });
   return { columnas: r, otros: c.cds.filter((_, i) => !nombres[i]) };
+}
+
+/** Data WIP con solo los días elegidos (la lista de CD queda con los que se usan). */
+export function soloDias(c: ColumnasWip, dias: ReadonlySet<number>): ColumnasWip {
+  const r: ColumnasWip = { tipo: 'wip', version: 1, fecha: [], cd: [], cds: [], estados: ESTADOS_WIP.map(() => []), total: [] };
+  const indice = new Map<number, number>();
+  c.fecha.forEach((dia, i) => {
+    if (!dias.has(dia)) return;
+    let k = indice.get(c.cd[i]);
+    if (k === undefined) { k = r.cds.length; r.cds.push(c.cds[c.cd[i]]); indice.set(c.cd[i], k); }
+    r.fecha.push(dia); r.cd.push(k); r.total.push(c.total[i]);
+    c.estados.forEach((e, j) => r.estados[j].push(e[i]));
+  });
+  return r;
 }
 
 const MESES_NOMBRE = ['ene', 'feb', 'mar', 'abr', 'may', 'jun', 'jul', 'ago', 'sep', 'oct', 'nov', 'dic'];

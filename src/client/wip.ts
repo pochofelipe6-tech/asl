@@ -6,7 +6,7 @@
 // y salida: modulos.ts.
 import { porId } from './dom';
 import { DIAS_SEMANA, MESES, diaDeIso, fechaDeDia, isoDeDia } from '../shared/t1';
-import { ESTADOS_WIP, calcularWip, cdNorteWip, columnasDeCentro, diaDeNombreArchivo, filasWip, opcionesWip, soloNorte } from '../shared/wip';
+import { ESTADOS_WIP, calcularWip, cdNorteWip, columnasDeCentro, diaDeNombreArchivo, filasWip, opcionesWip, soloDias, soloNorte } from '../shared/wip';
 import type { ColumnasWip, FilaWip, FiltrosWip, ResultadoWip, Usabilidades } from '../shared/wip';
 import type { HojaWip, RespuestaWorkerCargas } from './cargas-worker';
 
@@ -1314,7 +1314,11 @@ interface FilaRevision { cd: string; centro?: string; estados: (number | null)[]
 /** Cada hoja del archivo lista para revisar. */
 type VistaHoja =
   | { formato: 'centro'; hoja: string; lista: FilaRevision[]; otros: string[]; omitidas: { fila: number; motivo: string }[]; armar: (dia: number) => ColumnasWip; dia: number | null; diaNombre: number | null }
-  | { formato: 'fechas'; hoja: string; columnas: ColumnasWip; porDia: Map<number, FilaRevision[]>; dias: number[]; otros: string[]; omitidas: { fila: number; motivo: string }[]; ver: number };
+  | {
+    formato: 'fechas'; hoja: string; columnas: ColumnasWip; porDia: Map<number, FilaRevision[]>; dias: number[]; otros: string[]; omitidas: { fila: number; motivo: string }[]; ver: number;
+    /** Días que se guardan: del archivo, entre desde y hasta, y (si se pide) solo los que aún no tienen datos. */
+    desde: number; hasta: number; soloNuevos: boolean;
+  };
 
 const dialogoRevisar = porId<HTMLDialogElement>('wipRevisar');
 const cuerpoRevisar = porId('wipRevisarCuerpo');
@@ -1351,7 +1355,7 @@ function vistaDeHoja(h: HojaWip, nombre: string, hoy: number): VistaHoja {
   for (const f of filasRevision(columnas)) { const l = porDia.get(f.fecha); if (l) l.push(f); else porDia.set(f.fecha, [f]); }
   for (const l of porDia.values()) l.sort((a, b) => porTexto(a.cd, b.cd));
   const dias = [...porDia.keys()].sort((a, b) => b - a);
-  return { formato: 'fechas', hoja: h.hoja, columnas, porDia, dias, otros, omitidas: h.omitidas, ver: dias[0] };
+  return { formato: 'fechas', hoja: h.hoja, columnas, porDia, dias, otros, omitidas: h.omitidas, ver: dias[0], desde: dias.at(-1) ?? 0, hasta: dias[0] ?? 0, soloNuevos: false };
 }
 
 function celdaPctRevision(v: number | null): HTMLTableCellElement {
@@ -1404,6 +1408,9 @@ function revisar(nombre: string, hojas: HojaWip[]): Promise<Confirmado | null> {
   }
   const ultimoDia = guardadosDia.size ? Math.max(...guardadosDia.keys()) : null;
   const vistas = hojas.map(h => vistaDeHoja(h, nombre, hoy));
+  /** Días del archivo con fechas que se van a guardar (de mayor a menor), según el rango y "solo días sin datos". */
+  const elegidos = (v: Extract<VistaHoja, { formato: 'fechas' }>) => v.dias.filter(d => d >= v.desde && d <= v.hasta && (!v.soloNuevos || !guardadosDia.has(d)));
+  const filasDe = (v: Extract<VistaHoja, { formato: 'fechas' }>, dias: readonly number[]) => dias.reduce((s, d) => s + (v.porDia.get(d)?.length ?? 0), 0);
   // Si el archivo trae las dos hojas, se propone la que tiene fechas (no hay que adivinar el día).
   let actual = Math.max(0, vistas.findIndex(v => v.formato === 'fechas'));
   porId('wipRevisarDetalle').textContent = `${nombre} · solo se guardan los CD de la Regional Norte, y nada se guarda hasta que confirmes.`;
@@ -1443,9 +1450,13 @@ function revisar(nombre: string, hojas: HojaWip[]): Promise<Confirmado | null> {
       textoBoton.textContent = dia === null ? 'Elige la fecha para guardar' : `Guardar ${plural(v.lista.length, 'CD', 'CD')} del ${fecha(dia)}`;
       notaFaltan.textContent = dia === null ? '' : faltantes(dia);
     } else {
-      botonGuardarRevision.disabled = !v.dias.length;
-      textoBoton.textContent = v.dias.length ? `Guardar ${plural(v.columnas.fecha.length, 'fila', 'filas')} (${plural(v.dias.length, 'día', 'días')})` : 'No hay nada que guardar';
-      notaFaltan.textContent = v.dias.length ? faltantes(v.ver) : '';
+      const dias = elegidos(v);
+      const n = filasDe(v, dias);
+      botonGuardarRevision.disabled = !dias.length;
+      textoBoton.textContent = !dias.length ? 'No hay días para guardar'
+        : dias.length === 1 ? `Guardar ${plural(n, 'CD', 'CD')} del ${fecha(dias[0])}`
+        : `Guardar ${plural(n, 'fila', 'filas')} (${plural(dias.length, 'día', 'días')})`;
+      notaFaltan.textContent = dias.length ? faltantes(v.ver) : '';
     }
     notaFaltan.hidden = !notaFaltan.textContent;
   }
@@ -1504,29 +1515,78 @@ function revisar(nombre: string, hojas: HojaWip[]): Promise<Confirmado | null> {
         v.dia = dia !== null && Number.isFinite(dia) && dia <= hoy ? dia : null;
         actualizar();
       });
-      campo.append(crear('span', 't1-etiqueta', 'Fecha de estos datos'), entrada);
+      campo.append(crear('span', 't1-etiqueta', 'Fecha del reporte'), entrada);
       fechaZona.append(campo, notaFecha);
       chip(`${plural(lista.length, 'CD', 'CD')} de la Regional Norte`);
       chip(`${cifra(lista.reduce((s, f) => s + f.total, 0))} DTs`);
       if (v.otros.length) chip(`${plural(v.otros.length, 'centro', 'centros')} de otras regionales no se guardan`, 'wip-rev-fuera');
       tablaZona.append(tablaRevision(lista, 'Lo que se guarda: CD de la Regional Norte con sus DTs por estado'));
+    } else if (!v.dias.length) {
+      lista = [];
+      fechaZona.append(crear('p', 'wip-rev-rango', 'Esta hoja no trae fechas de CD de la Regional Norte: no hay nada que guardar.'));
+      if (v.otros.length) chip(`${plural(v.otros.length, 'CD', 'CD')} de otras regionales no se guardan`, 'wip-rev-fuera');
     } else {
-      lista = v.porDia.get(v.ver) ?? [];
-      const nuevos = v.dias.filter(d => !guardadosDia.has(d)).length;
-      const rango = crear('p', 'wip-rev-rango');
-      rango.append(crear('b', undefined, v.dias.length ? `Del ${fecha(v.dias.at(-1)!)} al ${fecha(v.dias[0])}` : 'Sin fechas de la Regional Norte'),
-        ` · ${plural(v.dias.length, 'día', 'días')} · ${plural(v.columnas.fecha.length, 'fila', 'filas')}. `
-        + (v.dias.length ? `${plural(v.dias.length - nuevos, 'día ya tenía', 'días ya tenían')} datos y se ${v.dias.length - nuevos === 1 ? 'reemplaza' : 'reemplazan'} con los del archivo; ${plural(nuevos, 'día es nuevo', 'días son nuevos')}. Lo de otras fechas se conserva.` : ''));
-      const campo = crear('label', 't1-campo');
-      const elegir = crear('select');
-      for (const d of v.dias) { const o = crear('option', undefined, `${fechaLarga(d)}${guardadosDia.has(d) ? '' : ' · nuevo'}`); o.value = String(d); elegir.append(o); }
-      elegir.value = String(v.ver);
-      elegir.addEventListener('change', () => { v.ver = Number(elegir.value); pintarRevision(); porId<HTMLSelectElement>('wipRevisarVerDia').focus(); });
-      elegir.id = 'wipRevisarVerDia';
-      campo.append(crear('span', 't1-etiqueta', 'Ver un día del archivo'), elegir);
-      fechaZona.append(rango);
-      if (v.dias.length) fechaZona.append(campo);
-      if (v.dias.length) {
+      // Fechas a guardar: por defecto todas las del archivo; se puede elegir un rango (o un solo día) y dejar solo los
+      // días que aún no tienen datos, para no reemplazar nada de lo guardado.
+      const min = v.dias.at(-1)!, max = v.dias[0];
+      const dias = elegidos(v);
+      if (dias.length && !dias.includes(v.ver)) v.ver = dias[0];
+      lista = dias.length ? v.porDia.get(v.ver) ?? [] : [];
+      const fechaCampo = (id: string, valor: number, etiqueta: string, alCambiar: (dia: number) => void) => {
+        const e = crear('input');
+        e.type = 'date';
+        e.id = id;
+        e.min = isoDeDia(min);
+        e.max = isoDeDia(max);
+        e.value = isoDeDia(valor);
+        e.setAttribute('aria-label', etiqueta);
+        e.addEventListener('change', () => {
+          const d = e.value ? diaDeIso(e.value) : NaN;
+          alCambiar(Number.isFinite(d) ? Math.min(max, Math.max(min, d)) : (id === 'wipRevisarDesde' ? min : max));
+          pintarRevision();
+          porId(id).focus();
+        });
+        return e;
+      };
+      const rangoCampo = crear('div', 't1-campo');
+      rangoCampo.setAttribute('role', 'group');
+      rangoCampo.setAttribute('aria-label', 'Fechas del reporte que se guardan');
+      const campos = crear('span', 'wip-rev-rango-campos');
+      campos.append(
+        fechaCampo('wipRevisarDesde', v.desde, 'Guardar desde', d => { v.desde = d; if (v.hasta < d) v.hasta = d; }),
+        crear('span', 't1-rango-a', 'a'),
+        fechaCampo('wipRevisarHasta', v.hasta, 'Guardar hasta', d => { v.hasta = d; if (v.desde > d) v.desde = d; }));
+      rangoCampo.append(crear('span', 't1-etiqueta', 'Fechas del reporte que se guardan'), campos);
+      const marca = crear('label', 'wip-rev-check');
+      const caja = crear('input');
+      caja.type = 'checkbox';
+      caja.id = 'wipRevisarNuevos';
+      caja.checked = v.soloNuevos;
+      caja.addEventListener('change', () => { v.soloNuevos = caja.checked; pintarRevision(); porId('wipRevisarNuevos').focus(); });
+      marca.append(caja, 'Solo días que aún no tienen datos (no reemplazar lo guardado)');
+
+      const delArchivo = crear('p', 'wip-rev-rango');
+      delArchivo.append(crear('b', undefined, 'En el archivo: '), `del ${fecha(min)} al ${fecha(max)} · ${plural(v.dias.length, 'día', 'días')} · ${plural(v.columnas.fecha.length, 'fila', 'filas')}.`);
+      const nuevos = dias.filter(d => !guardadosDia.has(d)).length, reemplazan = dias.length - nuevos;
+      const seleccion = crear('p', 'wip-rev-rango wip-rev-seleccion');
+      if (dias.length) {
+        seleccion.append(crear('b', undefined, `Se ${dias.length === 1 ? 'guarda' : 'guardan'} ${plural(dias.length, 'día', 'días')} (${plural(filasDe(v, dias), 'fila', 'filas')}): `),
+          [nuevos ? plural(nuevos, 'día nuevo', 'días nuevos') : '', reemplazan ? `${plural(reemplazan, 'día que ya tenía datos y se reemplaza', 'días que ya tenían datos y se reemplazan')}` : ''].filter(Boolean).join(' y ') + '. Los demás días no se tocan.');
+      } else {
+        seleccion.dataset.tipo = 'aviso';
+        seleccion.textContent = v.soloNuevos ? 'Con esta selección no se guarda nada: todos esos días ya tienen datos.' : 'Con esta selección no se guarda ningún día.';
+      }
+      fechaZona.append(rangoCampo, marca, delArchivo, seleccion);
+
+      if (dias.length) {
+        const campo = crear('label', 't1-campo');
+        const elegir = crear('select');
+        for (const d of dias) { const o = crear('option', undefined, `${fechaLarga(d)}${guardadosDia.has(d) ? ' · reemplaza' : ' · nuevo'}`); o.value = String(d); elegir.append(o); }
+        elegir.value = String(v.ver);
+        elegir.id = 'wipRevisarVerDia';
+        elegir.addEventListener('change', () => { v.ver = Number(elegir.value); pintarRevision(); porId<HTMLSelectElement>('wipRevisarVerDia').focus(); });
+        campo.append(crear('span', 't1-etiqueta', 'Ver un día de los que se guardan'), elegir);
+        fechaZona.append(campo);
         chip(`${fecha(v.ver)}: ${plural(lista.length, 'CD', 'CD')}`);
         chip(`${cifra(lista.reduce((s, f) => s + f.total, 0))} DTs ese día`);
         tablaZona.append(tablaRevision(lista, `Lo que se guarda del ${fecha(v.ver)}: CD con sus DTs por estado`));
@@ -1544,8 +1604,10 @@ function revisar(nombre: string, hojas: HojaWip[]): Promise<Confirmado | null> {
       if (v.dia === null) return null;
       return { columnas: v.armar(v.dia), filas: v.lista.length, cds: v.lista.length, desde: v.dia, hasta: v.dia };
     }
-    if (!v.dias.length) return null;
-    return { columnas: v.columnas, filas: v.columnas.fecha.length, cds: v.columnas.cds.length, desde: v.dias.at(-1)!, hasta: v.dias[0] };
+    const dias = elegidos(v);
+    if (!dias.length) return null;
+    const columnas = soloDias(v.columnas, new Set(dias));
+    return { columnas, filas: columnas.fecha.length, cds: columnas.cds.length, desde: dias.at(-1)!, hasta: dias[0] };
   };
   pintarRevision();
   return new Promise(resolver => {

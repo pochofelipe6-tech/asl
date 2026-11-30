@@ -4,7 +4,7 @@ import express from 'express';
 import { gzipSync } from 'node:zlib';
 import type pg from 'pg';
 import { diaDeIso, semanaDe } from '../src/shared/t1.ts';
-import { CDS_NORTE_WIP, COLUMNAS_WIP, calcularWip, cdNorteWip, columnasDeCentro, diaDeNombreArchivo, esEncabezadoWip, esEncabezadoWipCentro, filasWip, leerWip, leerWipCentro, opcionesWip, soloNorte, validarColumnasWip } from '../src/shared/wip.ts';
+import { CDS_NORTE_WIP, COLUMNAS_WIP, calcularWip, cdNorteWip, columnasDeCentro, diaDeNombreArchivo, esEncabezadoWip, esEncabezadoWipCentro, filasWip, leerWip, leerWipCentro, opcionesWip, soloDias, soloNorte, validarColumnasWip } from '../src/shared/wip.ts';
 import { CDS_FMS, COLUMNAS_FMS, calcularOfe, filasFms, leerFms, listaMontacargas, opcionesOfe, revisarMontacargas, validarColumnasFms } from '../src/shared/ofe.ts';
 import { MONTACARGAS } from '../src/shared/montacargas.ts';
 import { rutasOfe, rutasWip } from '../src/server/t1.ts';
@@ -81,12 +81,16 @@ test('WIP nacional por centro: solo la Regional Norte, en el formato de Data WIP
   assert.deepEqual(opcionesWip(filas).sinCd, []);
 });
 
-test('Data WIP con fechas: se quitan los CD de otras regionales', () => {
+test('Data WIP con fechas: se quitan los CD de otras regionales y se guardan solo los días elegidos', () => {
   const { columnas, otros } = soloNorte(leerWip(wipCrudo).columnas);
   assert.deepEqual(otros, ['CD Desconocido']);
   assert.equal(columnas.fecha.length, 3);
   assert.deepEqual(columnas.cds, ['La Arenosa', 'Galapa'], 'el nombre queda como en WIP');
   assert.equal(validarColumnasWip(columnas), null);
+  const unDia = soloDias(columnas, new Set([d('2026-11-04')]));
+  assert.deepEqual([unDia.fecha, unDia.cds, unDia.cd, unDia.total], [[d('2026-11-04')], ['Galapa'], [0], [5]], 'la lista de CD queda solo con los que se usan');
+  assert.equal(validarColumnasWip(unDia), null);
+  assert.equal(soloDias(columnas, new Set([d('2026-11-03'), d('2026-10-20')])).fecha.length, 2);
 });
 
 test('la fecha del WIP por centro sale del nombre del archivo cuando lo dice', () => {
