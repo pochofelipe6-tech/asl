@@ -1511,9 +1511,26 @@ porId('t1ExclEs').addEventListener('click', () => {
 // ---------- Carga de datos ----------
 
 /** Fechas de los datos junto a "Subir Excel"; al pasar el mouse, lo guardado (todos los archivos juntos) y el último archivo. */
+/** Hoy en Bogotá, como día de Excel. */
+const hoyBogota = () => diaDeIso(new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Bogota' }).format(new Date()));
 function pintarCargas() {
   const fuente = porId('t1HeroDatos');
-  fuente.textContent = [cargas.atct && `ATCT al ${fecha(diaDeIso(cargas.atct.hasta))}`, cargas.espera && `ESPERA al ${fecha(diaDeIso(cargas.espera.hasta))}`].filter(Boolean).join(' · ') || 'Sin datos cargados';
+  // Cada archivo con su fecha: chulito verde si ya está al día (sus datos llegan a ayer o a hoy) y reloj ámbar si le
+  // faltan días por subir.
+  const hoy = hoyBogota();
+  const partes = (['atct', 'espera'] as const).flatMap(tipo => {
+    const c = cargas[tipo];
+    if (!c) return [];
+    const hasta = diaDeIso(c.hasta);
+    const alDia = hasta >= hoy - 1;
+    const s = crear('span', `t1-hero-carga ${alDia ? 't1-al-dia' : 't1-atrasado'}`);
+    const marca = icono(alDia ? 'M5 12.5l4.5 4.5L19 7.5' : 'M12 7v5l3 2');
+    marca.classList.add('t1-hero-marca');
+    s.append(marca, `${tipo === 'atct' ? 'ATCT' : 'ESPERA'} al ${fecha(hasta)}`, crear('span', 'cc-oculto', alDia ? ' (al día)' : ' (faltan días por subir)'));
+    return [s];
+  });
+  if (!partes.length) fuente.textContent = 'Sin datos cargados';
+  else fuente.replaceChildren(...partes.flatMap((x, i) => (i ? [' · ', x] : [x])));
   fuente.title = (['atct', 'espera'] as const).map(tipo => {
     const c = cargas[tipo];
     return c

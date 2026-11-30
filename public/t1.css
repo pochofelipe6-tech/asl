@@ -512,3 +512,9 @@ html:not([data-tema="claro"]) .t1-confirmar-aviso{border-color:#7a2a2a;backgroun
 html:not([data-tema="claro"]) .t1-confirmar-borra{color:#ff9b8f}
 .t1-confirmar-nada{color:var(--t1-suave,#666)}
 .t1-confirmar-nota{margin:0;color:var(--t1-suave,#666);font-size:12.5px}
+
+/* Junto a «Subir Excel»: cada archivo con un chulito verde si ya está al día o un reloj ámbar si le faltan días. */
+.t1-hero-carga{display:inline-flex;align-items:center;gap:6px;white-space:nowrap}
+.t1-hero-marca{flex:none;width:18px;height:18px;padding:2px;border-radius:50%;stroke-width:3;color:#fff}
+.t1-al-dia .t1-hero-marca{background:#22a559}
+.t1-atrasado .t1-hero-marca{background:#e0a100;stroke-width:2.6}
