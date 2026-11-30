@@ -6,9 +6,9 @@
 // y salida: modulos.ts.
 import { porId } from './dom';
 import { DIAS_SEMANA, MESES, diaDeIso, fechaDeDia, isoDeDia } from '../shared/t1';
-import { calcularWip, filasWip, opcionesWip } from '../shared/wip';
+import { ESTADOS_WIP, calcularWip, cdNorteWip, columnasDeCentro, diaDeNombreArchivo, filasWip, opcionesWip, soloNorte } from '../shared/wip';
 import type { ColumnasWip, FilaWip, FiltrosWip, ResultadoWip, Usabilidades } from '../shared/wip';
-import type { RespuestaWorkerCargas } from './cargas-worker';
+import type { HojaWip, RespuestaWorkerCargas } from './cargas-worker';
 
 const SVG = 'http://www.w3.org/2000/svg';
 const SIN_CONEXION = 'Sin conexión con el servidor. Revisa tu red e inténtalo de nuevo.';
@@ -1276,7 +1276,9 @@ function cargar(): Promise<void> {
   return cargando;
 }
 
-// Subir Data WIP.xlsx: se lee en segundo plano (cargas-worker), se sube comprimido y se recarga la página.
+// Subir Excel de WIP: se lee en segundo plano (cargas-worker), se revisa en una ventana (fecha, CD y estados) y solo al
+// confirmar se sube comprimido y se recarga la página. Sirve Data WIP (con fechas) o el WIP nacional por centro (la foto
+// de un día, sin fecha: la fecha se confirma en la ventana). De los dos se guardan solo los CD de la Regional Norte.
 const entradaArchivo = porId<HTMLInputElement>('wipArchivo');
 const progreso = porId('wipProgreso');
 const progresoTexto = porId('wipProgresoTexto');
@@ -1297,31 +1299,294 @@ function leerEnSegundoPlano(file: File): Promise<RespuestaWorkerCargas> {
   });
 }
 
+async function comprimir(texto: string): Promise<ArrayBuffer> {
+  return new Response(new Blob([texto]).stream().pipeThrough(new CompressionStream('gzip'))).arrayBuffer();
+}
+/** Hoy en Colombia, como día de Excel. */
+const hoyDia = () => diaDeIso(new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Bogota', year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date()));
+
+// ---------- Ventana "Revisa antes de guardar" ----------
+
+/** Lo que se guarda al confirmar. */
+interface Confirmado { columnas: ColumnasWip; filas: number; cds: number; desde: number; hasta: number }
+/** Una fila de la tabla de revisión: un CD (en un día) con sus estados. */
+interface FilaRevision { cd: string; centro?: string; estados: (number | null)[]; total: number; wip: number | null }
+/** Cada hoja del archivo lista para revisar. */
+type VistaHoja =
+  | { formato: 'centro'; hoja: string; lista: FilaRevision[]; otros: string[]; omitidas: { fila: number; motivo: string }[]; armar: (dia: number) => ColumnasWip; dia: number | null; diaNombre: number | null }
+  | { formato: 'fechas'; hoja: string; columnas: ColumnasWip; porDia: Map<number, FilaRevision[]>; dias: number[]; otros: string[]; omitidas: { fila: number; motivo: string }[]; ver: number };
+
+const dialogoRevisar = porId<HTMLDialogElement>('wipRevisar');
+const cuerpoRevisar = porId('wipRevisarCuerpo');
+const botonGuardarRevision = porId<HTMLButtonElement>('wipRevisarGuardar');
+let terminar: ((r: Confirmado | null) => void) | null = null;
+let armarConfirmado: (() => Confirmado | null) | null = null;
+
+function cerrarRevision(r: Confirmado | null) {
+  const fin = terminar;
+  terminar = null;
+  armarConfirmado = null;
+  if (dialogoRevisar.open) dialogoRevisar.close();
+  fin?.(r);
+}
+porId('wipRevisarX').addEventListener('click', () => cerrarRevision(null));
+porId('wipRevisarCancelar').addEventListener('click', () => cerrarRevision(null));
+dialogoRevisar.addEventListener('close', () => cerrarRevision(null)); // Esc o cierre del navegador: no se guarda nada.
+botonGuardarRevision.addEventListener('click', () => { const c = armarConfirmado?.(); if (c) cerrarRevision(c); });
+
+const sumaEstados = (estados: readonly (number | null)[]) => estados.reduce<number>((s, v) => s + (v ?? 0), 0);
+/** Filas de revisión de unas columnas (con la usabilidad WIP que calcula la página). */
+function filasRevision(columnas: ColumnasWip, centros?: readonly string[]): (FilaRevision & { fecha: number })[] {
+  return filasWip(columnas).map((f, i) => ({ fecha: f.fecha, cd: columnas.cds[columnas.cd[i]], centro: centros?.[i], estados: f.estados, total: f.total, wip: f.wip }));
+}
+
+function vistaDeHoja(h: HojaWip, nombre: string, hoy: number): VistaHoja {
+  if (h.formato === 'centro') {
+    const armar = (dia: number) => columnasDeCentro(dia, h.centro.filas);
+    const diaNombre = diaDeNombreArchivo(nombre, hoy);
+    return { formato: 'centro', hoja: h.hoja, lista: filasRevision(armar(hoy), h.centro.filas.map(f => f.centro)), otros: h.centro.otros, omitidas: h.centro.omitidas, armar, dia: diaNombre, diaNombre };
+  }
+  const { columnas, otros } = soloNorte(h.columnas);
+  const porDia = new Map<number, FilaRevision[]>();
+  for (const f of filasRevision(columnas)) { const l = porDia.get(f.fecha); if (l) l.push(f); else porDia.set(f.fecha, [f]); }
+  for (const l of porDia.values()) l.sort((a, b) => porTexto(a.cd, b.cd));
+  const dias = [...porDia.keys()].sort((a, b) => b - a);
+  return { formato: 'fechas', hoja: h.hoja, columnas, porDia, dias, otros, omitidas: h.omitidas, ver: dias[0] };
+}
+
+function celdaPctRevision(v: number | null): HTMLTableCellElement {
+  const td = crear('td', `num${v === null ? '' : v >= 0.99 ? ' wip-rev-bien' : ' wip-rev-mal'}`, pct(v));
+  return td;
+}
+function tablaRevision(lista: readonly FilaRevision[], titulo: string): HTMLElement {
+  const caja = crear('div', 't1-tabla-caja wip-rev-caja');
+  const tabla = crear('table', 't1-tabla wip-rev-tabla');
+  tabla.createCaption().textContent = titulo;
+  tabla.caption!.className = 'cc-oculto';
+  const encabezado = (texto: string, clase?: string) => { const th = crear('th', clase, texto); th.scope = 'col'; return th; };
+  tabla.createTHead().insertRow().append(encabezado('CD'), ...ESTADOS_WIP.map(e => encabezado(e, 'num')), encabezado('Total DTs', 'num'), encabezado('Usab. WIP', 'num'));
+  const cuerpo = tabla.createTBody();
+  for (const f of lista) {
+    const tr = cuerpo.insertRow();
+    const cd = crear('th', undefined, f.cd);
+    cd.scope = 'row';
+    if (f.centro && f.centro !== f.cd) cd.append(crear('small', undefined, `en el archivo: ${f.centro}`));
+    const suma = sumaEstados(f.estados);
+    const total = crear('td', 'num t1-total', cifra(f.total));
+    if (suma !== f.total) { total.classList.add('wip-rev-descuadre'); total.title = `La suma de los estados da ${cifra(suma)}; el archivo dice ${cifra(f.total)}.`; }
+    tr.append(cd, ...f.estados.map(v => crear('td', 'num', v === null ? '' : cifra(v))), total, celdaPctRevision(f.wip));
+  }
+  // Total de la Regional Norte: suma de cada estado y promedio de la usabilidad (como los indicadores de la página).
+  const pie = tabla.createTFoot().insertRow();
+  const regional = crear('th', undefined, 'Regional Norte');
+  regional.scope = 'row';
+  const wips = lista.map(f => f.wip).filter((v): v is number => v !== null);
+  pie.append(regional,
+    ...ESTADOS_WIP.map((_, j) => { const v = lista.map(f => f.estados[j]); return crear('td', 'num', v.every(x => x === null) ? '' : cifra(sumaEstados(v))); }),
+    crear('td', 'num', cifra(lista.reduce((s, f) => s + f.total, 0))),
+    celdaPctRevision(wips.length ? wips.reduce((s, v) => s + v, 0) / wips.length : null));
+  caja.append(tabla);
+  return caja;
+}
+
+/**
+ * Muestra lo que se va a guardar y espera la decisión: devuelve las columnas confirmadas o null si se cancela.
+ * Con el WIP por centro hay que confirmar la fecha (sale del nombre del archivo si lo dice, como "Data WIP 27").
+ */
+function revisar(nombre: string, hojas: HojaWip[]): Promise<Confirmado | null> {
+  const hoy = hoyDia();
+  // Lo ya guardado: qué CD tiene cada día (al guardar, cada día del archivo reemplaza ese día completo).
+  const guardadosDia = new Map<number, Set<string>>();
+  for (const f of filas ?? []) {
+    const cd = cdNorteWip(f.cdArchivo) ?? f.cdArchivo;
+    const s = guardadosDia.get(f.fecha);
+    if (s) s.add(cd); else guardadosDia.set(f.fecha, new Set([cd]));
+  }
+  const ultimoDia = guardadosDia.size ? Math.max(...guardadosDia.keys()) : null;
+  const vistas = hojas.map(h => vistaDeHoja(h, nombre, hoy));
+  // Si el archivo trae las dos hojas, se propone la que tiene fechas (no hay que adivinar el día).
+  let actual = Math.max(0, vistas.findIndex(v => v.formato === 'fechas'));
+  porId('wipRevisarDetalle').textContent = `${nombre} · solo se guardan los CD de la Regional Norte, y nada se guarda hasta que confirmes.`;
+
+  const textoBoton = porId('wipRevisarGuardarTexto');
+  const notaFecha = crear('p', 'wip-rev-nota');
+  notaFecha.setAttribute('aria-live', 'polite');
+  const notaFaltan = crear('p', 'wip-rev-nota');
+  notaFaltan.dataset.tipo = 'aviso';
+  let listaActual: readonly FilaRevision[] = [];
+
+  /** CD que ya estaban guardados ese día (o, si el día es nuevo, el último día guardado) y que el archivo no trae. */
+  function faltantes(dia: number | null): string {
+    const presentes = new Set(listaActual.map(f => f.cd));
+    const delDia = dia === null ? undefined : guardadosDia.get(dia);
+    const referencia = delDia ?? (ultimoDia === null ? undefined : guardadosDia.get(ultimoDia));
+    const faltan = [...(referencia ?? [])].filter(cd => !presentes.has(cd)).sort(porTexto);
+    if (!faltan.length) return '';
+    const uno = faltan.length === 1;
+    return delDia
+      ? `Ese día ya ${uno ? 'había datos de este CD, que el archivo no trae' : 'había datos de estos CD, que el archivo no trae'}: ${faltan.join(', ')}. Al guardar, ese día queda solo con lo del archivo.`
+      : `No ${uno ? 'viene' : 'vienen'} en el archivo: ${faltan.join(', ')} (sí ${uno ? 'venía' : 'venían'} el ${fecha(ultimoDia!)}, último día guardado).`;
+  }
+
+  /** Botón y notas que dependen de la fecha (cambian al elegirla sin volver a pintar la ventana). */
+  function actualizar() {
+    const v = vistas[actual];
+    if (v.formato === 'centro') {
+      const dia = v.dia;
+      const ya = dia === null ? 0 : guardadosDia.get(dia)?.size ?? 0;
+      notaFecha.dataset.tipo = dia === null ? 'aviso' : '';
+      notaFecha.textContent = dia === null
+        ? 'El archivo no trae la fecha: elige el día al que corresponden estos datos.'
+        : `${fechaLarga(dia)}${dia === v.diaNombre ? ' (tomada del nombre del archivo; cámbiala si no es)' : ''}. `
+          + (ya ? `Ya hay datos guardados de ese día (${plural(ya, 'CD', 'CD')}): se reemplazan por estos.` : 'Aún no hay datos guardados de ese día.');
+      botonGuardarRevision.disabled = dia === null;
+      textoBoton.textContent = dia === null ? 'Elige la fecha para guardar' : `Guardar ${plural(v.lista.length, 'CD', 'CD')} del ${fecha(dia)}`;
+      notaFaltan.textContent = dia === null ? '' : faltantes(dia);
+    } else {
+      botonGuardarRevision.disabled = !v.dias.length;
+      textoBoton.textContent = v.dias.length ? `Guardar ${plural(v.columnas.fecha.length, 'fila', 'filas')} (${plural(v.dias.length, 'día', 'días')})` : 'No hay nada que guardar';
+      notaFaltan.textContent = v.dias.length ? faltantes(v.ver) : '';
+    }
+    notaFaltan.hidden = !notaFaltan.textContent;
+  }
+
+  function notas(v: VistaHoja, lista: readonly FilaRevision[]): HTMLElement {
+    const caja = crear('div', 'wip-rev-notas');
+    const nota = (texto: string, tipo = '') => { const p = crear('p', 'wip-rev-nota', texto); if (tipo) p.dataset.tipo = tipo; caja.append(p); };
+    caja.append(notaFaltan);
+    const descuadres = lista.filter(f => sumaEstados(f.estados) !== f.total).length;
+    if (descuadres) nota(`En ${plural(descuadres, 'CD', 'CD')} la suma de los estados no da el Total DTs (marcado en amarillo). Se guarda tal como viene en el archivo.`, 'aviso');
+    if (v.omitidas.length) nota(`No se guardan ${plural(v.omitidas.length, 'fila', 'filas')} con datos no válidos: ${v.omitidas.slice(0, 5).map(o => `fila ${o.fila} (${o.motivo})`).join('; ')}${v.omitidas.length > 5 ? '…' : ''}.`, 'aviso');
+    if (v.otros.length) {
+      const detalle = crear('details', 'wip-rev-otros');
+      detalle.append(crear('summary', undefined, `No se guardan ${plural(v.otros.length, 'centro de otras regionales', 'centros de otras regionales')} (ver cuáles)`), crear('p', undefined, [...v.otros].sort(porTexto).join(', ')));
+      caja.append(detalle);
+    }
+    return caja;
+  }
+
+  function pintarRevision() {
+    const v = vistas[actual];
+    cuerpoRevisar.replaceChildren();
+    if (vistas.length > 1) {
+      const grupo = crear('div', 'wip-rev-hojas');
+      grupo.setAttribute('role', 'radiogroup');
+      grupo.setAttribute('aria-label', 'Hoja del archivo que se guarda');
+      grupo.append(crear('span', 't1-etiqueta', `El archivo trae ${vistas.length} hojas de WIP; se guarda una:`));
+      vistas.forEach((x, i) => {
+        const b = crear('button', 'wip-rev-hoja');
+        b.type = 'button';
+        b.setAttribute('role', 'radio');
+        b.setAttribute('aria-checked', String(i === actual));
+        b.append(crear('b', undefined, x.hoja), crear('small', undefined, x.formato === 'centro' ? `Por centro · un día, sin fecha · ${plural(x.lista.length, 'CD', 'CD')}` : `Con fechas · ${plural(x.dias.length, 'día', 'días')}`));
+        b.addEventListener('click', () => { if (actual !== i) { actual = i; pintarRevision(); } });
+        grupo.append(b);
+      });
+      cuerpoRevisar.append(grupo);
+    }
+
+    const fechaZona = crear('div', 'wip-rev-fecha');
+    const resumen = crear('ul', 'wip-rev-resumen');
+    const chip = (texto: string, clase?: string) => resumen.append(crear('li', clase, texto));
+    let lista: readonly FilaRevision[];
+    const tablaZona = crear('div');
+    if (v.formato === 'centro') {
+      lista = v.lista;
+      const campo = crear('label', 't1-campo');
+      const entrada = crear('input');
+      entrada.type = 'date';
+      entrada.id = 'wipRevisarFecha';
+      entrada.required = true;
+      entrada.max = isoDeDia(hoy);
+      entrada.value = v.dia === null ? '' : isoDeDia(v.dia);
+      entrada.addEventListener('input', () => {
+        const dia = entrada.value ? diaDeIso(entrada.value) : null;
+        v.dia = dia !== null && Number.isFinite(dia) && dia <= hoy ? dia : null;
+        actualizar();
+      });
+      campo.append(crear('span', 't1-etiqueta', 'Fecha de estos datos'), entrada);
+      fechaZona.append(campo, notaFecha);
+      chip(`${plural(lista.length, 'CD', 'CD')} de la Regional Norte`);
+      chip(`${cifra(lista.reduce((s, f) => s + f.total, 0))} DTs`);
+      if (v.otros.length) chip(`${plural(v.otros.length, 'centro', 'centros')} de otras regionales no se guardan`, 'wip-rev-fuera');
+      tablaZona.append(tablaRevision(lista, 'Lo que se guarda: CD de la Regional Norte con sus DTs por estado'));
+    } else {
+      lista = v.porDia.get(v.ver) ?? [];
+      const nuevos = v.dias.filter(d => !guardadosDia.has(d)).length;
+      const rango = crear('p', 'wip-rev-rango');
+      rango.append(crear('b', undefined, v.dias.length ? `Del ${fecha(v.dias.at(-1)!)} al ${fecha(v.dias[0])}` : 'Sin fechas de la Regional Norte'),
+        ` · ${plural(v.dias.length, 'día', 'días')} · ${plural(v.columnas.fecha.length, 'fila', 'filas')}. `
+        + (v.dias.length ? `${plural(v.dias.length - nuevos, 'día ya tenía', 'días ya tenían')} datos y se ${v.dias.length - nuevos === 1 ? 'reemplaza' : 'reemplazan'} con los del archivo; ${plural(nuevos, 'día es nuevo', 'días son nuevos')}. Lo de otras fechas se conserva.` : ''));
+      const campo = crear('label', 't1-campo');
+      const elegir = crear('select');
+      for (const d of v.dias) { const o = crear('option', undefined, `${fechaLarga(d)}${guardadosDia.has(d) ? '' : ' · nuevo'}`); o.value = String(d); elegir.append(o); }
+      elegir.value = String(v.ver);
+      elegir.addEventListener('change', () => { v.ver = Number(elegir.value); pintarRevision(); porId<HTMLSelectElement>('wipRevisarVerDia').focus(); });
+      elegir.id = 'wipRevisarVerDia';
+      campo.append(crear('span', 't1-etiqueta', 'Ver un día del archivo'), elegir);
+      fechaZona.append(rango);
+      if (v.dias.length) fechaZona.append(campo);
+      if (v.dias.length) {
+        chip(`${fecha(v.ver)}: ${plural(lista.length, 'CD', 'CD')}`);
+        chip(`${cifra(lista.reduce((s, f) => s + f.total, 0))} DTs ese día`);
+        tablaZona.append(tablaRevision(lista, `Lo que se guarda del ${fecha(v.ver)}: CD con sus DTs por estado`));
+      }
+      if (v.otros.length) chip(`${plural(v.otros.length, 'CD', 'CD')} de otras regionales no se guardan`, 'wip-rev-fuera');
+    }
+    listaActual = lista;
+    cuerpoRevisar.append(fechaZona, resumen, tablaZona, notas(v, lista));
+    actualizar();
+  }
+
+  armarConfirmado = () => {
+    const v = vistas[actual];
+    if (v.formato === 'centro') {
+      if (v.dia === null) return null;
+      return { columnas: v.armar(v.dia), filas: v.lista.length, cds: v.lista.length, desde: v.dia, hasta: v.dia };
+    }
+    if (!v.dias.length) return null;
+    return { columnas: v.columnas, filas: v.columnas.fecha.length, cds: v.columnas.cds.length, desde: v.dias.at(-1)!, hasta: v.dias[0] };
+  };
+  pintarRevision();
+  return new Promise(resolver => {
+    terminar = resolver;
+    dialogoRevisar.showModal();
+    // Con el WIP por centro, la fecha es lo primero que hay que mirar.
+    (document.getElementById('wipRevisarFecha') ?? botonGuardarRevision).focus();
+  });
+}
+
 async function subir(archivo: File | undefined) {
   if (subiendo || !archivo) return;
   subiendo = true;
   botonesSubir.forEach(b => { b.disabled = true; });
   let listo = '';
   let problema = '';
+  let cancelado = false;
   try {
     avance(`Leyendo ${archivo.name}…`);
     const lectura = await leerEnSegundoPlano(archivo);
-    if (lectura.error || !lectura.gzip) problema = lectura.error ?? 'no se pudo leer.';
+    if (lectura.error || !lectura.wip?.length) problema = lectura.error ?? 'no se pudo leer.';
     else {
-      avance(`Subiendo ${archivo.name} · ${plural(lectura.filas ?? 0, 'fila', 'filas')}…`);
-      const respuesta = await fetch('/api/wip/cargar/wip', {
-        method: 'POST', body: lectura.gzip,
-        headers: { 'Content-Type': 'application/octet-stream', 'x-archivo': encodeURIComponent(archivo.name) },
-      });
-      if (respuesta.status === 401) { location.replace('/'); return; }
-      const cuerpo = await respuesta.json().catch(() => ({}));
-      if (!respuesta.ok) problema = cuerpo.error || 'no se pudo guardar.';
+      avance(`Revisa lo que se va a guardar de ${archivo.name}…`);
+      const confirmado = await revisar(archivo.name, lectura.wip);
+      if (!confirmado) cancelado = true;
       else {
-        const omitidas = lectura.omitidas?.length ?? 0;
-        listo = `${archivo.name}: ${plural(lectura.filas ?? 0, 'fila', 'filas')}${lectura.desde != null && lectura.hasta != null ? `, del ${fecha(lectura.desde)} al ${fecha(lectura.hasta)}` : ''}`
-          + (omitidas ? ` · ${omitidas >= 50 ? '50 o más filas' : plural(omitidas, 'fila', 'filas')} sin fecha o total válido se ${omitidas === 1 ? 'omitió' : 'omitieron'} (fila ${lectura.omitidas![0].fila}: ${lectura.omitidas![0].motivo.toLowerCase()})` : '');
-        avance('Listo. Actualizando la página con los datos nuevos…');
-        await cargar();
+        avance(`Subiendo ${archivo.name} · ${plural(confirmado.filas, 'fila', 'filas')}…`);
+        const respuesta = await fetch('/api/wip/cargar/wip', {
+          method: 'POST', body: await comprimir(JSON.stringify(confirmado.columnas)),
+          headers: { 'Content-Type': 'application/octet-stream', 'x-archivo': encodeURIComponent(archivo.name) },
+        });
+        if (respuesta.status === 401) { location.replace('/'); return; }
+        const cuerpo = await respuesta.json().catch(() => ({}));
+        if (!respuesta.ok) problema = cuerpo.error || 'no se pudo guardar.';
+        else {
+          listo = confirmado.desde === confirmado.hasta
+            ? `${archivo.name}: ${plural(confirmado.cds, 'CD', 'CD')} del ${fecha(confirmado.desde)}`
+            : `${archivo.name}: ${plural(confirmado.filas, 'fila', 'filas')}, del ${fecha(confirmado.desde)} al ${fecha(confirmado.hasta)}`;
+          avance('Listo. Actualizando la página con los datos nuevos…');
+          await cargar();
+        }
       }
     }
   } catch (error) {
@@ -1332,6 +1597,7 @@ async function subir(archivo: File | undefined) {
     entradaArchivo.value = '';
   }
   if (problema) avance(`No se cargó ${archivo.name}: ${problema}`, 'error');
+  else if (cancelado) avance(`No se guardó nada de ${archivo.name}: cancelaste la revisión.`, 'ok');
   else if (listo) avance(`Guardado en sus fechas; lo de otras fechas se conserva. ${listo}.`, 'ok');
 }
 for (const b of botonesSubir) b.addEventListener('click', () => entradaArchivo.click());

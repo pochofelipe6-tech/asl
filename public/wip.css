@@ -150,3 +150,48 @@ html[data-tema="oscuro"] .wip-ind{border-color:#ffffff1f;box-shadow:0 14px 30px 
   .wip-indicadores{grid-template-columns:1fr}
   .wip-ind{min-height:84px}
 }
+
+/* Ventana "Revisa antes de guardar" al subir un Excel: fecha, CD de la Regional Norte con sus estados y lo que no se guarda. */
+.fm-lienzo.wip-revisar{width:min(1240px,calc(100vw - 32px))}
+.wip-revisar-marco{display:flex;flex-direction:column;max-height:calc(100dvh - 40px)}
+.wip-revisar .fm-dialogo-cuerpo{display:grid;align-content:start;gap:14px;padding:14px 28px 8px}
+.wip-rev-hojas{display:flex;flex-wrap:wrap;align-items:center;gap:8px 10px}
+.wip-rev-hoja{display:grid;gap:2px;padding:8px 14px;border:1px solid var(--fm-campo-borde);border-radius:12px;background:var(--fm-campo);color:var(--fm-texto);font:inherit;text-align:left;cursor:pointer}
+.wip-rev-hoja b{font-size:14px}
+.wip-rev-hoja small{color:var(--fm-suave);font-size:12px;font-weight:600}
+.wip-rev-hoja:hover{border-color:#ffd11888}
+.wip-rev-hoja[aria-checked="true"]{border-color:var(--cc-amarillo);box-shadow:0 0 0 2px #ffd10059}
+.wip-rev-hoja:focus-visible{outline:3px solid #ffba48;outline-offset:2px}
+.wip-rev-fecha{display:flex;flex-wrap:wrap;align-items:flex-end;gap:10px 18px}
+.wip-rev-fecha :is(input,select){height:42px;padding:0 12px;border:1px solid var(--t1-borde-campo);border-radius:10px;background:var(--t1-campo);color:var(--t1-texto);font:inherit;font-size:15px;font-weight:700}
+.wip-rev-fecha input:invalid{border-color:var(--cc-amarillo);box-shadow:0 0 0 2px #ffd10059}
+.wip-rev-fecha .wip-rev-nota{flex:1 1 320px;padding-bottom:10px}
+.wip-rev-rango{flex:1 1 100%;margin:0;color:var(--fm-texto);font-size:14px;line-height:1.5}
+.wip-rev-nota{margin:0;color:var(--fm-suave);font-size:13.5px;font-weight:600;line-height:1.45}
+.wip-rev-nota[data-tipo="aviso"]{color:#8a6600}
+html:not([data-tema="claro"]) .wip-rev-nota[data-tipo="aviso"]{color:#ffd100}
+.wip-rev-resumen{display:flex;flex-wrap:wrap;gap:8px;margin:0;padding:0;list-style:none}
+.wip-rev-resumen li{padding:5px 12px;border:1px solid var(--fm-borde);border-radius:999px;background:var(--fm-velo-2);color:var(--fm-texto);font-size:13px;font-weight:800}
+.wip-rev-resumen .wip-rev-fuera{color:var(--fm-suave);font-weight:700}
+.wip-rev-tabla{font-size:12.5px}
+.wip-rev-tabla :is(th,td){padding:6px 9px}
+.wip-rev-tabla thead th{white-space:normal;line-height:1.15;vertical-align:bottom;font-size:11.5px}
+.wip-rev-tabla thead th.num{min-width:64px}
+.wip-rev-tabla tbody th small{display:block;margin:2px 0 0;font-size:11px}
+.wip-rev-tabla tfoot :is(th,td){border-top:2px solid var(--t1-borde);background:var(--t1-card-2);font-weight:900}
+.wip-rev-tabla .wip-rev-descuadre{background:#ffd10038;box-shadow:inset 0 0 0 1px #e0b400}
+.wip-rev-tabla .wip-rev-bien{color:#16a34a;font-weight:800}
+.wip-rev-tabla .wip-rev-mal{color:#ef4444;font-weight:800}
+html:not([data-tema="claro"]) .wip-rev-tabla .wip-rev-bien{color:#4ade80}
+.wip-rev-notas{display:grid;gap:8px}
+.wip-rev-notas:empty{display:none}
+.wip-rev-otros{color:var(--fm-suave);font-size:13px}
+.wip-rev-otros summary{cursor:pointer;font-weight:700}
+.wip-rev-otros p{margin:6px 0 0;line-height:1.5}
+.wip-revisar .fm-dialogo-acciones .pv-btn-primary:disabled{cursor:not-allowed;box-shadow:none}
+@media(max-width:700px){
+  .wip-revisar .fm-dialogo-cabeza{grid-template-columns:minmax(0,1fr) auto;padding:16px 16px 14px}
+  .wip-revisar .fm-head-icono{display:none}
+  .wip-revisar .fm-dialogo-cuerpo{padding:12px 16px 6px}
+  .wip-revisar .fm-dialogo-acciones{padding:14px 16px 18px}
+}

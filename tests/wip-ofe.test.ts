@@ -4,7 +4,7 @@ import express from 'express';
 import { gzipSync } from 'node:zlib';
 import type pg from 'pg';
 import { diaDeIso, semanaDe } from '../src/shared/t1.ts';
-import { COLUMNAS_WIP, calcularWip, esEncabezadoWip, filasWip, leerWip, opcionesWip, validarColumnasWip } from '../src/shared/wip.ts';
+import { CDS_NORTE_WIP, COLUMNAS_WIP, calcularWip, cdNorteWip, columnasDeCentro, diaDeNombreArchivo, esEncabezadoWip, esEncabezadoWipCentro, filasWip, leerWip, leerWipCentro, opcionesWip, soloNorte, validarColumnasWip } from '../src/shared/wip.ts';
 import { CDS_FMS, COLUMNAS_FMS, calcularOfe, filasFms, leerFms, listaMontacargas, opcionesOfe, revisarMontacargas, validarColumnasFms } from '../src/shared/ofe.ts';
 import { MONTACARGAS } from '../src/shared/montacargas.ts';
 import { rutasOfe, rutasWip } from '../src/server/t1.ts';
@@ -40,6 +40,69 @@ test('lee Data WIP y aplica la suma de vacíos como en DAX', () => {
   cerca(galapaOct.armado, 0.5);
   assert.equal(desconocido.cd, '');
   assert.deepEqual(opcionesWip(filasWip(l.columnas)).sinCd, ['CD Desconocido']);
+});
+
+// WIP nacional por centro (hoja "Validador" del 27/11/2026): sin fecha, con todos los CD del país.
+const wipCentro: unknown[][] = [
+  ['centro', '0. Pendiente', '1. En Pausa', '2. Liberado', '3. Asignado', '4. Armado', '5. En verificacion', '6. Verificados', '7. En Cargue', '8. Finalizado', 'Total', 'Usabilidad.', _, _],
+  ['Caucasia', _, _, _, _, _, _, 8, _, _, 8, 1, _, 'Turbaco'],
+  ['Cucuta', _, _, _, _, 12, _, _, 1, 60, 73, 0.8219, _, 'Valledupar'],
+  ['Santa Marta', _, _, _, _, _, _, 11, _, 34, 45, 0.7556, _, 'Caucasia'],
+  ['Autosur', _, _, 2, _, 60, 3, 17, _, 31, 113, 0.2743, _, 'Torices UDC'],
+  ['Itagui T2', 4, _, _, 2, 2, _, 82, _, _, 90, 0.9111, _, _],
+  ['CARTAGENA KA', _, _, _, _, _, _, _, _, 5, 5, 1, _, _],
+  ['Torices UDC', _, _, _, _, 1, _, _, _, 1, 3, 0, _, _],
+  ['Monteria', _, _, _, _, _, _, _, _, _, _, _, _, _],
+  ['Cucuta', 1, _, _, _, _, _, _, _, _, 1, 0, _, _],
+  [_, _, _, _, _, _, _, _, _, _, _, _, _, 'Apartado'],
+  ['Total general', 4, _, 2, 2, 75, 3, 118, 1, 131, 338, _, _, _],
+];
+
+test('WIP nacional por centro: solo la Regional Norte, en el formato de Data WIP con la fecha confirmada', () => {
+  assert.ok(esEncabezadoWipCentro(wipCentro[0]));
+  assert.ok(!esEncabezadoWipCentro(COLUMNAS_WIP) && !esEncabezadoWip(wipCentro[0]), 'los dos formatos no se confunden');
+  assert.deepEqual([cdNorteWip('Torices UDC'), cdNorteWip('CARTAGENA KA'), cdNorteWip('Montería'), cdNorteWip('Itagui T2')], ['UDC Torices', 'Cartagena Ka', 'Monteria', null]);
+  assert.equal(CDS_NORTE_WIP.length, 17);
+
+  const l = leerWipCentro(wipCentro);
+  assert.deepEqual(l.filas.map(f => [f.cd, f.total, f.suma]), [['Cartagena Ka', 5, 5], ['Caucasia', 8, 8], ['Cucuta', 73, 73], ['Santa Marta', 45, 45], ['UDC Torices', 3, 2]]);
+  assert.equal(l.filas[4].centro, 'Torices UDC');
+  assert.deepEqual(l.otros, ['Autosur', 'Itagui T2'], 'los de otras regionales no se guardan (ni la fila de total)');
+  assert.deepEqual(l.omitidas.map(o => o.fila), [9, 10], 'Monteria sin total y Cucuta repetido');
+  assert.throws(() => leerWipCentro([wipCentro[0], wipCentro[4]]), /ningún CD de la Regional Norte/);
+
+  const c = columnasDeCentro(d('2026-11-27'), l.filas);
+  assert.equal(validarColumnasWip(c), null, 'el servidor lo acepta como Data WIP');
+  const filas = filasWip(c);
+  assert.ok(filas.every(f => f.fecha === d('2026-11-27')));
+  const cucuta = filas.find(f => f.cd === 'Cucuta')!;
+  cerca(cucuta.armado, 73 / 73); cerca(cucuta.verificacion, 61 / 73); cerca(cucuta.montacargas, 61 / 73);
+  assert.equal(filas.find(f => f.cdArchivo === 'UDC Torices')!.gerencia, 'Cartagena', 'UDC Torices se reconoce en WIP');
+  assert.deepEqual(opcionesWip(filas).sinCd, []);
+});
+
+test('Data WIP con fechas: se quitan los CD de otras regionales', () => {
+  const { columnas, otros } = soloNorte(leerWip(wipCrudo).columnas);
+  assert.deepEqual(otros, ['CD Desconocido']);
+  assert.equal(columnas.fecha.length, 3);
+  assert.deepEqual(columnas.cds, ['La Arenosa', 'Galapa'], 'el nombre queda como en WIP');
+  assert.equal(validarColumnasWip(columnas), null);
+});
+
+test('la fecha del WIP por centro sale del nombre del archivo cuando lo dice', () => {
+  const hoy = d('2026-11-30');
+  const iso = (n: number | null) => (n === null ? null : new Date(Date.UTC(1899, 11, 30) + n * 86_400_000).toISOString().slice(0, 10));
+  assert.equal(iso(diaDeNombreArchivo('Data WIP 27.xlsx', hoy)), '2026-11-27');
+  assert.equal(iso(diaDeNombreArchivo('Data WIP 27 (1).xlsx', hoy)), '2026-11-27', 'el (1) del navegador no cuenta');
+  assert.equal(iso(diaDeNombreArchivo('WIP 30.xlsx', d('2026-12-02'))), '2026-11-30', 'un día que aún no llega es del mes anterior');
+  assert.equal(iso(diaDeNombreArchivo('WIP 27-11.xlsx', hoy)), '2026-11-27');
+  assert.equal(iso(diaDeNombreArchivo('WIP 27 nov.xlsx', hoy)), '2026-11-27');
+  assert.equal(iso(diaDeNombreArchivo('WIP 27 de noviembre.xlsx', hoy)), '2026-11-27');
+  assert.equal(iso(diaDeNombreArchivo('WIP 27/11/2026.xlsx', hoy)), '2026-11-27');
+  assert.equal(iso(diaDeNombreArchivo('WIP 2026-11-27.xlsx', hoy)), '2026-11-27');
+  assert.equal(iso(diaDeNombreArchivo('WIP 20261127.xlsx', hoy)), '2026-11-27');
+  assert.equal(iso(diaDeNombreArchivo('WIP 15-12.xlsx', hoy)), '2025-12-15', 'sin año y aún no llega: el año pasado');
+  for (const nombre of ['Data WIP.xlsx', 'Data WIP (1).xlsx', 'WIP T2.xlsx', 'WIP 3 y 4.xlsx', 'WIP 31-02.xlsx', 'WIP 2026-12-01.xlsx']) assert.equal(diaDeNombreArchivo(nombre, hoy), null, nombre);
 });
 
 test('tarjetas, tabla por CD y tendencia semanal del WIP', () => {

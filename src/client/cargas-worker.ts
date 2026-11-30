@@ -1,22 +1,46 @@
 // Lee Data WIP.xlsx, Data FMS.xlsx o el Excel de bajas de SAP en segundo plano, lo pasa a columnas y lo comprime con gzip para subirlo.
 // Detecta el tipo por el encabezado de cada hoja (normalmente "Hoja1" en WIP y "Data FMS" en FMS).
 // Se le envía { file, tipo } y responde solo si el archivo es del tipo pedido.
+// WIP no se comprime aquí: se devuelve lo leído de cada hoja (con fechas o el WIP nacional por centro) para revisarlo en
+// pantalla y confirmar la fecha antes de guardarlo (wip.ts).
 import * as XLSX from 'xlsx';
-import { esEncabezadoWip, leerWip, COLUMNAS_WIP } from '../shared/wip';
+import { esEncabezadoWip, esEncabezadoWipCentro, leerWip, leerWipCentro, COLUMNAS_WIP, COLUMNAS_WIP_CENTRO } from '../shared/wip';
+import type { ColumnasWip, LecturaWipCentro } from '../shared/wip';
 import { esEncabezadoFms, leerFms, COLUMNAS_FMS } from '../shared/ofe';
 import { esEncabezadoBajas, leerBajas } from '../shared/bajas';
 
 export type TipoCargaComando = 'wip' | 'fms' | 'bajas';
 export interface PedidoWorkerCargas { file: File; tipo: TipoCargaComando }
+/** Una hoja de WIP leída: con fechas (Data WIP) o por centro (WIP nacional de un día, sin fecha). */
+export type HojaWip =
+  | { formato: 'fechas'; hoja: string; columnas: ColumnasWip; omitidas: { fila: number; motivo: string }[] }
+  | { formato: 'centro'; hoja: string; centro: LecturaWipCentro };
 export interface RespuestaWorkerCargas {
   error?: string;
   tipo?: TipoCargaComando;
   filas?: number; omitidas?: { fila: number; motivo: string }[]; desde?: number | null; hasta?: number | null;
   gzip?: ArrayBuffer;
+  /** Solo WIP: cada hoja con datos de WIP, sin comprimir. */
+  wip?: HojaWip[];
+}
+
+/** Hojas de WIP del libro, en su orden. Si ninguna sirve, explica por qué (la primera falla encontrada). */
+function leerHojasWip(libro: XLSX.WorkBook): HojaWip[] {
+  const hojas: HojaWip[] = [];
+  let falla = '';
+  for (const hoja of libro.SheetNames) {
+    const filas = XLSX.utils.sheet_to_json<unknown[]>(libro.Sheets[hoja], { header: 1, raw: true, defval: null });
+    try {
+      if (esEncabezadoWip(filas[0] ?? [])) { const l = leerWip(filas); hojas.push({ formato: 'fechas', hoja, columnas: l.columnas, omitidas: l.omitidas.slice(0, 50) }); }
+      else if (filas.slice(0, 10).some(f => esEncabezadoWipCentro(f ?? []))) hojas.push({ formato: 'centro', hoja, centro: leerWipCentro(filas) });
+    } catch (error) { falla ||= `Hoja «${hoja}»: ${(error as Error).message}`; }
+  }
+  if (!hojas.length) throw new Error(falla || `No encontré una hoja de WIP. Sirve Data WIP (${COLUMNAS_WIP.join(', ')}) o el WIP por centro (${COLUMNAS_WIP_CENTRO.join(', ')}).`);
+  return hojas;
 }
 
 const LECTORES = {
-  wip: { es: esEncabezadoWip, leer: leerWip, nombre: 'Data WIP', columnas: COLUMNAS_WIP },
+  wip: { es: (f: readonly unknown[]) => esEncabezadoWip(f) || esEncabezadoWipCentro(f), leer: leerWip, nombre: 'Data WIP', columnas: COLUMNAS_WIP },
   fms: { es: esEncabezadoFms, leer: leerFms, nombre: 'Data FMS', columnas: COLUMNAS_FMS },
   bajas: { es: esEncabezadoBajas, leer: leerBajas, nombre: 'el Excel de bajas', columnas: ['Ce.', 'Nombre 1', 'CMv', 'Material', 'Texto breve de material', 'Fe.contab.', 'Cantidad', 'Importe ML'] },
 } as const;
@@ -32,6 +56,17 @@ self.onmessage = async (evento: MessageEvent<PedidoWorkerCargas>) => {
     const lector = LECTORES[tipo];
     if (!lector) throw new Error('Tipo de archivo desconocido.');
     const libro = XLSX.read(await file.arrayBuffer(), { dense: true, cellDates: false, cellFormula: false, cellHTML: false, cellText: false });
+    // ¿El archivo es de otro tipo? (para decir "Ese archivo es Data FMS; aquí va Data WIP").
+    const otroTipo = () => (Object.keys(LECTORES) as TipoCargaComando[]).find(t => t !== tipo && libro.SheetNames.some(n => LECTORES[t].es(XLSX.utils.sheet_to_json<unknown[]>(libro.Sheets[n], { header: 1, raw: true, defval: null, range: 0 })[0] ?? [])));
+    if (tipo === 'wip') {
+      let hojas: HojaWip[];
+      try { hojas = leerHojasWip(libro); } catch (error) {
+        const otro = otroTipo();
+        throw otro ? new Error(`Ese archivo es ${LECTORES[otro].nombre}; aquí va ${lector.nombre}.`) : error;
+      }
+      (self as unknown as Worker).postMessage({ tipo, wip: hojas } satisfies RespuestaWorkerCargas);
+      return;
+    }
     for (const nombre of libro.SheetNames) {
       const filas = XLSX.utils.sheet_to_json<unknown[]>(libro.Sheets[nombre], { header: 1, raw: true, defval: null });
       if (!lector.es(filas[0] ?? [])) continue;
@@ -41,7 +76,7 @@ self.onmessage = async (evento: MessageEvent<PedidoWorkerCargas>) => {
       (self as unknown as Worker).postMessage(respuesta, [gzip]);
       return;
     }
-    const otro = (Object.keys(LECTORES) as TipoCargaComando[]).find(t => t !== tipo && libro.SheetNames.some(n => LECTORES[t].es(XLSX.utils.sheet_to_json<unknown[]>(libro.Sheets[n], { header: 1, raw: true, defval: null, range: 0 })[0] ?? [])));
+    const otro = otroTipo();
     throw new Error(otro
       ? `Ese archivo es ${LECTORES[otro].nombre}; aquí va ${lector.nombre}.`
       : `No encontré una hoja con las columnas de ${lector.nombre}: ${lector.columnas.join(', ')}.`);

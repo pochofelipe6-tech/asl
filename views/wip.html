@@ -66,6 +66,15 @@
 <!-- Carga de datos (botón "Subir Excel" de arriba): Data WIP.xlsx. -->
 <input id="wipArchivo" type="file" accept=".xlsx,.xls,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" hidden>
 </main>
+<!-- Revisión antes de guardar (wip.ts): la fecha, los CD de la Regional Norte con sus estados y lo que no se guarda.
+     Nada se guarda hasta tocar "Confirmar y guardar". -->
+<dialog id="wipRevisar" class="fm-lienzo fm-dialogo wip-revisar" aria-labelledby="wipRevisarTitulo" aria-describedby="wipRevisarDetalle">
+<div class="wip-revisar-marco">
+<div class="fm-form-head fm-dialogo-cabeza"><span class="fm-head-icono" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M12 15V4M7.5 8.5 12 4l4.5 4.5M5 19.5h14"/></svg></span><div class="fm-head-texto"><h2 id="wipRevisarTitulo">Revisa antes de guardar</h2><p id="wipRevisarDetalle"></p></div><button type="button" id="wipRevisarX" class="fm-dialogo-cerrar" aria-label="Cancelar sin guardar"><svg class="pv-ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"/></svg></button></div>
+<div id="wipRevisarCuerpo" class="fm-dialogo-cuerpo"></div>
+<div class="fm-dialogo-acciones"><button type="button" id="wipRevisarCancelar" class="pv-btn fm-btn-sec">Cancelar</button><button type="button" id="wipRevisarGuardar" class="pv-btn pv-btn-primary"><svg class="pv-ico" viewBox="0 0 24 24" aria-hidden="true"><path d="m5 12.5 4.5 4.5L19 7.5"/></svg><span id="wipRevisarGuardarTexto">Confirmar y guardar</span></button></div>
+</div>
+</dialog>
 <div id="wipTip" class="t1-tip" aria-hidden="true" hidden></div>
 <p id="wipAnuncio" class="cc-oculto" aria-live="polite"></p>
 <footer>BAVARIA · TORRE CONTROL · REGIONAL NORTE</footer>

@@ -72,11 +72,11 @@ function fechaExcel(valor) {
   if (valor === null || valor === void 0 || valor === "") return null;
   if (typeof valor === "number" && Number.isFinite(valor) && valor >= 1 && valor < 2958466) return Math.floor(valor);
   if (typeof valor !== "string") throw new Error("Escribe una fecha v\xE1lida de Excel, AAAA-MM-DD o DD/MM/AAAA.");
-  const texto = valor.trim();
-  if (!texto) return null;
-  if (/^\d{1,7}$/.test(texto)) return fechaExcel(Number(texto));
-  const iso = /^(\d{4})-(\d{2})-(\d{2})$/.exec(texto);
-  const local = /^(\d{2})\/(\d{2})\/(\d{4})$/.exec(texto);
+  const texto2 = valor.trim();
+  if (!texto2) return null;
+  if (/^\d{1,7}$/.test(texto2)) return fechaExcel(Number(texto2));
+  const iso = /^(\d{4})-(\d{2})-(\d{2})$/.exec(texto2);
+  const local = /^(\d{2})\/(\d{2})\/(\d{4})$/.exec(texto2);
   if (!iso && !local) throw new Error("Escribe una fecha v\xE1lida de Excel, AAAA-MM-DD o DD/MM/AAAA.");
   const [anio, mes, dia] = iso ? [Number(iso[1]), Number(iso[2]), Number(iso[3])] : [Number(local[3]), Number(local[2]), Number(local[1])];
   const fecha = new Date(Date.UTC(anio, mes - 1, dia));
@@ -772,19 +772,19 @@ var MAX_CANTIDAD = 1e9;
 var limpiar = (v) => typeof v === "string" ? v.trim().replace(/\s+/g, " ") : typeof v === "number" ? String(v) : "";
 var sinTildes = (v) => v.normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase();
 function buscarCentro(valor) {
-  const texto = limpiar(valor);
-  if (!texto) return void 0;
-  const codigo = /^[a-z]{2}\d{2}\b/i.exec(texto)?.[0].toUpperCase();
-  return CENTROS_DESTINO.find((c) => c.codigo === codigo) ?? CENTROS_DESTINO.find((c) => sinTildes(c.cd) === sinTildes(texto));
+  const texto2 = limpiar(valor);
+  if (!texto2) return void 0;
+  const codigo = /^[a-z]{2}\d{2}\b/i.exec(texto2)?.[0].toUpperCase();
+  return CENTROS_DESTINO.find((c) => c.codigo === codigo) ?? CENTROS_DESTINO.find((c) => sinTildes(c.cd) === sinTildes(texto2));
 }
 function codigoMaterial(valor) {
-  const texto = limpiar(valor).toUpperCase();
-  return /^[A-Z0-9-]{1,20}$/.test(texto) ? texto : "";
+  const texto2 = limpiar(valor).toUpperCase();
+  return /^[A-Z0-9-]{1,20}$/.test(texto2) ? texto2 : "";
 }
 function leerCantidad(valor) {
   if (typeof valor === "number") return Number.isInteger(valor) && valor > 0 && valor <= MAX_CANTIDAD ? valor : null;
-  const texto = limpiar(valor).replace(/\s/g, "");
-  const digitos = /^\d{1,3}(\.\d{3})+$/.test(texto) ? texto.replace(/\./g, "") : texto;
+  const texto2 = limpiar(valor).replace(/\s/g, "");
+  const digitos = /^\d{1,3}(\.\d{3})+$/.test(texto2) ? texto2.replace(/\./g, "") : texto2;
   if (!/^\d{1,10}$/.test(digitos)) return null;
   const cantidad = Number(digitos);
   return cantidad > 0 && cantidad <= MAX_CANTIDAD ? cantidad : null;
@@ -1051,7 +1051,7 @@ function combinarColumnas(esquema, base, diasBase, nuevo, diasNuevo) {
   return salida;
 }
 var leer = (gz, limite) => JSON.parse(gunzipSync(gz, { maxOutputLength: limite }).toString("utf8"));
-var deBase64 = (texto) => Buffer.from(String(texto).replace(/\s/g, ""), "base64");
+var deBase64 = (texto2) => Buffer.from(String(texto2).replace(/\s/g, ""), "base64");
 function rutasCargas(pool, sesion, modulo, tipos) {
   const nombres = Object.keys(tipos);
   const router = express5.Router();
@@ -1477,8 +1477,12 @@ var COLUMNAS_WIP = ["Fecha", "CD", "0. Pendiente", "1. En Pausa", "2. Liberado",
 var ESTADOS_WIP = COLUMNAS_WIP.slice(2, 11);
 var MAX_FILAS_WIP = 1e5;
 var clave3 = (v) => String(v ?? "").trim().toLocaleLowerCase("es");
+var texto = (v) => String(v ?? "").normalize("NFD").replace(/[̀-ͯ]/g, "").trim().toLowerCase();
 var porCdWip = /* @__PURE__ */ new Map();
-for (const g of GERENCIAS) if (g.cdWip && !porCdWip.has(clave3(g.cdWip))) porCdWip.set(clave3(g.cdWip), g);
+for (const g of GERENCIAS) {
+  const n = g.cdWip || g.cd;
+  if (n && !porCdWip.has(clave3(n))) porCdWip.set(clave3(n), g);
+}
 function validarColumnasWip(datos) {
   const d = datos;
   if (!d || d.tipo !== "wip" || d.version !== 1) return "El tipo de archivo no coincide.";
@@ -1491,6 +1495,14 @@ function validarColumnasWip(datos) {
   return null;
 }
 var orden3 = new Intl.Collator("es").compare;
+var COLUMNAS_WIP_CENTRO = ["centro", ...ESTADOS_WIP, "Total"];
+var claveNorte = (v) => texto(v).split(/\s+/).filter(Boolean).sort().join(" ");
+var NORTE = /* @__PURE__ */ new Map();
+for (const g of GERENCIAS) {
+  const nombre = g.cdWip || g.cd;
+  for (const alias of [g.cdWip, g.cd, g.cdRodar]) if (alias && !NORTE.has(claveNorte(alias))) NORTE.set(claveNorte(alias), nombre);
+}
+var CDS_NORTE_WIP = [...new Set(NORTE.values())].sort(orden3);
 
 // src/shared/bajas.ts
 var MAX_FILAS_BAJAS = 3e5;
