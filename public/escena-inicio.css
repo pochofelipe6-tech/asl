@@ -80,6 +80,14 @@
   45%{transform:translateX(2.6cqw) scale(1.08);background:linear-gradient(90deg,#ffd100,#5c4a00 60%,#0b0b0c);color:#111}
   100%{transform:translateX(3.4cqw) scale(1.05);background:linear-gradient(90deg,#3d3208,#0b0b0c 60%,#000);opacity:.85}
 }
+/* Grupos de módulos (Service level): al abrir el grupo, su lista ocupa el lugar del menú (con la misma entrada botón
+   por botón) y al final queda "Volver al menú", con la flecha hacia atrás. */
+.cc-menu[hidden]{display:none}
+.cc-submenu .cc-grupo{margin:0 0 .4cqh;font-size:max(11px,.95cqw)}
+.cc-menu .cc-volver{justify-content:flex-start;gap:.8cqw;border-style:dashed;background:#000000a6;color:#d9dbe0}
+.cc-menu .cc-volver::after,.cc-menu .cc-volver:hover::after{order:-1;opacity:1;transform:rotate(-135deg)}
+.cc-menu .cc-volver:is(:hover,:focus-visible){transform:translateX(-.5cqw) scale(1.02)}
+@media(max-aspect-ratio:4/3){.cc-submenu .cc-grupo{margin-bottom:4px;font-size:12px}.cc-menu .cc-volver{gap:10px}}
 @keyframes cc-golpe{0%{transform:translateX(1.3cqw) scale(1.04)}40%{transform:translateX(2.4cqw) scale(1.06)}100%{transform:translateX(1.3cqw) scale(1.04)}}
 @media(max-width:700px){
   .cc-menu .cc-boton:is(:hover,:focus-visible){transform:translateX(8px) scale(1.02)}

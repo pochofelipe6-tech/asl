@@ -20,6 +20,30 @@ for (const enlace of document.querySelectorAll<HTMLAnchorElement>('.cc-menu a.cc
 // Al volver con "Atrás", el botón aparece en su lugar (la página puede venir guardada tal como se fue).
 addEventListener('pageshow', () => document.querySelectorAll('.cc-lanzar').forEach(b => b.classList.remove('cc-lanzar')));
 
+// Grupos de módulos (por ahora Service level): su botón abre la lista del grupo en el mismo lugar del menú y "Volver al
+// menú" regresa. El grupo abierto queda en la dirección (#service-level), así "Atrás" desde un módulo vuelve a él.
+const principal = porId('ccMenuPrincipal');
+const menus = [...document.querySelectorAll<HTMLElement>('.cc-menu')];
+function mostrarMenu(menu: HTMLElement, foco?: HTMLElement | null) {
+  for (const m of menus) m.hidden = m !== menu;
+  document.querySelectorAll('.cc-lanzar').forEach(b => b.classList.remove('cc-lanzar'));
+  history.replaceState(history.state, '', menu.dataset.hash ? `#${menu.dataset.hash}` : location.pathname + location.search);
+  foco?.focus({ preventScroll: true });
+}
+for (const abre of document.querySelectorAll<HTMLButtonElement>('.cc-abre')) {
+  const grupo = porId(abre.dataset.abre ?? '');
+  abre.addEventListener('click', () => {
+    const abrir = () => mostrarMenu(grupo, grupo.querySelector<HTMLElement>('.cc-boton'));
+    if (quieto()) { abrir(); return; }
+    abre.classList.add('cc-lanzar');
+    setTimeout(abrir, 260);
+  });
+  const volver = () => mostrarMenu(principal, abre);
+  grupo.querySelector('.cc-volver')?.addEventListener('click', volver);
+  grupo.addEventListener('keydown', evento => { if (evento.key === 'Escape') volver(); });
+  if (grupo.dataset.hash && location.hash === `#${grupo.dataset.hash}`) mostrarMenu(grupo);
+}
+
 for (const boton of document.querySelectorAll<HTMLButtonElement>('.cc-boton.pronto')) {
   boton.addEventListener('click', () => {
     // Los que aún no están listos dan un golpecito hacia adelante y vuelven.

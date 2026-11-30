@@ -17,7 +17,7 @@
 <!-- Fondo vivo: luces, nubes, llovizna y humo encima de la foto (src/client/inicio.ts, public/escena-inicio.css). -->
 <div class="cc-escena" aria-hidden="true"></div>
 <h1 id="ccTitulo" class="cc-oculto">Comando Central · Team WH North Regional · Torre Control Regional Norte</h1>
-<nav class="cc-menu" aria-label="Módulos">
+<nav class="cc-menu" id="ccMenuPrincipal" aria-label="Módulos">
 <a class="cc-boton" href="/t1">Seguimiento T1</a>
 <a class="cc-boton" href="/wip">Seguimiento WIP</a>
 <a class="cc-boton" href="/activos">Inventario activos</a>
@@ -25,8 +25,15 @@
 <a class="cc-boton" href="/bajas">Bajas</a>
 <button type="button" class="cc-boton pronto" data-modulo="Seguimiento averías" data-falta="definir qué información debe mostrar">Seguimiento averías<span class="cc-pronto">Pronto</span></button>
 <a class="cc-boton" href="/solicitudes">Solicitudes de material</a>
+<button type="button" class="cc-boton cc-abre" data-abre="ccServiceLevel">Service level</button>
+</nav>
+<!-- Service level: agrupa varios módulos y se abre en el mismo lugar del menú (src/client/inicio.ts).
+     Para añadir otro módulo al grupo, agrega su enlace aquí, antes de "Volver al menú". -->
+<nav class="cc-menu cc-submenu" id="ccServiceLevel" data-hash="service-level" aria-labelledby="ccServiceLevelTitulo" hidden>
+<p class="cc-grupo" id="ccServiceLevelTitulo">Service level</p>
 <a class="cc-boton" href="/panel">Índice de frescura</a>
 <a class="cc-boton" href="/preventas">Preventas</a>
+<button type="button" class="cc-boton cc-volver">Volver al menú</button>
 </nav>
 <div class="cc-cuenta account">
 <span class="cc-usuario"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="8" r="3.6"/><path d="M5 20.5v-1a7 7 0 0 1 14 0v1"/></svg><span id="userName">Usuario</span></span>
