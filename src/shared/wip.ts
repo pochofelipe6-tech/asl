@@ -86,7 +86,7 @@ export interface FilaWip {
 const mas = (...v: (number | null)[]) => (v.every(x => x === null) ? null : v.reduce<number>((s, x) => s + (x ?? 0), 0));
 const entre = (v: number | null, d: number) => (v === null ? null : v / d);
 
-it export function filasWip(c: ColumnasWip): FilaWip[] {
+export function filasWip(c: ColumnasWip): FilaWip[] {
   return c.fecha.map((fecha, i) => {
     const estados = c.estados.map(e => e[i]);
     const [, , , , armado4, verif5, verif6, cargue7, fin8] = estados;
