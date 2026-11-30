@@ -977,6 +977,8 @@ for (const g of GERENCIAS) if (!porNombre.has(clave(g.cd))) porNombre.set(clave(
 var EPOCA = Date.UTC(1899, 11, 30);
 var fechaDeDia = (dia) => new Date(EPOCA + dia * 864e5);
 var isoDeDia = (dia) => fechaDeDia(dia).toISOString().slice(0, 10);
+var diaReporteEspera = (programada, enturnamiento) => Math.floor((programada > 0 ? programada : enturnamiento) / 86400);
+var diasReporteEspera = (c) => c.enturnamiento.map((e, i) => diaReporteEspera(c.programada[i], e));
 function validarColumnas2(datos, tipo) {
   if (!datos || typeof datos !== "object") return "Los datos no son v\xE1lidos.";
   const d = datos;
@@ -1627,7 +1629,7 @@ var rutasT1 = (pool, sesion) => rutasCargas(pool, sesion, "Seguimiento T1", {
   },
   espera: {
     validar: (d) => validarColumnas2(d, "espera"),
-    dias: (d) => d.enturnamiento.map((s) => Math.floor(s / 86400)),
+    dias: (d) => diasReporteEspera(d),
     reemplazo: "mes",
     esquema: { filas: ["programada", "enturnamiento", "inicio", "fin", "espera", "atencion", "ftct"], indices: { placa: "placas", ubi: "ubis" } }
   }

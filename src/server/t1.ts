@@ -2,7 +2,7 @@ import type { Request } from 'express';
 import type pg from 'pg';
 import { rutasCargas } from './cargas.ts';
 import { rutasMontacargas } from './montacargas.ts';
-import { validarColumnas } from '../shared/t1.ts';
+import { diasReporteEspera, validarColumnas } from '../shared/t1.ts';
 import type { ColumnasAtct, ColumnasEspera } from '../shared/t1.ts';
 import { validarColumnasWip } from '../shared/wip.ts';
 import type { ColumnasWip } from '../shared/wip.ts';
@@ -23,14 +23,16 @@ type Sesion = (req: Request) => UsuarioSesion | null;
 
 // Cada tipo dice cómo están armadas sus columnas (ver Columnas* en src/shared): así las cargas se juntan día por día.
 
-/** Seguimiento T1: ATCT.xlsx y ESPERA.xlsx. Son reportes mensuales (del 1 a hoy): cada uno reemplaza su mes completo. */
+/** Seguimiento T1: ATCT.xlsx y ESPERA.xlsx. Son reportes mensuales (del 1 a hoy): cada uno reemplaza su mes completo.
+ *  En ESPERA el mes de cada fila es el de su Hora programada (por ella filtra el mes el Power BI): unas pocas filas
+ *  del reporte de noviembre tienen enturnamiento en octubre, y no deben borrar el octubre guardado. */
 export const rutasT1 = (pool: pg.Pool | null, sesion: Sesion) => rutasCargas(pool, sesion, 'Seguimiento T1', {
   atct: {
     validar: d => validarColumnas(d, 'atct'), dias: (d: ColumnasAtct) => d.fecha, reemplazo: 'mes',
     esquema: { filas: ['fecha', 'registro', 'ingreso', 'salida', 'dias', 'minutos'], indices: { placa: 'placas', ubicacion: 'ubicaciones', zona: 'zonas' } },
   },
   espera: {
-    validar: d => validarColumnas(d, 'espera'), dias: (d: ColumnasEspera) => d.enturnamiento.map(s => Math.floor(s / 86_400)), reemplazo: 'mes',
+    validar: d => validarColumnas(d, 'espera'), dias: (d: ColumnasEspera) => diasReporteEspera(d), reemplazo: 'mes',
     esquema: { filas: ['programada', 'enturnamiento', 'inicio', 'fin', 'espera', 'atencion', 'ftct'], indices: { placa: 'placas', ubi: 'ubis' } },
   },
 });

@@ -36,6 +36,25 @@ test('reconoce los dos Excel por su encabezado', () => {
   assert.throws(() => leerAtct([['Otra', 'cosa']]), /columnas de ATCT/);
 });
 
+test('ESPERA nuevo del Power BI: columnas de más (Navegador, Espera Rp) y la nota de filtros al final', () => {
+  const nuevo = [
+    ['Navegador', 'Placa', 'Hora programada', 'Enturnamiento', 'Inicio cargue/descargue', 'Fin cargue/descargue', 'Espera Rp', 'Espera', 'Atención', 'FTCT', 'UBI'],
+    ['GPS', 'AAA111', dia('2026-11-02') + hora(6, 0), dia('2026-11-02') + hora(5, 30), dia('2026-11-02') + hora(7, 0), dia('2026-11-02') + hora(8, 0), '09:99', '00:30', '01:00', '01:30', 'Galapa'],
+    ['Sin GPS', 'BBB222', dia('2026-11-01') + hora(9, 0), dia('2026-10-31') + hora(22, 0), dia('2026-11-01') + hora(7, 0), dia('2026-11-01') + hora(8, 0), '00:00', '00:00', '01:00', '01:00', 'Montería'],
+    ['Filtros aplicados: \r\nAño es 2026\r\nMes es Noviembre', null, null, null, null, null, null, null, null, null, null],
+  ];
+  assert.equal(tipoDeEncabezado(nuevo[0]), 'espera');
+  const l = leerEspera(nuevo);
+  assert.equal(l.filas, 2);
+  assert.deepEqual(l.omitidas, [], 'la nota del Power BI no cuenta como fila dañada');
+  const f = filasEspera(l.columnas);
+  assert.deepEqual(f.map(x => [x.placa, x.espera, x.ubi]), [['AAA111', '00:30', 'Galapa'], ['BBB222', '00:00', 'Montería']], 'toma «Espera», no «Espera Rp»');
+  assert.equal(f[1].fecha, dia('2026-10-31'), 'en la página la fila va en su fecha de enturnamiento');
+  // ATCT con una columna de más al principio también se lee.
+  const atct = leerAtct([['Otra', ...COLUMNAS_ATCT], ['x', ...atctCrudo[1]]]);
+  assert.deepEqual(filasAtct(atct.columnas).map(x => x.placa), ['AAA111']);
+});
+
 test('horas, turnos, semanas y CD con las reglas del Power BI', () => {
   assert.equal(minutosDelDia(1 + hora(2, 30)), 150, 'hh:mm toma solo la hora del día, no los días');
   assert.equal(minutosDelDia('23:54'), 1434);
@@ -214,6 +233,27 @@ test('ESPERA también reemplaza el mes completo', async () => {
     assert.equal(validarColumnas(juntos, 'espera'), null);
     assert.deepEqual(filasEspera(juntos).map(f => f.placa), ['GGG777']);
     assert.equal(base.cargas.length, 1, 'el ESPERA anterior de noviembre se borró');
+  } finally { cerrar(); }
+});
+
+test('ESPERA: el mes del reporte es el de la Hora programada (una fila enturnada en octubre no borra octubre)', async () => {
+  const base = baseFalsa();
+  const { url, cerrar } = await levantar(base);
+  const gz = (crudo: unknown[][]) => gzipSync(JSON.stringify(leerEspera(crudo).columnas));
+  const fila = (placa: string, prog: string, entur: string) => [placa, dia(prog) + hora(9, 0), dia(entur) + hora(8, 0), dia(entur) + hora(9, 0), dia(entur) + hora(10, 0), '00:30', '01:00', '01:30', 'Galapa'];
+  const placas = async () => filasEspera(await (await fetch(`${url}/datos/espera`, { headers: h })).json()).map(f => f.placa).sort();
+  try {
+    assert.equal((await subirA(url, 'espera', gz([[...COLUMNAS_ESPERA], fila('OCT20', '2026-10-20', '2026-10-20'), fila('OCT22', '2026-10-22', '2026-10-22')]), 'ESPERA oct.xlsx')).status, 201);
+    // El reporte de noviembre trae una fila programada el 1/11 que se enturnó el 31/10.
+    const nov = await subirA(url, 'espera', gz([[...COLUMNAS_ESPERA], fila('NOV01', '2026-11-01', '2026-10-31'), fila('NOV02', '2026-11-02', '2026-11-02')]), 'espera nov.xlsx');
+    const cuerpo = await nov.json();
+    assert.equal(cuerpo.reemplazadas, 0, 'el reporte de octubre sigue guardado');
+    assert.deepEqual(cuerpo.total, { filas: 4, desde: '2026-10-20', hasta: '2026-11-02' });
+    assert.deepEqual(await placas(), ['NOV01', 'NOV02', 'OCT20', 'OCT22'], 'octubre se conserva y la fila del 31/10 entra con noviembre');
+    // Al otro día, el reporte de noviembre otra vez: reemplaza el de ayer (también la fila enturnada el 31/10) y octubre sigue.
+    const otra = await subirA(url, 'espera', gz([[...COLUMNAS_ESPERA], fila('NOV01B', '2026-11-01', '2026-10-31'), fila('NOV03', '2026-11-03', '2026-11-03')]), 'espera nov 2.xlsx');
+    assert.equal((await otra.json()).reemplazadas, 1);
+    assert.deepEqual(await placas(), ['NOV01B', 'NOV03', 'OCT20', 'OCT22']);
   } finally { cerrar(); }
 });
 

@@ -6,7 +6,7 @@
 import * as XLSX from 'xlsx';
 import { porId } from './dom';
 import {
-  calcularT1, diaDeIso, fechaDeDia, filasAtct, filasEspera, horasATexto, isoDeDia, opcionesT1,
+  calcularT1, diaDeIso, diaReporteEspera, fechaDeDia, filasAtct, filasEspera, horasATexto, isoDeDia, opcionesT1,
   DIAS_SEMANA, MESES, UMBRAL_EXCLUSION_ATENCION, UMBRAL_EXCLUSION_ESPERA,
 } from '../shared/t1';
 import type { ColumnasAtct, ColumnasEspera, DatosT1, FilaAtct, FilaEspera, FiltrosT1, Mapa, OpcionesT1, ResultadoT1, TipoCarga, Turno } from '../shared/t1';
@@ -1659,11 +1659,12 @@ type Leido = { archivo: File; lectura: RespuestaWorkerT1 & { tipo: TipoCarga; gz
 function confirmarSubida(leidos: Leido[]): Promise<boolean> {
   const dialogo = porId<HTMLDialogElement>('t1Confirmar');
   const cuerpo = porId('t1ConfirmarCuerpo');
+  // Día de cada fila guardada con la regla del servidor (en ESPERA, el de la Hora programada).
+  const diasGuardados = (tipo: TipoCarga) => (!datos ? [] : tipo === 'atct' ? datos.atct.map(f => f.fecha) : datos.espera.map(f => diaReporteEspera(f.programada, f.enturnamiento)));
   const guardadoDelMes = (tipo: TipoCarga, mes: string) => {
-    const filas: { fecha: number; mes: string }[] = datos ? (tipo === 'atct' ? datos.atct : datos.espera) : [];
     let n = 0, desde = Infinity, hasta = -Infinity;
     const dias = new Set<number>();
-    for (const f of filas) if (f.mes === mes) { n++; dias.add(f.fecha); if (f.fecha < desde) desde = f.fecha; if (f.fecha > hasta) hasta = f.fecha; }
+    for (const d of diasGuardados(tipo)) if (mesDeDia(d) === mes) { n++; dias.add(d); if (d < desde) desde = d; if (d > hasta) hasta = d; }
     return n ? { filas: n, dias: dias.size, desde, hasta } : null;
   };
   let seBorra = 0;

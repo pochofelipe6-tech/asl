@@ -92,11 +92,23 @@ export const mesDe = (dia: number) => isoDeDia(dia).slice(0, 7);
 export const COLUMNAS_ATCT = ['Fecha', 'Registro', 'Placa', 'Ubicación', 'Zona', 'Ingreso', 'Salida', 'Días', 'hh:mm'] as const;
 export const COLUMNAS_ESPERA = ['Placa', 'Hora programada', 'Enturnamiento', 'Inicio cargue/descargue', 'Fin cargue/descargue', 'Espera', 'Atención', 'FTCT', 'UBI'] as const;
 const texto = (v: unknown) => String(v ?? '').normalize('NFD').replace(/[̀-ͯ]/g, '').trim().toLowerCase();
+/**
+ * Dónde está cada columna en el encabezado (buscadas por nombre, en cualquier orden), o null si falta alguna.
+ * Las columnas que sobran se ignoran: el Power BI agregó a ESPERA «Navegador» al principio y «Espera Rp».
+ */
+function posiciones(cabecera: readonly unknown[], columnas: readonly string[]): number[] | null {
+  const nombres = cabecera.map(texto);
+  const p = columnas.map(c => nombres.indexOf(texto(c)));
+  return p.includes(-1) ? null : p;
+}
 /** Qué tipo de archivo es por su encabezado, o null. */
 export function tipoDeEncabezado(cabecera: readonly unknown[]): TipoCarga | null {
-  const igual = (cols: readonly string[]) => cols.every((c, i) => texto(cabecera[i]) === texto(c));
-  return igual(COLUMNAS_ATCT) ? 'atct' : igual(COLUMNAS_ESPERA) ? 'espera' : null;
+  return posiciones(cabecera, COLUMNAS_ATCT) ? 'atct' : posiciones(cabecera, COLUMNAS_ESPERA) ? 'espera' : null;
 }
+/** Día del reporte mensual al que pertenece una fila de ESPERA: el de su Hora programada (el Power BI filtra el mes
+ *  por ella; el enturnamiento puede caer el mes anterior). Sin hora programada, el del enturnamiento. En segundos. */
+export const diaReporteEspera = (programada: number, enturnamiento: number) => Math.floor((programada > 0 ? programada : enturnamiento) / 86_400);
+export const diasReporteEspera = (c: ColumnasEspera) => c.enturnamiento.map((e, i) => diaReporteEspera(c.programada[i], e));
 
 /** Fecha y hora de Excel en segundos desde 1899-12-30 (para guardar sin decimales). null si no es fecha. */
 function segundosExcel(v: unknown): number | null {
@@ -158,19 +170,24 @@ function indexador() {
   const mapa = new Map<string, number>();
   return { lista, indice(v: string) { let i = mapa.get(v); if (i === undefined) { i = lista.length; lista.push(v); mapa.set(v, i); } return i; } };
 }
-const vacia = (r: readonly unknown[] | undefined) => !r || !r.some(v => v !== null && v !== undefined && v !== '');
+const vacia = (r: readonly unknown[] | undefined) => !r || !r.some(v => v !== null && v !== undefined && v !== '')
+  // La nota que el Power BI pone al final de la exportación ("Filtros aplicados: …") no es un registro.
+  || r.some(v => typeof v === 'string' && /^\s*filtros aplicados/i.test(v));
 const cadena = (v: unknown) => (v === null || v === undefined ? '' : v instanceof Date ? v.toISOString() : String(v).trim());
 
 /** Lee la hoja "Export" de ATCT.xlsx (filas crudas, la primera es el encabezado). Lanza un Error si el archivo no sirve. */
 export function leerAtct(filas: readonly (readonly unknown[])[]): Lectura<ColumnasAtct> {
-  if (tipoDeEncabezado(filas[0] ?? []) !== 'atct') throw new Error(`El archivo no tiene las columnas de ATCT: ${COLUMNAS_ATCT.join(', ')}.`);
+  const p = posiciones(filas[0] ?? [], COLUMNAS_ATCT);
+  if (!p) throw new Error(`El archivo no tiene las columnas de ATCT: ${COLUMNAS_ATCT.join(', ')}.`);
   const placas = indexador(), ubicaciones = indexador(), zonas = indexador();
   const c: ColumnasAtct = { tipo: 'atct', version: 1, fecha: [], registro: [], placa: [], ubicacion: [], zona: [], ingreso: [], salida: [], dias: [], minutos: [], placas: placas.lista, ubicaciones: ubicaciones.lista, zonas: zonas.lista };
   const omitidas: { fila: number; motivo: string }[] = [];
   let desde: number | null = null, hasta: number | null = null;
   for (let i = 1; i < filas.length; i++) {
-    const r = filas[i];
-    if (vacia(r)) continue;
+    const cruda = filas[i];
+    if (vacia(cruda)) continue;
+    // La fila con sus columnas en el orden de COLUMNAS_ATCT.
+    const r = p.map(k => cruda[k]);
     const seg = segundosExcel(r[0]);
     const minutos = minutosDelDia(r[8]);
     if (seg === null) { omitidas.push({ fila: i + 1, motivo: 'Fecha no válida' }); continue; }
@@ -195,14 +212,17 @@ export function leerAtct(filas: readonly (readonly unknown[])[]): Lectura<Column
 
 /** Lee la hoja "Export" de ESPERA.xlsx. Lanza un Error si el archivo no sirve. */
 export function leerEspera(filas: readonly (readonly unknown[])[]): Lectura<ColumnasEspera> {
-  if (tipoDeEncabezado(filas[0] ?? []) !== 'espera') throw new Error(`El archivo no tiene las columnas de ESPERA: ${COLUMNAS_ESPERA.join(', ')}.`);
+  const p = posiciones(filas[0] ?? [], COLUMNAS_ESPERA);
+  if (!p) throw new Error(`El archivo no tiene las columnas de ESPERA: ${COLUMNAS_ESPERA.join(', ')}.`);
   const placas = indexador(), ubis = indexador();
   const c: ColumnasEspera = { tipo: 'espera', version: 1, placa: [], programada: [], enturnamiento: [], inicio: [], fin: [], espera: [], atencion: [], ftct: [], ubi: [], placas: placas.lista, ubis: ubis.lista };
   const omitidas: { fila: number; motivo: string }[] = [];
   let desde: number | null = null, hasta: number | null = null;
   for (let i = 1; i < filas.length; i++) {
-    const r = filas[i];
-    if (vacia(r)) continue;
+    const cruda = filas[i];
+    if (vacia(cruda)) continue;
+    // La fila con sus columnas en el orden de COLUMNAS_ESPERA.
+    const r = p.map(k => cruda[k]);
     const entur = segundosExcel(r[2]);
     if (entur === null) { omitidas.push({ fila: i + 1, motivo: 'Enturnamiento no válido' }); continue; }
     if (minutosDelDia(r[5]) === null) { omitidas.push({ fila: i + 1, motivo: 'Espera no válida' }); continue; }

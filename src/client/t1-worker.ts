@@ -1,7 +1,7 @@
 // Lee ATCT.xlsx o ESPERA.xlsx en segundo plano (unas 100.000 filas), lo pasa a columnas y lo comprime con gzip
 // para subirlo. Detecta el tipo por el encabezado de la hoja (normalmente "Export").
 import * as XLSX from 'xlsx';
-import { leerAtct, leerEspera, mesDe, tipoDeEncabezado } from '../shared/t1';
+import { diasReporteEspera, leerAtct, leerEspera, mesDe, tipoDeEncabezado } from '../shared/t1';
 import type { ColumnasAtct, ColumnasEspera, ColumnasT1, Lectura } from '../shared/t1';
 
 export interface RespuestaWorkerT1 {
@@ -28,7 +28,10 @@ self.onmessage = async (evento: MessageEvent<{ file: File }>) => {
       const lectura: Lectura<ColumnasT1> = tipo === 'atct' ? leerAtct(filas) : leerEspera(filas);
       const gzip = await comprimir(JSON.stringify(lectura.columnas));
       // Días de cada fila (como los cuenta el servidor al guardar) para mostrar lo que se va a reemplazar por mes.
-      const dias = tipo === 'atct' ? (lectura.columnas as ColumnasAtct).fecha : (lectura.columnas as ColumnasEspera).enturnamiento.map(x => Math.floor(x / 86_400));
+      // En ESPERA es el día de la Hora programada; el rango que se muestra sale de los mismos días.
+      const dias = tipo === 'atct' ? (lectura.columnas as ColumnasAtct).fecha : diasReporteEspera(lectura.columnas as ColumnasEspera);
+      if (tipo === 'espera') lectura.desde = lectura.hasta = null;
+      if (tipo === 'espera') for (const d of dias) { if (lectura.desde === null || d < lectura.desde) lectura.desde = d; if (lectura.hasta === null || d > lectura.hasta) lectura.hasta = d; }
       const porMes = new Map<string, { mes: string; filas: number; dias: Set<number>; desde: number; hasta: number }>();
       for (const d of dias) {
         const mes = mesDe(d);
