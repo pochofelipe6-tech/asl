@@ -121,7 +121,7 @@ test('la API guarda cargas comprimidas y entrega los datos', async () => {
     assert.equal(ok.status, 201);
     assert.deepEqual(await ok.json(), {
       tipo: 'atct', archivo: 'ATCT nov.xlsx', filas: 5, desde: '2026-11-02', hasta: '2026-11-03', creado_en: base.cargas[0].creado_en.toISOString(),
-      total: { filas: 5, desde: '2026-11-02', hasta: '2026-11-03' },
+      reemplazadas: 0, total: { filas: 5, desde: '2026-11-02', hasta: '2026-11-03' },
     });
     const estado = await (await fetch(`${url}/estado`, { headers: h })).json();
     assert.deepEqual([estado.atct.archivo, estado.atct.filas, estado.atct.cargas], ['ATCT nov.xlsx', 5, 1]);
@@ -133,11 +133,11 @@ test('la API guarda cargas comprimidas y entrega los datos', async () => {
   } finally { cerrar(); }
 });
 
-test('cada archivo llena sus fechas y nada se borra', async () => {
+test('el reporte mensual de hoy reemplaza el mes completo y borra los de antes de ese mes', async () => {
   // Sin la tabla de lo juntado: el servidor la crea sola.
   const base = baseFalsa({ conTablaJuntado: false });
   const { url, cerrar } = await levantar(base);
-  // El archivo del día: corrige el 3 de noviembre (otra placa) y agrega el 4.
+  // El reporte de hoy (del mismo mes): trae el 3 de noviembre corregido (otra placa) y el 4, pero ya no el 2.
   const delDia = [
     [...COLUMNAS_ATCT],
     [dia('2026-11-03'), '9', 'EEE555', 'MONTERIA', 'Zona de atención', '11/3/2026 9:00:00 AM', '11/3/2026 10:00:00 AM', 0, hora(1, 0)],
@@ -148,23 +148,49 @@ test('cada archivo llena sus fechas y nada se borra', async () => {
     assert.equal((await subirA(url, 'atct', comprimir(atctCrudo), 'ATCT histórico.xlsx')).status, 201);
     assert.ok(base.estado.tablaJuntado, 'la tabla se creó');
     const ok = await subirA(url, 'atct', comprimir(delDia), 'ATCT 4 nov.xlsx');
-    assert.deepEqual((await ok.json()).total, { filas: 6, desde: '2026-11-02', hasta: '2026-11-04' });
+    const cuerpo = await ok.json();
+    assert.deepEqual(cuerpo.total, { filas: 2, desde: '2026-11-03', hasta: '2026-11-04' });
+    assert.equal(cuerpo.reemplazadas, 1, 'el reporte de antes de noviembre se borra');
     const juntos = await (await fetch(`${url}/datos/atct`, { headers: h })).json();
     assert.equal(validarColumnas(juntos, 'atct'), null, 'lo juntado sigue siendo una carga válida');
-    assert.deepEqual(placas(juntos), ['2:AAA111', '2:BBB222', '2:CCC333', '2:AAA111', '3:EEE555', '4:FFF666'], 'el 2 se conserva, el 3 se reemplaza, el 4 se suma');
-    assert.equal(base.cargas.length, 2, 'los dos archivos quedan guardados');
-    assert.equal(base.estado.borrados, 0, 'no se borra ninguna carga');
+    assert.deepEqual(placas(juntos), ['3:EEE555', '4:FFF666'], 'de noviembre queda solo el reporte de hoy (el 2 ya no está)');
+    assert.deepEqual(base.cargas.map(c => c.archivo), ['ATCT 4 nov.xlsx'], 'queda guardado solo el último reporte del mes');
     const estado = await (await fetch(`${url}/estado`, { headers: h })).json();
-    assert.deepEqual([estado.atct.archivo, estado.atct.filas, estado.atct.desde, estado.atct.hasta, estado.atct.cargas], ['ATCT 4 nov.xlsx', 6, '2026-11-02', '2026-11-04', 2]);
+    assert.deepEqual([estado.atct.archivo, estado.atct.filas, estado.atct.desde, estado.atct.hasta, estado.atct.cargas], ['ATCT 4 nov.xlsx', 2, '2026-11-03', '2026-11-04', 1]);
   } finally { cerrar(); }
 
-  // Otro servidor (sin memoria) y sin lo juntado: se rehace con todas las cargas guardadas, de la más vieja a la más nueva.
+  // Otro servidor (sin memoria) y sin lo juntado: se rehace con las cargas guardadas y da lo mismo.
   base.juntado.clear();
   const otro = await levantar(base);
   try {
     const estado = await (await fetch(`${otro.url}/estado`, { headers: h })).json();
-    assert.deepEqual([estado.atct.filas, estado.atct.desde, estado.atct.hasta], [6, '2026-11-02', '2026-11-04']);
-    assert.deepEqual(placas(await (await fetch(`${otro.url}/datos/atct`, { headers: h })).json()), ['2:AAA111', '2:BBB222', '2:CCC333', '2:AAA111', '3:EEE555', '4:FFF666']);
+    assert.deepEqual([estado.atct.filas, estado.atct.desde, estado.atct.hasta], [2, '2026-11-03', '2026-11-04']);
+    assert.deepEqual(placas(await (await fetch(`${otro.url}/datos/atct`, { headers: h })).json()), ['3:EEE555', '4:FFF666']);
+  } finally { otro.cerrar(); }
+});
+
+test('los otros meses se conservan y un archivo de dos meses solo pierde el mes que se reemplaza', async () => {
+  const base = baseFalsa();
+  const { url, cerrar } = await levantar(base);
+  const fila = (iso: string, placa: string) => [dia(iso), placa, placa, 'GALAPA', 'Zona de atención', `${iso} 9:00:00 AM`, `${iso} 10:00:00 AM`, 0, hora(1, 0)];
+  const placas = (c: ReturnType<typeof leerAtct>['columnas']) => filasAtct(c).map(f => f.placa);
+  try {
+    // Un archivo con octubre y noviembre, y después el reporte de noviembre.
+    assert.equal((await subirA(url, 'atct', comprimir([[...COLUMNAS_ATCT], fila('2026-10-30', 'OCT30'), fila('2026-11-01', 'NOV01')]), 'ATCT oct-nov.xlsx')).status, 201);
+    const nov = await subirA(url, 'atct', comprimir([[...COLUMNAS_ATCT], fila('2026-11-01', 'NOV01B'), fila('2026-11-02', 'NOV02')]), 'ATCT nov.xlsx');
+    assert.equal((await nov.json()).reemplazadas, 0, 'el de octubre y noviembre no se borra: todavía trae octubre');
+    assert.deepEqual(placas(await (await fetch(`${url}/datos/atct`, { headers: h })).json()), ['OCT30', 'NOV01B', 'NOV02']);
+    // Mañana: el reporte de noviembre del 1 al 3 reemplaza al de ayer (que se borra); octubre sigue.
+    const hoy = await subirA(url, 'atct', comprimir([[...COLUMNAS_ATCT], fila('2026-11-01', 'NOV01C'), fila('2026-11-02', 'NOV02C'), fila('2026-11-03', 'NOV03C')]), 'ATCT nov 3.xlsx');
+    assert.equal((await hoy.json()).reemplazadas, 1);
+    assert.deepEqual(base.cargas.map(c => c.archivo), ['ATCT oct-nov.xlsx', 'ATCT nov 3.xlsx']);
+    assert.deepEqual(placas(await (await fetch(`${url}/datos/atct`, { headers: h })).json()), ['OCT30', 'NOV01C', 'NOV02C', 'NOV03C']);
+  } finally { cerrar(); }
+  // Rehecho desde las cargas guardadas: lo mismo.
+  base.juntado.clear();
+  const otro = await levantar(base);
+  try {
+    assert.deepEqual(placas(await (await fetch(`${otro.url}/datos/atct`, { headers: h })).json()), ['OCT30', 'NOV01C', 'NOV02C', 'NOV03C']);
   } finally { otro.cerrar(); }
 });
 
@@ -175,18 +201,19 @@ test('al juntar no se pierde ninguna columna', () => {
   assert.throws(() => combinarColumnas(esquema, { ...base, otra: [5] }, [1], base, [1]), /otra/);
 });
 
-test('ESPERA también se junta por fecha', async () => {
+test('ESPERA también reemplaza el mes completo', async () => {
   const base = baseFalsa();
   const { url, cerrar } = await levantar(base);
   const gz = (crudo: unknown[][]) => gzipSync(JSON.stringify(leerEspera(crudo).columnas));
   try {
     assert.equal((await subirA(url, 'espera', gz(esperaCruda), 'ESPERA.xlsx')).status, 201);
-    // Un archivo del 3 de noviembre: el 2 (tres filas) se conserva.
+    // El reporte de noviembre de hoy (solo trae el 3): el del 2 que se subió antes ya no queda.
     const del3 = [[...COLUMNAS_ESPERA], ['GGG777', dia('2026-11-03') + hora(6, 0), dia('2026-11-03') + hora(5, 0), dia('2026-11-03') + hora(7, 0), dia('2026-11-03') + hora(8, 0), '01:00', '01:00', '02:00', 'Galapa']];
-    assert.deepEqual((await (await subirA(url, 'espera', gz(del3), 'ESPERA 3 nov.xlsx')).json()).total, { filas: 4, desde: '2026-11-02', hasta: '2026-11-03' });
+    assert.deepEqual((await (await subirA(url, 'espera', gz(del3), 'ESPERA 3 nov.xlsx')).json()).total, { filas: 1, desde: '2026-11-03', hasta: '2026-11-03' });
     const juntos = await (await fetch(`${url}/datos/espera`, { headers: h })).json();
     assert.equal(validarColumnas(juntos, 'espera'), null);
-    assert.deepEqual(filasEspera(juntos).map(f => f.placa), ['AAA111', 'ZZZ999', 'CCC333', 'GGG777']);
+    assert.deepEqual(filasEspera(juntos).map(f => f.placa), ['GGG777']);
+    assert.equal(base.cargas.length, 1, 'el ESPERA anterior de noviembre se borró');
   } finally { cerrar(); }
 });
 

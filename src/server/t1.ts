@@ -10,6 +10,12 @@ import { validarColumnasFms } from '../shared/ofe.ts';
 import type { ColumnasFms } from '../shared/ofe.ts';
 import { ESQUEMA_BAJAS, validarColumnasBajas } from '../shared/bajas.ts';
 import type { ColumnasBajas } from '../shared/bajas.ts';
+import { ESQUEMA_INVENTARIO, validarColumnasInventario } from '../shared/inventario.ts';
+import type { ColumnasInventario } from '../shared/inventario.ts';
+import { ESQUEMA_TRANSITOS, validarColumnasTransitos } from '../shared/transitos.ts';
+import type { ColumnasTransitos } from '../shared/transitos.ts';
+import { ESQUEMA_TABLAS_TRANSITOS, validarColumnasTablas } from '../shared/transitos-tablas.ts';
+import type { ColumnasTablasTransitos } from '../shared/transitos-tablas.ts';
 
 // Rutas de datos de los módulos de Comando Central. Todas guardan en public.t1_cargas (ver src/server/cargas.ts).
 interface UsuarioSesion { sub: string; nombre: string }
@@ -17,14 +23,14 @@ type Sesion = (req: Request) => UsuarioSesion | null;
 
 // Cada tipo dice cómo están armadas sus columnas (ver Columnas* en src/shared): así las cargas se juntan día por día.
 
-/** Seguimiento T1: ATCT.xlsx y ESPERA.xlsx. */
+/** Seguimiento T1: ATCT.xlsx y ESPERA.xlsx. Son reportes mensuales (del 1 a hoy): cada uno reemplaza su mes completo. */
 export const rutasT1 = (pool: pg.Pool | null, sesion: Sesion) => rutasCargas(pool, sesion, 'Seguimiento T1', {
   atct: {
-    validar: d => validarColumnas(d, 'atct'), dias: (d: ColumnasAtct) => d.fecha,
+    validar: d => validarColumnas(d, 'atct'), dias: (d: ColumnasAtct) => d.fecha, reemplazo: 'mes',
     esquema: { filas: ['fecha', 'registro', 'ingreso', 'salida', 'dias', 'minutos'], indices: { placa: 'placas', ubicacion: 'ubicaciones', zona: 'zonas' } },
   },
   espera: {
-    validar: d => validarColumnas(d, 'espera'), dias: (d: ColumnasEspera) => d.enturnamiento.map(s => Math.floor(s / 86_400)),
+    validar: d => validarColumnas(d, 'espera'), dias: (d: ColumnasEspera) => d.enturnamiento.map(s => Math.floor(s / 86_400)), reemplazo: 'mes',
     esquema: { filas: ['programada', 'enturnamiento', 'inicio', 'fin', 'espera', 'atencion', 'ftct'], indices: { placa: 'placas', ubi: 'ubis' } },
   },
 });
@@ -47,3 +53,31 @@ export const rutasOfe = (pool: pg.Pool | null, sesion: Sesion) => {
 export const rutasBajas = (pool: pg.Pool | null, sesion: Sesion) => rutasCargas(pool, sesion, 'Bajas', {
   bajas: { validar: validarColumnasBajas, dias: (d: ColumnasBajas) => d.fecha, esquema: ESQUEMA_BAJAS },
 });
+
+/**
+ * Inventario Regional Norte (Service level) y sus tránsitos: se suben desde "Carga de datos" (el Excel del ZEXI, leído en el navegador)
+ * y lo muestra el módulo Inventario Regional Norte. Un archivo grande se sube por partes (una por mes); cada parte
+ * llena sus días. /historial lista lo subido (sin los datos).
+ */
+export const rutasInventario = (pool: pg.Pool | null, sesion: Sesion) => {
+  const router = rutasCargas(pool, sesion, 'Inventario Regional Norte', {
+    inventario: { validar: validarColumnasInventario, dias: (d: ColumnasInventario) => d.fecha, esquema: ESQUEMA_INVENTARIO },
+    transitos: { validar: validarColumnasTransitos, dias: (d: ColumnasTransitos) => d.fecha, esquema: ESQUEMA_TRANSITOS },
+    // Las demás tablas de la hoja Tránsitos; las que no tienen fecha van en el día 0 (se reemplazan con la más reciente).
+    transitos_tablas: { validar: validarColumnasTablas, dias: (d: ColumnasTablasTransitos) => d.fecha, esquema: ESQUEMA_TABLAS_TRANSITOS },
+  });
+  router.get('/historial', async (_req, res) => {
+    if (!pool) { res.status(503).json({ error: 'Configura la conexión de Supabase para consultar el inventario.' }); return; }
+    try {
+      const { rows } = await pool.query(
+        `select tipo, archivo, filas, to_char(desde, 'YYYY-MM-DD') as desde, to_char(hasta, 'YYYY-MM-DD') as hasta, usuario_nombre, creado_en
+           from public.t1_cargas where tipo in ('inventario', 'transitos', 'transitos_tablas') order by creado_en desc, id desc limit 200`);
+      res.json({ cargas: rows });
+    } catch (error) {
+      if ((error as { code?: string }).code === '42P01') { res.json({ cargas: [] }); return; }
+      console.error('Historial de inventario:', error);
+      res.status(500).json({ error: 'No se pudo consultar el historial de cargas.' });
+    }
+  });
+  return router;
+};

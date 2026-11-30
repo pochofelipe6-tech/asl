@@ -1,0 +1,47 @@
+/* Carga de datos (/carga-datos): una tarjeta por fuente de datos (por ahora el Inventario Regional Norte) con su botón
+   de subir, el avance de la lectura (barra con porcentaje), una ayuda corta y el historial de cargas. La ventana de
+   revisión usa los estilos de wip.css (wip-revisar / wip-rev-*). */
+.cd-fuente{display:grid;gap:12px}
+.cd-fuente .t1-card-cabeza{align-items:center}
+.cd-fuente .t1-card-cabeza h2{margin:0;font-size:18px}
+.cd-fuente .t1-card-cabeza p{margin:2px 0 0;color:var(--t1-suave);font-size:13.5px;font-weight:600}
+.cd-fuente .t1-card-cabeza a{color:inherit;font-weight:800;text-decoration-color:var(--cc-amarillo);text-underline-offset:3px}
+.cd-subir{margin-left:auto}
+.cd-estado{margin:0;padding:10px 14px;border:1px solid var(--t1-borde);border-radius:12px;background:var(--t1-card-2);color:var(--t1-texto);font-size:13.5px;font-weight:700;line-height:1.45}
+.cd-estado[data-tipo="error"]{border-color:#ef444466;color:#ef4444}
+/* Barra de avance con medida (mientras se lee el Excel): deja de ir y venir y muestra cuánto lleva. */
+.cd-progreso.cd-medida .t1-progreso-barra i{left:0;width:var(--cd-avance,0%);animation:none;transform:none;transition:width .2s ease}
+.cd-progreso .cd-barra{width:140px}
+.cd-ayuda{display:grid;gap:4px;margin:0;padding-left:18px;color:var(--t1-suave);font-size:13px;font-weight:600;line-height:1.45}
+.cd-sub{margin:6px 0 0;font-size:14px;font-weight:900}
+.cd-historial .t1-tabla td{white-space:normal}
+.cd-historial .cd-archivo{max-width:420px;overflow-wrap:anywhere;font-weight:700}
+.cd-vacio{margin:0;color:var(--t1-suave);font-size:13.5px;font-weight:600}
+/* Ventana de revisión: la ocupación por CD del día elegido. */
+.cd-rev-tabla tbody th small{color:var(--t1-suave)}
+.cd-rev-tabla .cd-sobre{color:#ef4444;font-weight:900}
+@media(max-width:700px){
+  .cd-fuente .t1-card-cabeza{flex-wrap:wrap}
+  .cd-subir{margin-left:0}
+}
+/* Submódulos (Cargar datos, Tránsitos, Unidades) y estado de lo guardado en dos líneas (inventario y tránsitos). */
+.cd-pestanas{margin:2px 0 0}
+.cd-estado-linea{display:block}
+.cd-estado-linea+.cd-estado-linea{margin-top:4px}
+/* Tránsitos: selector de tablas de la hoja (ZLTIC, TMS CD, TMS D+1…) y nota de la tabla elegida. */
+.cd-tablas{display:grid;gap:8px}
+.cd-chips-tablas{margin-left:0;width:max-content;max-width:100%}
+.cd-chips-tablas .t1-chip{height:32px;font-size:12.5px}
+.cd-nota-tabla{margin:0 0 10px;padding:8px 12px;border:1px solid #ffd10059;border-radius:10px;background:var(--t1-card-2);color:var(--t1-suave);font-size:13px;font-weight:700}
+.cd-celda-extra{color:var(--t1-suave)}
+
+.cd-hoja{min-width:0}
+/* Subida del Excel dentro de la pestaña ZEXI: botón, estado y avance en una franja; el historial, plegado. */
+.cd-subida{display:grid;gap:10px;padding:14px 18px}
+.cd-subida-fila{display:flex;flex-wrap:wrap;align-items:center;gap:10px 16px}
+.cd-subida-texto{display:grid;gap:2px;min-width:0;flex:1 1 320px}
+.cd-subida-texto h2{margin:0;color:var(--t1-texto);font-size:15px;font-weight:900}
+.cd-subida .cd-estado{margin:0}
+.cd-historial-plegado summary{width:max-content;color:var(--t1-suave);font-size:13px;font-weight:800;cursor:pointer}
+.cd-historial-plegado[open] summary{margin-bottom:8px}
+.cd-historial-plegado{min-width:0;overflow-x:auto}

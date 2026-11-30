@@ -1,0 +1,163 @@
+/* Inventario Regional Norte (/inventario). Usa las piezas de Seguimiento T1 (t1.css: filtros, tarjetas, tablas,
+   ventanita) y los gráficos de Bajas (bajas.css: bj-svg, bj-barra…); aquí van las pestañas, los indicadores, la línea
+   de referencia (100 %), el mapa CD × día y las insignias de estado. */
+.in-tablero{gap:16px}
+.in-pestanas{align-self:start;flex-wrap:wrap;width:max-content;max-width:100%}
+.in-pestanas .t1-chip{height:38px;padding:0 16px;font-size:14px}
+.in-pestanas .t1-chip[aria-selected="true"]{background:var(--cc-amarillo);color:#111;box-shadow:0 4px 14px -6px #ffd100aa}
+.in-pestanas .t1-chip:focus-visible{outline:3px solid var(--cc-foco,#ffba48);outline-offset:2px}
+.in-panel{display:grid;gap:16px}
+.in-panel[hidden]{display:none}
+
+/* Indicadores */
+.in-kpis{display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:12px}
+.in-kpi{--k:#2f6fdf;position:relative;display:grid;align-content:start;gap:4px;min-width:0;padding:14px 16px 14px 20px;border:1px solid var(--t1-borde);border-radius:16px;background:var(--t1-card);color:var(--t1-texto);font:inherit;text-align:left;box-shadow:0 10px 24px -20px #0008;overflow:hidden}
+.in-kpi::before{content:'';position:absolute;inset:10px auto 10px 0;width:5px;border-radius:0 5px 5px 0;background:var(--k)}
+.in-kpi-titulo{color:var(--t1-suave);font-size:12px;font-weight:800;letter-spacing:.04em;text-transform:uppercase}
+.in-kpi-valor{font-size:clamp(20px,1.7vw,26px);font-weight:900;font-variant-numeric:tabular-nums;line-height:1.15;overflow-wrap:anywhere}
+.in-kpi-nota{color:var(--t1-suave);font-size:12px;font-weight:600}
+.in-kpi-alerta .in-kpi-valor{color:#ef4444}
+.in-kpi-boton{cursor:pointer;transition:border-color .15s ease,transform .15s ease}
+.in-kpi-boton:hover{border-color:var(--k);transform:translateY(-1px)}
+.in-kpi-boton[aria-pressed="true"]{border-color:var(--k);box-shadow:0 0 0 2px color-mix(in srgb,var(--k) 45%,transparent)}
+.in-kpi-boton:focus-visible{outline:3px solid var(--cc-foco,#ffba48);outline-offset:2px}
+
+/* Gráficos */
+.in-referencia{stroke:#ef4444;stroke-width:1.5;stroke-dasharray:5 4}
+.in-referencia-texto{fill:#ef4444;font-size:11px;font-weight:800}
+.in-linea{fill:none;stroke:var(--c);stroke-width:2.5;stroke-linejoin:round;stroke-linecap:round}
+.in-punto{fill:var(--t1-card);stroke:var(--c);stroke-width:2.5}
+.in-punto-sobre{stroke:#ef4444}
+.in-punto-elegido{fill:var(--c)}
+.in-punto-elegido.in-punto-sobre{fill:#ef4444}
+.in-eje-elegido{fill:var(--t1-texto);font-weight:900}
+
+/* Tablas */
+.in-cabeza-tabla{flex-wrap:wrap}
+.in-chips{flex-wrap:wrap;margin-left:auto}
+.in-chips .t1-chip{height:30px;font-size:12.5px}
+.in-tabla{font-size:12.5px}
+.in-tabla :is(th,td){padding:7px 10px}
+.in-tabla thead th{white-space:normal;line-height:1.15;vertical-align:bottom}
+.in-tabla tbody th{font-weight:700}
+.in-tabla tfoot :is(th,td){border-top:2px solid var(--t1-borde);background:var(--t1-card-2);font-weight:900}
+.in-tabla .in-sobre{color:#ef4444;font-weight:900}
+.in-tabla .in-positivo{color:#16a34a;font-weight:800}
+html:not([data-tema="claro"]) .in-tabla .in-positivo{color:#4ade80}
+.in-tabla .in-calidad{color:#b45309;font-weight:800}
+html:not([data-tema="claro"]) .in-tabla .in-calidad{color:#fbbf24}
+.in-tabla .in-bloqueado{color:#dc2626;font-weight:800}
+html:not([data-tema="claro"]) .in-tabla .in-bloqueado{color:#f87171}
+.in-tabla .bj-material small{margin-left:0}
+.in-ancla{display:block;scroll-margin-top:90px}
+.in-pagina{height:32px;min-height:32px;padding:0 12px;font-size:12.5px}
+.in-estado{display:inline-block;padding:3px 9px;border-radius:999px;font-size:11.5px;font-weight:800;white-space:nowrap;--c:#94a3b8;background:color-mix(in srgb,var(--c) 18%,transparent);color:color-mix(in srgb,var(--c) 75%,var(--t1-texto))}
+.in-estado-quiebre{--c:#e0552f}
+.in-estado-bajo{--c:#d9a441}
+.in-estado-rango{--c:#5b9f86}
+.in-estado-sobre{--c:#3b82f6}
+.in-estado-sinFrc{--c:#94a3b8}
+
+/* Mapa CD × día (% de ocupación): el amarillo crece con la ocupación; por encima de la capacidad, rojo. */
+.in-mapa-scroll{overflow-x:auto}
+.in-mapa{width:100%;min-width:720px;border-collapse:separate;border-spacing:2px;color:var(--t1-texto);font-size:11.5px}
+.in-mapa th,.in-mapa td{height:28px;padding:0 4px;border-radius:5px;text-align:center;white-space:nowrap}
+.in-mapa thead th{color:var(--t1-suave);font-size:11px;font-weight:800;line-height:1.1}
+.in-mapa thead th small{display:block;font-size:9.5px;font-weight:700}
+.in-mapa .in-mapa-cd{position:sticky;left:0;z-index:1;min-width:110px;padding:0 8px;background:var(--t1-card);text-align:left;font-weight:800}
+.in-mapa td{--in-calor:0;background:color-mix(in srgb,#f2b200 calc(var(--in-calor) * 70%),var(--t1-card-2));font-weight:700;font-variant-numeric:tabular-nums}
+.in-mapa td.in-mapa-sobre{background:color-mix(in srgb,#ef4444 72%,var(--t1-card-2));color:#fff}
+.in-mapa .in-mapa-elegido{outline:2px solid var(--t1-texto);outline-offset:-2px}
+.in-mapa thead .in-mapa-elegido{outline:0;color:var(--t1-texto);text-decoration:underline 2px var(--cc-amarillo);text-underline-offset:3px}
+.in-mapa tfoot :is(th,td){border-top:4px solid var(--t1-card);font-weight:900}
+
+@media(max-width:700px){
+  .in-pestanas{width:100%}
+  .in-pestanas .t1-chip{flex:1 1 45%}
+  .in-chips{margin-left:0}
+}
+/* El día se ve completo ("Lunes, 30/11/2026") y las cifras del mapa siempre se leen. */
+.in-page #inDia{min-width:205px}
+.in-mapa td{color:var(--t1-texto)}
+html:not([data-tema="claro"]) .in-mapa td{text-shadow:0 1px 2px #0009}
+
+/* ---------- Ocupación: las tablas de la hoja «Ocupación» del Excel, con sus mismos colores ----------
+   Encabezados negros (texto blanco), filas en amarillo cuando la ocupación llega al 90 %, semáforo de 3 colores, fechas
+   de inventario y variación con los colores del formato condicional del Excel, y bordes finos de cuadrícula. */
+.in-page{--oc-verde:#5b9f86;--oc-amarillo:#ecc17e;--oc-rojo:#e0552f;--oc-negro:#0d0d0d;--oc-gris:#f2f2f2;--oc-borde:#8c8c8c;--oc-fondo:#fff;--oc-texto:#111}
+html:not([data-tema="claro"]) .in-page{--oc-gris:#2a2f38;--oc-borde:#596273;--oc-fondo:#181c23;--oc-texto:#eef1f5}
+.oc-hoja{display:grid;gap:28px;padding:18px 20px}
+.oc-fila{display:flex;flex-wrap:wrap;gap:24px 48px;align-items:flex-start;justify-content:space-between}
+.oc-bloque{display:grid;gap:6px;min-width:0;max-width:100%}
+.oc-scroll{max-width:100%;overflow-x:auto}
+.oc-fecha{margin:0;color:var(--t1-texto);font:700 13px/1.2 Calibri,'Segoe UI',system-ui,sans-serif}
+.oc-tabla{border-collapse:collapse;background:var(--oc-fondo);color:var(--oc-texto);font:13px/1.25 Calibri,Carlito,'Segoe UI',system-ui,sans-serif;font-variant-numeric:tabular-nums}
+.oc-tabla :is(th,td){height:22px;padding:2px 7px;border:1px solid var(--oc-borde);text-align:right;white-space:nowrap;vertical-align:middle}
+.oc-tabla thead th{background:var(--oc-negro);color:#fff;font-weight:700;text-align:center;white-space:normal;line-height:1.15}
+.oc-tabla-1 thead th{min-width:64px}
+.oc-tabla thead .oc-cab-gris{background:var(--oc-gris);color:var(--oc-texto);border-color:transparent}
+.oc-tabla thead .oc-cab-negra{background:var(--oc-negro);color:#fff}
+.oc-tabla .oc-titulo{background:var(--oc-gris);color:var(--oc-texto);font-style:italic;font-weight:700;border-color:transparent}
+.oc-tabla .oc-sin-borde{border-color:transparent;background:transparent}
+.oc-tabla .oc-cd{text-align:left;font-weight:400}
+.oc-tabla .oc-negrita{font-weight:700}
+.oc-tabla tbody .oc-amarilla{background:#ff0;color:#111}
+.oc-tabla tbody .oc-amarilla-suave{background:#ff9;color:#111}
+.oc-tabla tfoot :is(th,td){background:var(--oc-negro);color:#fff;font-weight:700}
+.oc-tabla tfoot .oc-pie-claro{background:transparent;color:var(--oc-texto)}
+.oc-tabla-2 thead th{background:var(--oc-gris);color:var(--oc-texto);border-color:var(--oc-texto)}
+.oc-tabla-2 thead .oc-cab-negra{background:var(--oc-negro);color:#fff}
+.oc-tabla-2 :is(td,th){border-color:color-mix(in srgb,var(--oc-texto) 70%,transparent)}
+.oc-tabla-2 tfoot :is(th,td){background:var(--oc-gris);color:var(--oc-texto)}
+.oc-tabla-2 tfoot .oc-pie-negro{background:var(--oc-negro);color:#fff}
+.oc-tabla .oc-negativo{background:#ffc7ce;color:#9c0006}
+/* Semáforo (íconos de 3 semáforos del Excel): el punto a la izquierda y la cifra a la derecha de la celda. */
+.oc-con-luz{display:flex;align-items:center;justify-content:space-between;gap:10px;min-width:62px}
+.oc-luz{flex:none;width:12px;height:12px;border-radius:50%;background:var(--c);box-shadow:inset 0 0 0 1px #0002}
+.oc-luz-verde{--c:var(--oc-verde)}
+.oc-luz-amarillo{--c:var(--oc-amarillo)}
+.oc-luz-rojo{--c:var(--oc-rojo)}
+/* Fecha del último inventario: verde si ya pasó, amarillo si es hoy, rojo si es más adelante (formato condicional del Excel). */
+.oc-tabla td.oc-inv{padding:0 2px;font-weight:700;text-align:center}
+.oc-tabla td.oc-inv-pasado{background:#c6efce;color:#006100}
+.oc-tabla td.oc-inv-hoy{background:#ffeb9c;color:#9c5700}
+.oc-tabla td.oc-inv-futuro{background:#ffc7ce;color:#9c0006}
+/* Celdas que se escriben (como en el Excel): borde punteado; al escribir, el borde verde de la celda activa de Excel. */
+.oc-tabla td.oc-escribir{padding:0 2px}
+.oc-entrada{box-sizing:border-box;width:100%;min-width:72px;height:20px;padding:0 5px;border:0;border-bottom:1px dashed color-mix(in srgb,var(--oc-texto) 35%,transparent);border-radius:0;background:transparent;color:inherit;font:inherit;text-align:right}
+.oc-entrada-fecha{min-width:118px;font-weight:700;text-align:center;color-scheme:light}
+html:not([data-tema="claro"]) .oc-tabla td.oc-inv:not(.oc-inv-pasado,.oc-inv-hoy,.oc-inv-futuro) .oc-entrada-fecha{color-scheme:dark}
+.oc-entrada:hover{background:color-mix(in srgb,var(--oc-texto) 6%,transparent)}
+.oc-entrada:focus{outline:2px solid #217346;outline-offset:0;background:var(--oc-fondo);color:var(--oc-texto)}
+.oc-entrada[aria-invalid="true"]{outline:2px solid #c00;background:#ffc7ce;color:#9c0006}
+/* Reglas de reserva (la imagen al lado de la segunda tabla). */
+.oc-reglas{max-width:640px}
+.oc-reglas :is(td,th){white-space:normal;text-align:center;padding:5px 10px}
+.oc-reglas tbody td{border-color:transparent;border-left-color:var(--oc-borde)}
+.oc-reglas .oc-reglas-titulo{background:var(--oc-negro);color:#fff;font-weight:700}
+.oc-reglas .oc-un-dia{background:#ff0;color:#111;font-weight:700}
+.oc-reglas .oc-tres-dias{background:#e2efda;color:#111;font-weight:700}
+.oc-nota{margin:0;color:var(--t1-suave);font-size:12.5px;line-height:1.45;max-width:110ch}
+/* Celdas compactas como las del Excel: las entradas no agrandan la fila ni la columna. */
+.oc-tabla :is(td,th):has(.oc-entrada){height:20px;padding-block:0}
+.oc-tabla input.oc-entrada{display:block;width:78px;min-width:0;height:20px;min-height:0;margin:0;padding:0 4px;line-height:20px;box-shadow:none}
+.oc-tabla input.oc-entrada-fecha{width:112px;padding:0 2px}
+.oc-entrada-fecha::-webkit-datetime-edit,.oc-entrada-fecha::-webkit-datetime-edit-fields-wrapper{padding:0}
+.oc-entrada-fecha::-webkit-calendar-picker-indicator{width:11px;height:11px;margin:0 0 0 2px;padding:0;opacity:.55;cursor:pointer}
+/* Fecha sin escribir: la celda se ve vacía (como en el Excel) y el «dd/mm/aaaa» aparece al pasar el puntero o al escribir. */
+.oc-entrada-fecha.oc-vacia:not(:focus,:hover)::-webkit-datetime-edit{color:transparent}
+.oc-entrada-fecha.oc-vacia:not(:focus,:hover)::-webkit-calendar-picker-indicator{opacity:0}
+.oc-tabla tfoot td.oc-negativo{background:#ffc7ce;color:#9c0006}
+.oc-tabla input.oc-entrada:focus,.oc-tabla input.oc-entrada:focus-visible{outline:2px solid #217346;outline-offset:-1px;box-shadow:none}
+
+/* Pestañas = hojas del Excel: compactas, en una o dos filas; el color de la pestaña del Excel va como línea abajo. */
+.in-hojas{flex-wrap:wrap;width:auto;max-width:100%;gap:4px}
+.in-hojas .t1-chip{height:34px;padding:0 13px;font-size:13px}
+.in-hoja-pestana[style*="--pestana"]{box-shadow:inset 0 -4px 0 var(--pestana)}
+.in-hoja-pestana[style*="--pestana"][aria-selected="true"]{box-shadow:inset 0 -4px 0 var(--pestana),0 4px 14px -6px #ffd100aa}
+/* Hoja de tablas dinámicas: sus segmentadores propios arriba y las tablas una al lado de la otra. */
+.in-hoja{display:grid;gap:14px}
+.in-hoja-filtros{display:flex;flex-wrap:wrap;gap:10px 14px;padding:10px 12px;border:1px dashed var(--t1-borde);border-radius:12px}
+.in-hoja-filtros[hidden]{display:none}
+.in-hoja-nota{margin:0;padding:8px 12px;border:1px solid #ffd10059;border-radius:10px;background:var(--t1-card-2);color:var(--t1-suave);font-size:13px;font-weight:600}
+.in-hoja-nota[hidden]{display:none}

@@ -495,3 +495,20 @@ dt.t1-tip-total,dt.t1-tip-total+dd{padding-top:5px;border-top:1px solid var(--t1
 /* Buscadores: el borde de foco lo pone el recuadro (.t1-buscar:has(input:focus-visible)); el campo de adentro no
    dibuja otro (antes se veían dos bordes, uno dentro del otro). */
 .t1-page .t1-buscar input:focus-visible{outline:none}
+
+/* Ventana antes de subir: lo que trae cada archivo por mes, lo guardado que se borra y el aviso. */
+.t1-confirmar{width:min(760px,calc(100vw - 32px))}
+.t1-confirmar-marco{display:grid;max-height:calc(100vh - 48px)}
+.t1-confirmar-cuerpo{display:grid;gap:14px;overflow:auto}
+.t1-confirmar-aviso{padding:12px 14px;border:1px solid #f3a6a6;border-radius:12px;background:#fdecec;color:#7a1010;font-size:14px;line-height:1.45}
+html:not([data-tema="claro"]) .t1-confirmar-aviso{border-color:#7a2a2a;background:#3a1717;color:#ffd5d5}
+.t1-confirmar-archivo{display:grid;gap:6px}
+.t1-confirmar-archivo h3{margin:0;font-size:15px;font-weight:900}
+.t1-confirmar-rango{margin:0;font-size:14px}
+.t1-confirmar-tabla{width:100%;border-collapse:collapse;font-size:13px}
+.t1-confirmar-tabla :is(th,td){padding:6px 8px;border-bottom:1px solid var(--t1-borde,#ddd);text-align:left;vertical-align:top}
+.t1-confirmar-tabla thead th{font-size:12px;text-transform:uppercase;letter-spacing:.03em;color:var(--t1-suave,#666)}
+.t1-confirmar-borra{color:#b42318;font-weight:700}
+html:not([data-tema="claro"]) .t1-confirmar-borra{color:#ff9b8f}
+.t1-confirmar-nada{color:var(--t1-suave,#666)}
+.t1-confirmar-nota{margin:0;color:var(--t1-suave,#666);font-size:12.5px}

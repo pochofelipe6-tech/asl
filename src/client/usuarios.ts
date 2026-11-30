@@ -137,9 +137,29 @@ function selectorRol(u: UsuarioPanel, alCambiar?: (rol: Rol) => void): HTMLSelec
   if (alCambiar) select.addEventListener('change', () => alCambiar(select.value as Rol));
   return select;
 }
-function boton(texto: string, clase: string, accion: () => void): HTMLButtonElement {
-  const b = crear('button', clase, texto);
+// Íconos de las acciones (trazos de 24 × 24).
+const ICONOS = {
+  restablecer: '<path d="M20 12a8 8 0 1 1-2.4-5.7"/><path d="M20 4.5v4h-4"/>',
+  desactivar: '<circle class="us-ico-lleno" cx="12" cy="12" r="9"/><path class="us-ico-marca" d="M8 12h8"/>',
+  activar: '<circle cx="12" cy="12" r="9"/><path d="m8 12.4 2.8 2.8L16.2 9.6"/>',
+  aprobar: '<path d="m5 12.5 4.5 4.5L19 7.5"/>',
+  rechazar: '<path d="M6.5 6.5l11 11M17.5 6.5l-11 11"/>',
+  borrar: '<path d="M4.5 7h15M9.5 7V4.8h5V7M6.5 7l1 13h9l1-13"/>',
+  tuCuenta: '<path d="M2.5 12S6 5.5 12 5.5 21.5 12 21.5 12 18 18.5 12 18.5 2.5 12 2.5 12z"/><circle cx="12" cy="12" r="3"/>',
+} as const;
+function icono(trazos: string, clase = 'us-ico'): SVGSVGElement {
+  const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+  svg.setAttribute('viewBox', '0 0 24 24');
+  svg.setAttribute('class', clase);
+  svg.setAttribute('aria-hidden', 'true');
+  svg.innerHTML = trazos;
+  return svg;
+}
+function boton(texto: string, clase: string, accion: () => void, ico?: keyof typeof ICONOS): HTMLButtonElement {
+  const b = crear('button', clase);
   b.type = 'button';
+  if (ico) b.append(icono(ICONOS[ico]));
+  b.append(crear('span', undefined, texto));
   b.addEventListener('click', accion);
   return b;
 }
@@ -147,28 +167,36 @@ function boton(texto: string, clase: string, accion: () => void): HTMLButtonElem
 function accionesDe(u: UsuarioPanel, esYo: boolean): { rol: Node; acciones: Node[] } {
   if (u.estado === 'pendiente' || u.estado === 'rechazado') {
     const rol = selectorRol({ ...u, rol: 'usuario' });
-    const acciones = [boton('Aprobar', 'aa-boton us-accion', () => void cambiar(u, 'aprobar', rol.value as Rol))];
-    if (u.estado === 'pendiente') acciones.push(boton('Rechazar', 'aa-boton-sec us-accion', async () => {
+    const acciones = [boton('Aprobar', 'aa-boton us-accion', () => void cambiar(u, 'aprobar', rol.value as Rol), 'aprobar')];
+    if (u.estado === 'pendiente') acciones.push(boton('Rechazar', 'aa-boton-sec us-accion us-peligro-sec', async () => {
       if (await confirmar('Rechazar registro', `${u.nombre} (cédula ${cedulaBonita(u.cedula)}) no podrá entrar. Después puedes aprobarlo o borrar el registro.`, 'Rechazar', true)) void cambiar(u, 'rechazar');
-    }));
-    else acciones.push(boton('Borrar registro', 'aa-boton-sec us-accion', async () => {
+    }, 'rechazar'));
+    else acciones.push(boton('Borrar registro', 'aa-boton-sec us-accion us-peligro-sec', async () => {
       if (await confirmar('Borrar registro', `Se borra el registro de ${u.nombre}. Su cédula podrá registrarse de nuevo.`, 'Borrar', true)) void cambiar(u, 'eliminar');
-    }));
+    }, 'borrar'));
     return { rol, acciones };
   }
-  if (esYo) return { rol: crear('span', 'us-rol-fijo', NOMBRE_ROL[u.rol]), acciones: [crear('span', 'us-tu', 'Esta es tu cuenta')] };
+  if (esYo) {
+    // Tu propio rol se ve como los demás, pero no se puede cambiar (así nunca te quitas el acceso de administrador).
+    const rol = selectorRol(u);
+    rol.disabled = true;
+    rol.title = 'No puedes cambiar tu propio rol';
+    const tu = crear('span', 'us-tu');
+    tu.append(icono(ICONOS.tuCuenta), crear('span', undefined, 'Esta es tu cuenta'));
+    return { rol, acciones: [tu] };
+  }
   const rol = selectorRol(u, async nuevo => {
     if (await confirmar('Cambiar rol', `${u.nombre} pasará a ser ${NOMBRE_ROL[nuevo]}. ${DETALLE_ROL[nuevo]}`, 'Cambiar rol')) void cambiar(u, 'rol', nuevo);
     else pintar();
   });
   const acciones = [boton('Restablecer contraseña', 'aa-boton-sec us-accion', async () => {
     if (await confirmar('Restablecer contraseña', `Se creará una contraseña temporal para ${u.nombre}. La actual dejará de funcionar.`, 'Restablecer')) void cambiar(u, 'restablecer');
-  })];
+  }, 'restablecer')];
   acciones.push(u.estado === 'activo'
     ? boton('Desactivar', 'aa-boton-sec us-accion us-peligro-sec', async () => {
       if (await confirmar('Desactivar usuario', `${u.nombre} no podrá entrar y su sesión abierta se cerrará en menos de un minuto. Puedes volver a activarlo cuando quieras.`, 'Desactivar', true)) void cambiar(u, 'desactivar');
-    })
-    : boton('Activar', 'aa-boton us-accion', () => void cambiar(u, 'activar')));
+    }, 'desactivar')
+    : boton('Activar', 'aa-boton us-accion', () => void cambiar(u, 'activar'), 'activar'));
   return { rol, acciones };
 }
 
@@ -192,9 +220,13 @@ function pintar() {
     const esYo = u.cedula === miCedula;
     const tr = crear('tr');
     const nombre = crear('td', 'us-nombre');
-    nombre.append(crear('b', undefined, u.nombre));
-    if (u.aprobado_por) nombre.append(crear('small', undefined, `Aprobado por ${u.aprobado_por}`));
-    if (u.debe_cambiar) nombre.append(crear('small', 'us-nota', 'Con contraseña temporal'));
+    const avatar = crear('span', `us-avatar${esYo ? ' us-avatar-yo' : ''}`);
+    avatar.append(icono('<circle cx="12" cy="8.2" r="4"/><path d="M4.5 20.5c.4-4.1 3.6-6.6 7.5-6.6s7.1 2.5 7.5 6.6z"/>', 'us-avatar-ico'));
+    const datos = crear('span', 'us-nombre-datos');
+    datos.append(crear('b', undefined, u.nombre));
+    if (u.aprobado_por) datos.append(crear('small', undefined, `Aprobado por ${u.aprobado_por}`));
+    if (u.debe_cambiar) datos.append(crear('small', 'us-nota', 'Con contraseña temporal'));
+    nombre.append(avatar, datos);
     const estado = crear('td');
     estado.append(crear('span', `us-estado us-estado-${u.estado}`, NOMBRE_ESTADO[u.estado]));
     const { rol, acciones } = accionesDe(u, esYo);

@@ -14,7 +14,17 @@ export function baseFalsa({ conTablaJuntado = true } = {}) {
   const consulta = async (sql: string, params: unknown[] = []) => {
     const s = sql.replace(/\s+/g, ' ').trim();
     if (/^(begin|commit|rollback)$/.test(s) || s.startsWith('select pg_advisory_xact_lock')) return { rows: [] };
+    if (s.startsWith('delete from public.t1_cargas where tipo = $1 and id = any($2)')) {
+      const ids = new Set(params[1] as string[]);
+      const antes = cargas.length;
+      for (let i = cargas.length - 1; i >= 0; i--) if (cargas[i].tipo === params[0] && ids.has(cargas[i].id)) cargas.splice(i, 1);
+      estado.borrados += antes - cargas.length;
+      return { rows: [], rowCount: antes - cargas.length };
+    }
     if (s.startsWith('delete')) { estado.borrados++; return { rows: [] }; }
+    if (s.startsWith("select id, to_char(desde, 'YYYY-MM') as desde")) {
+      return { rows: cargas.filter(c => c.tipo === params[0] && c.id !== params[1]).map(c => ({ id: c.id, desde: c.desde.slice(0, 7), hasta: c.hasta.slice(0, 7) })) };
+    }
     if (s.startsWith('create table if not exists public.t1_consolidado')) { estado.tablaJuntado = true; return { rows: [] }; }
     if (s.startsWith('alter table public.t1_consolidado') || s.startsWith('revoke all on public.t1_consolidado')) return { rows: [] };
     if (s.includes('t1_consolidado') && !estado.tablaJuntado) {

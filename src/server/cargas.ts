@@ -6,10 +6,13 @@ import { isoDeDia } from '../shared/t1.ts';
 
 // Cargas de Excel de los módulos de Comando Central (Seguimiento T1, WIP y OFE). Cada archivo llega desde el navegador
 // ya leído, en columnas y comprimido con gzip.
-// - Cada archivo se guarda tal cual en public.t1_cargas y NUNCA se borra (es el historial de lo que se subió).
+// - Cada archivo se guarda tal cual en public.t1_cargas (es el historial de lo que se subió).
 // - Los datos que ve la página salen de public.t1_consolidado: todas las cargas juntas, día por día. Cada archivo
 //   llena las fechas que trae; si una fecha ya estaba, queda la del archivo más nuevo (sin duplicar) y las demás
 //   fechas se conservan. Así se puede subir un histórico y después un archivo por día.
+// - Los tipos con reemplazo «mes» (Seguimiento T1: el reporte mensual que se sube cada día, del 1 a hoy) reemplazan el
+//   mes completo: los días de esos meses que traían cargas anteriores se quitan aunque el archivo nuevo no los traiga,
+//   y las cargas anteriores que solo tenían días de esos meses se borran. Queda solo el último reporte de cada mes.
 const TABLA_FALTANTE = 'Falta crear la tabla de cargas. Ejecuta supabase/t1_schema.sql en Supabase.';
 const LIMITE_CUERPO = '8mb';
 const LIMITE_DESCOMPRIMIDO = 80 * 1024 * 1024;
@@ -36,13 +39,19 @@ export interface TipoDeCarga {
   /** Día de Excel de cada fila: con él se reemplazan las fechas de una carga nueva y se guarda el rango. */
   dias(datos: never): number[];
   esquema: Esquema;
+  /** 'dia' (por defecto): la carga nueva reemplaza solo sus días. 'mes': reemplaza el mes completo de sus fechas. */
+  reemplazo?: 'dia' | 'mes';
 }
 
+/** Mes (aaaa-mm) de un día de Excel. */
+const mesDe = (dia: number) => isoDeDia(dia).slice(0, 7);
+
 /**
- * Junta dos cargas del mismo tipo: de "base" quedan las filas de los días que "nuevo" no trae; de "nuevo", todas.
- * El resultado va ordenado por día (dentro de un día, en el orden en que venían) y con sus listas de valores rehechas.
+ * Junta dos cargas del mismo tipo: de "base" quedan las filas de los días que "nuevo" no trae (con porMes, las de los
+ * meses que "nuevo" no trae); de "nuevo", todas. El resultado va ordenado por día (dentro de un día, en el orden en que
+ * venían) y con sus listas de valores rehechas.
  */
-export function combinarColumnas(esquema: Esquema, base: Columnas, diasBase: readonly number[], nuevo: Columnas, diasNuevo: readonly number[]): Columnas {
+export function combinarColumnas(esquema: Esquema, base: Columnas, diasBase: readonly number[], nuevo: Columnas, diasNuevo: readonly number[], porMes = false): Columnas {
   const grupos = esquema.grupos ?? [];
   const indices = esquema.indices ?? {};
   const conocidas = new Set(['tipo', 'version', ...esquema.filas, ...grupos, ...Object.keys(indices), ...Object.values(indices)]);
@@ -53,22 +62,27 @@ export function combinarColumnas(esquema: Esquema, base: Columnas, diasBase: rea
   }
   const fuentes = [base, nuevo];
   const reemplazados = new Set(diasNuevo);
+  const mesesNuevos = porMes ? new Set(diasNuevo.map(mesDe)) : null;
   const elegidas: [fuente: number, fila: number, dia: number][] = [];
-  diasBase.forEach((d, i) => { if (!reemplazados.has(d)) elegidas.push([0, i, d]); });
+  diasBase.forEach((d, i) => { if (mesesNuevos ? !mesesNuevos.has(mesDe(d)) : !reemplazados.has(d)) elegidas.push([0, i, d]); });
   diasNuevo.forEach((d, i) => elegidas.push([1, i, d]));
   elegidas.sort((a, b) => a[2] - b[2]); // sort estable: dentro de un día se conserva el orden
   const columna = (f: number, k: string) => fuentes[f][k] as unknown[];
   const salida: Columnas = { tipo: nuevo.tipo, version: nuevo.version };
-  for (const k of esquema.filas) salida[k] = elegidas.map(([f, i]) => columna(f, k)[i]);
+  // Una columna que se agregó al esquema después (p. ej. las que solo muestra la hoja ZEXI) falta en las cargas
+  // anteriores: sus filas quedan en null (o en '' si es una lista). Si ninguna carga la trae, no se agrega.
+  const presente = (k: string) => fuentes.some(d => d[k] !== undefined);
+  for (const k of esquema.filas) if (presente(k)) salida[k] = elegidas.map(([f, i]) => columna(f, k)?.[i] ?? null);
   for (const g of grupos) {
     const partes = (fuentes[1][g] as unknown[][]).length;
     salida[g] = Array.from({ length: partes }, (_, p) => elegidas.map(([f, i]) => (fuentes[f][g] as unknown[][])[p][i]));
   }
   for (const [col, lista] of Object.entries(indices)) {
+    if (!presente(col)) continue;
     const valores: unknown[] = [];
     const posicion = new Map<unknown, number>();
     salida[col] = elegidas.map(([f, i]) => {
-      const v = (fuentes[f][lista] as unknown[])[columna(f, col)[i] as number];
+      const v = fuentes[f][col] === undefined ? '' : (fuentes[f][lista] as unknown[])[columna(f, col)[i] as number];
       let p = posicion.get(v);
       if (p === undefined) { p = valores.length; valores.push(v); posicion.set(v, p); }
       return p;
@@ -163,7 +177,7 @@ export function rutasCargas(pool: pg.Pool | null, sesion: (req: Request) => Usua
       if (!fila) continue;
       const nuevo = leer(deBase64(fila.datos), LIMITE_DESCOMPRIMIDO);
       const columnas: Columnas = actual
-        ? combinarColumnas(tipos[tipo].esquema, actual.columnas, tipos[tipo].dias(actual.columnas as never), nuevo, tipos[tipo].dias(nuevo as never))
+        ? combinarColumnas(tipos[tipo].esquema, actual.columnas, tipos[tipo].dias(actual.columnas as never), nuevo, tipos[tipo].dias(nuevo as never), tipos[tipo].reemplazo === 'mes')
         : nuevo;
       actual = { id: String(id), columnas };
     }
@@ -279,14 +293,28 @@ export function rutasCargas(pool: pg.Pool | null, sesion: (req: Request) => Usua
              values ($1, $2, $3, $4, $5, $6, $7, $8) returning id, creado_en`,
             [tipo, archivo, dias.length, isoDeDia(desde), isoDeDia(hasta), req.body, usuario.sub, usuario.nombre]);
           const id = String(rows[0].id);
+          const porMes = tipos[tipo].reemplazo === 'mes';
           const juntado = antes
-            ? combinarColumnas(tipos[tipo].esquema, antes.columnas, tipos[tipo].dias(antes.columnas as never), columnas, dias)
+            ? combinarColumnas(tipos[tipo].esquema, antes.columnas, tipos[tipo].dias(antes.columnas as never), columnas, dias, porMes)
             : columnas;
+          let borradas = 0;
+          if (porMes) {
+            // Las cargas anteriores que solo tenían días de los meses de este reporte ya no sirven: se borran.
+            const meses = new Set(dias.map(mesDe));
+            const viejas = await client.query("select id, to_char(desde, 'YYYY-MM') as desde, to_char(hasta, 'YYYY-MM') as hasta from public.t1_cargas where tipo = $1 and id <> $2", [tipo, id]);
+            const mesesEntre = (a: string, b: string) => {
+              const lista: string[] = [];
+              for (let [y, m] = a.split('-').map(Number); `${y}-${String(m).padStart(2, '0')}` <= b; m === 12 ? (y++, m = 1) : m++) lista.push(`${y}-${String(m).padStart(2, '0')}`);
+              return lista;
+            };
+            const ids = viejas.rows.filter(r => r.desde && r.hasta && mesesEntre(String(r.desde), String(r.hasta)).every(m => meses.has(m))).map(r => r.id);
+            if (ids.length) borradas = (await client.query('delete from public.t1_cargas where tipo = $1 and id = any($2)', [tipo, ids])).rowCount ?? 0;
+          }
           const total = await guardarJuntado(client, tipo, id, juntado);
           await client.query('commit');
           // Lo recién juntado queda en memoria: no hace falta volver a pedirlo a Supabase.
           memoria.set(tipo, { id, datos: Promise.resolve(total.gz) });
-          return { creado_en: rows[0].creado_en, total: { filas: total.filas, desde: total.desde, hasta: total.hasta } };
+          return { creado_en: rows[0].creado_en, reemplazadas: borradas, total: { filas: total.filas, desde: total.desde, hasta: total.hasta } };
         } catch (error) {
           await client.query('rollback').catch(() => undefined);
           memoria.delete(tipo);

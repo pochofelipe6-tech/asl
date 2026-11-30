@@ -1010,7 +1010,8 @@ var TABLA_FALTANTE3 = "Falta crear la tabla de cargas. Ejecuta supabase/t1_schem
 var LIMITE_CUERPO = "8mb";
 var LIMITE_DESCOMPRIMIDO = 80 * 1024 * 1024;
 var LIMITE_CONSOLIDADO = 400 * 1024 * 1024;
-function combinarColumnas(esquema, base, diasBase, nuevo, diasNuevo) {
+var mesDe = (dia) => isoDeDia(dia).slice(0, 7);
+function combinarColumnas(esquema, base, diasBase, nuevo, diasNuevo, porMes = false) {
   const grupos = esquema.grupos ?? [];
   const indices = esquema.indices ?? {};
   const conocidas = /* @__PURE__ */ new Set(["tipo", "version", ...esquema.filas, ...grupos, ...Object.keys(indices), ...Object.values(indices)]);
@@ -1020,24 +1021,27 @@ function combinarColumnas(esquema, base, diasBase, nuevo, diasNuevo) {
   }
   const fuentes = [base, nuevo];
   const reemplazados = new Set(diasNuevo);
+  const mesesNuevos = porMes ? new Set(diasNuevo.map(mesDe)) : null;
   const elegidas = [];
   diasBase.forEach((d, i) => {
-    if (!reemplazados.has(d)) elegidas.push([0, i, d]);
+    if (mesesNuevos ? !mesesNuevos.has(mesDe(d)) : !reemplazados.has(d)) elegidas.push([0, i, d]);
   });
   diasNuevo.forEach((d, i) => elegidas.push([1, i, d]));
   elegidas.sort((a, b) => a[2] - b[2]);
   const columna = (f, k) => fuentes[f][k];
   const salida = { tipo: nuevo.tipo, version: nuevo.version };
-  for (const k of esquema.filas) salida[k] = elegidas.map(([f, i]) => columna(f, k)[i]);
+  const presente = (k) => fuentes.some((d) => d[k] !== void 0);
+  for (const k of esquema.filas) if (presente(k)) salida[k] = elegidas.map(([f, i]) => columna(f, k)?.[i] ?? null);
   for (const g of grupos) {
     const partes = fuentes[1][g].length;
     salida[g] = Array.from({ length: partes }, (_, p) => elegidas.map(([f, i]) => fuentes[f][g][p][i]));
   }
   for (const [col, lista] of Object.entries(indices)) {
+    if (!presente(col)) continue;
     const valores = [];
     const posicion = /* @__PURE__ */ new Map();
     salida[col] = elegidas.map(([f, i]) => {
-      const v = fuentes[f][lista][columna(f, col)[i]];
+      const v = fuentes[f][col] === void 0 ? "" : fuentes[f][lista][columna(f, col)[i]];
       let p = posicion.get(v);
       if (p === void 0) {
         p = valores.length;
@@ -1143,7 +1147,7 @@ function rutasCargas(pool, sesion, modulo, tipos) {
       const fila = (await db.query("select encode(datos, 'base64') as datos from public.t1_cargas where id = $1", [id])).rows[0];
       if (!fila) continue;
       const nuevo = leer(deBase64(fila.datos), LIMITE_DESCOMPRIMIDO);
-      const columnas = actual ? combinarColumnas(tipos[tipo].esquema, actual.columnas, tipos[tipo].dias(actual.columnas), nuevo, tipos[tipo].dias(nuevo)) : nuevo;
+      const columnas = actual ? combinarColumnas(tipos[tipo].esquema, actual.columnas, tipos[tipo].dias(actual.columnas), nuevo, tipos[tipo].dias(nuevo), tipos[tipo].reemplazo === "mes") : nuevo;
       actual = { id: String(id), columnas };
     }
     return actual;
@@ -1277,11 +1281,24 @@ function rutasCargas(pool, sesion, modulo, tipos) {
             [tipo, archivo, dias.length, isoDeDia(desde), isoDeDia(hasta), req.body, usuario.sub, usuario.nombre]
           );
           const id = String(rows[0].id);
-          const juntado = antes ? combinarColumnas(tipos[tipo].esquema, antes.columnas, tipos[tipo].dias(antes.columnas), columnas, dias) : columnas;
+          const porMes = tipos[tipo].reemplazo === "mes";
+          const juntado = antes ? combinarColumnas(tipos[tipo].esquema, antes.columnas, tipos[tipo].dias(antes.columnas), columnas, dias, porMes) : columnas;
+          let borradas = 0;
+          if (porMes) {
+            const meses = new Set(dias.map(mesDe));
+            const viejas = await client.query("select id, to_char(desde, 'YYYY-MM') as desde, to_char(hasta, 'YYYY-MM') as hasta from public.t1_cargas where tipo = $1 and id <> $2", [tipo, id]);
+            const mesesEntre = (a, b) => {
+              const lista = [];
+              for (let [y, m] = a.split("-").map(Number); `${y}-${String(m).padStart(2, "0")}` <= b; m === 12 ? (y++, m = 1) : m++) lista.push(`${y}-${String(m).padStart(2, "0")}`);
+              return lista;
+            };
+            const ids = viejas.rows.filter((r) => r.desde && r.hasta && mesesEntre(String(r.desde), String(r.hasta)).every((m) => meses.has(m))).map((r) => r.id);
+            if (ids.length) borradas = (await client.query("delete from public.t1_cargas where tipo = $1 and id = any($2)", [tipo, ids])).rowCount ?? 0;
+          }
           const total = await guardarJuntado(client, tipo, id, juntado);
           await client.query("commit");
           memoria.set(tipo, { id, datos: Promise.resolve(total.gz) });
-          return { creado_en: rows[0].creado_en, total: { filas: total.filas, desde: total.desde, hasta: total.hasta } };
+          return { creado_en: rows[0].creado_en, reemplazadas: borradas, total: { filas: total.filas, desde: total.desde, hasta: total.hasta } };
         } catch (error) {
           await client.query("rollback").catch(() => void 0);
           memoria.delete(tipo);
@@ -1529,16 +1546,89 @@ function validarColumnasBajas(datos) {
 var gerenciaDeCd = /* @__PURE__ */ new Map();
 for (const g of GERENCIAS) if (!gerenciaDeCd.has(g.cd)) gerenciaDeCd.set(g.cd, g);
 
+// src/shared/inventario.ts
+var MAX_FILAS_INVENTARIO = 8e5;
+var NUMEROS = ["piso", "calidad", "bloqueado", "transitos", "frc", "tms", "tmsD1", "so", "noShow", "soMtd", "noShowMtd", "unidades", "capacidad"];
+var OPCIONALES = ["safety", "maximo"];
+var INDICES = { cd: "cds", centro: "centros", material: "materiales", canal: "canales", categoria: "categorias", empaque: "empaques", portafolio: "portafolios" };
+var ZEXI_NUMEROS = ["libre", "inControl", "bloqueado1", "brr", "factor", "cc", "capacidadZexi", "preventa", "frcW", "bajasYtd"];
+var ZEXI_INDICES = { alm: "alms", um: "ums", produccion: "producciones", focosSai: "focosSais" };
+var TODOS_INDICES = { ...INDICES, ...ZEXI_INDICES };
+var ESQUEMA_INVENTARIO = { filas: ["fecha", ...NUMEROS, ...OPCIONALES, ...ZEXI_NUMEROS], indices: TODOS_INDICES };
+function validarColumnasInventario(datos) {
+  const d = datos;
+  if (!d || d.tipo !== "inventario" || d.version !== 1) return "El tipo de archivo no coincide.";
+  const n = d.fecha?.length ?? 0;
+  if (n < 1 || n > MAX_FILAS_INVENTARIO) return "Las columnas no son v\xE1lidas.";
+  const numeros = (a, nulos = false) => Array.isArray(a) && a.length === n && a.every((v) => nulos && v === null || typeof v === "number" && Number.isFinite(v));
+  if (!numeros(d.fecha) || !d.fecha.every(Number.isInteger)) return "Las fechas no son v\xE1lidas.";
+  for (const k of NUMEROS) if (!numeros(d[k])) return `La columna ${k} no es v\xE1lida.`;
+  for (const k of OPCIONALES) if (!numeros(d[k], true)) return `La columna ${k} no es v\xE1lida.`;
+  for (const k of ZEXI_NUMEROS) if (d[k] !== void 0 && !numeros(d[k], true)) return `La columna ${k} no es v\xE1lida.`;
+  const indices = Object.entries(INDICES).concat(Object.entries(ZEXI_INDICES).filter(([col, lista]) => d[col] !== void 0 || d[lista] !== void 0));
+  for (const [col, lista] of indices) {
+    const valores = d[lista];
+    if (!Array.isArray(valores) || !valores.every((v) => typeof v === "string" && v.length <= 200)) return `La lista ${lista} no es v\xE1lida.`;
+    const idx = d[col];
+    if (!Array.isArray(idx) || idx.length !== n || !idx.every((i) => Number.isInteger(i) && i >= 0 && i < valores.length)) return `La columna ${col} no es v\xE1lida.`;
+  }
+  return null;
+}
+var orden4 = new Intl.Collator("es").compare;
+
+// src/shared/transitos.ts
+var MAX_FILAS_TRANSITOS = 4e5;
+var INDICES2 = { cd: "cds", centro: "centros", material: "materiales" };
+var ESQUEMA_TRANSITOS = { filas: ["fecha", "hl"], indices: INDICES2 };
+function validarColumnasTransitos(datos) {
+  const d = datos;
+  if (!d || d.tipo !== "transitos" || d.version !== 1) return "El tipo de archivo no coincide.";
+  const n = d.fecha?.length ?? 0;
+  if (n < 1 || n > MAX_FILAS_TRANSITOS) return "Las columnas no son v\xE1lidas.";
+  const numeros = (a) => Array.isArray(a) && a.length === n && a.every((v) => typeof v === "number" && Number.isFinite(v));
+  if (!numeros(d.fecha) || !d.fecha.every(Number.isInteger) || !numeros(d.hl)) return "Las fechas o los HL no son v\xE1lidos.";
+  for (const [col, lista] of Object.entries(INDICES2)) {
+    const valores = d[lista];
+    if (!Array.isArray(valores) || !valores.every((v) => typeof v === "string" && v.length <= 200)) return `La lista ${lista} no es v\xE1lida.`;
+    const idx = d[col];
+    if (!Array.isArray(idx) || idx.length !== n || !idx.every((i) => Number.isInteger(i) && i >= 0 && i < valores.length)) return `La columna ${col} no es v\xE1lida.`;
+  }
+  return null;
+}
+var orden5 = new Intl.Collator("es").compare;
+
+// src/shared/transitos-tablas.ts
+var MAX_COLUMNAS_TABLA = 8;
+var MAX_FILAS_TABLAS = 6e5;
+var COLUMNAS2 = Array.from({ length: MAX_COLUMNAS_TABLA }, (_, i) => `c${i}`);
+var ESQUEMA_TABLAS_TRANSITOS = { filas: ["fecha", ...COLUMNAS2], indices: { bloque: "bloques" } };
+function validarColumnasTablas(datos) {
+  const d = datos;
+  if (!d || d.tipo !== "transitos_tablas" || d.version !== 1) return "El tipo de archivo no coincide.";
+  const n = d.fecha?.length ?? 0;
+  if (n < 1 || n > MAX_FILAS_TABLAS) return "Las columnas no son v\xE1lidas.";
+  if (!Array.isArray(d.fecha) || !d.fecha.every((x) => Number.isInteger(x) && x >= 0)) return "Las fechas no son v\xE1lidas.";
+  if (!Array.isArray(d.bloques) || !d.bloques.every((b) => typeof b === "string" && b.length <= 2e3)) return "La lista de tablas no es v\xE1lida.";
+  if (!Array.isArray(d.bloque) || d.bloque.length !== n || !d.bloque.every((i) => Number.isInteger(i) && i >= 0 && i < d.bloques.length)) return "La columna de tablas no es v\xE1lida.";
+  for (const k of COLUMNAS2) {
+    const col = d[k];
+    if (!Array.isArray(col) || col.length !== n || !col.every((x) => x === null || typeof x === "number" && Number.isFinite(x) || typeof x === "string" && x.length <= 200)) return `La columna ${k} no es v\xE1lida.`;
+  }
+  return null;
+}
+
 // src/server/t1.ts
 var rutasT1 = (pool, sesion) => rutasCargas(pool, sesion, "Seguimiento T1", {
   atct: {
     validar: (d) => validarColumnas2(d, "atct"),
     dias: (d) => d.fecha,
+    reemplazo: "mes",
     esquema: { filas: ["fecha", "registro", "ingreso", "salida", "dias", "minutos"], indices: { placa: "placas", ubicacion: "ubicaciones", zona: "zonas" } }
   },
   espera: {
     validar: (d) => validarColumnas2(d, "espera"),
     dias: (d) => d.enturnamiento.map((s) => Math.floor(s / 86400)),
+    reemplazo: "mes",
     esquema: { filas: ["programada", "enturnamiento", "inicio", "fin", "espera", "atencion", "ftct"], indices: { placa: "placas", ubi: "ubis" } }
   }
 });
@@ -1555,6 +1645,35 @@ var rutasOfe = (pool, sesion) => {
 var rutasBajas = (pool, sesion) => rutasCargas(pool, sesion, "Bajas", {
   bajas: { validar: validarColumnasBajas, dias: (d) => d.fecha, esquema: ESQUEMA_BAJAS }
 });
+var rutasInventario = (pool, sesion) => {
+  const router = rutasCargas(pool, sesion, "Inventario Regional Norte", {
+    inventario: { validar: validarColumnasInventario, dias: (d) => d.fecha, esquema: ESQUEMA_INVENTARIO },
+    transitos: { validar: validarColumnasTransitos, dias: (d) => d.fecha, esquema: ESQUEMA_TRANSITOS },
+    // Las demás tablas de la hoja Tránsitos; las que no tienen fecha van en el día 0 (se reemplazan con la más reciente).
+    transitos_tablas: { validar: validarColumnasTablas, dias: (d) => d.fecha, esquema: ESQUEMA_TABLAS_TRANSITOS }
+  });
+  router.get("/historial", async (_req, res) => {
+    if (!pool) {
+      res.status(503).json({ error: "Configura la conexi\xF3n de Supabase para consultar el inventario." });
+      return;
+    }
+    try {
+      const { rows } = await pool.query(
+        `select tipo, archivo, filas, to_char(desde, 'YYYY-MM-DD') as desde, to_char(hasta, 'YYYY-MM-DD') as hasta, usuario_nombre, creado_en
+           from public.t1_cargas where tipo in ('inventario', 'transitos', 'transitos_tablas') order by creado_en desc, id desc limit 200`
+      );
+      res.json({ cargas: rows });
+    } catch (error) {
+      if (error.code === "42P01") {
+        res.json({ cargas: [] });
+        return;
+      }
+      console.error("Historial de inventario:", error);
+      res.status(500).json({ error: "No se pudo consultar el historial de cargas." });
+    }
+  });
+  return router;
+};
 
 // src/server/usuarios.ts
 import express7 from "express";
@@ -2002,6 +2121,7 @@ app.use("/api/t1", rutasT1(dbFrescura, leerSesion));
 app.use("/api/wip", rutasWip(dbFrescura, leerSesion));
 app.use("/api/ofe", rutasOfe(dbFrescura, leerSesion));
 app.use("/api/bajas", rutasBajas(dbFrescura, leerSesion));
+app.use("/api/inventario", rutasInventario(dbFrescura, leerSesion));
 app.get("/api/frescura/indice.json", async (req, res) => {
   if (!leerSesion(req)) {
     res.status(401).json({ error: "No has iniciado sesi\xF3n." });
@@ -2216,6 +2336,8 @@ app.get("/t1", paginaProtegida("t1.html"));
 app.get("/wip", paginaProtegida("wip.html"));
 app.get("/ofe", paginaProtegida("ofe.html"));
 app.get("/bajas", paginaProtegida("bajas.html"));
+app.get("/inventario", paginaProtegida("inventario.html"));
+app.get("/carga-datos", paginaProtegida("carga-datos.html"));
 var server_default = app;
 if (!process.env.VERCEL) app.listen(Number(PORT), (err) => {
   if (err) {

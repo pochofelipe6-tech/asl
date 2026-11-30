@@ -1,0 +1,145 @@
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import {
+  ESQUEMA_INVENTARIO, LectorRegistrosCache, armadorInventario, calcularInventario, capacidadesDeHoja, esCacheInventario, estadoCobertura,
+  filasInventario, inventarioDeDias, leerDefinicionCache, opcionesInventario, textosCompartidos, validarColumnasInventario,
+} from '../src/shared/inventario.ts';
+import type { ColumnasInventario } from '../src/shared/inventario.ts';
+import { combinarColumnas } from '../src/server/cargas.ts';
+import { diaDeIso } from '../src/shared/t1.ts';
+
+const d = diaDeIso;
+const cerca = (a: number | null | undefined, b: number) => assert.ok(a !== null && a !== undefined && Math.abs(a - b) < 1e-9, `${a} ≠ ${b}`);
+
+// Una caché como la del Excel: los campos calculados (formula) y agrupados (databaseField="0") no vienen en los registros.
+const definicion = `<?xml version="1.0"?><pivotCacheDefinition refreshedDate="46356.5" recordCount="6"><cacheSource type="worksheet"/><cacheFields count="21">
+<cacheField name="Fecha" numFmtId="14"><sharedItems containsDate="1"><d v="2026-11-29T00:00:00"/><d v="2026-11-30T00:00:00"/><m/></sharedItems><fieldGroup par="20"/></cacheField>
+<cacheField name="Material" numFmtId="0"><sharedItems containsNumber="1"><n v="1428"/><n v="7584"/></sharedItems></cacheField>
+<cacheField name="Descripción Material"><sharedItems><s v="Poker Lta 330cc X 6"/><s v="Aguila &amp; Light"/></sharedItems></cacheField>
+<cacheField name="Ce."><sharedItems><s v="AV11"/><s v="AG03"/><s v="AG01"/></sharedItems></cacheField>
+<cacheField name="PT Piso" numFmtId="0"><sharedItems containsNumber="1"/></cacheField>
+<cacheField name="Calidad"><sharedItems containsNumber="1"/></cacheField>
+<cacheField name="Bloqueado"><sharedItems containsNumber="1"/></cacheField>
+<cacheField name="Total HL"><sharedItems containsNumber="1"/></cacheField>
+<cacheField name="CD"><sharedItems><s v="Santa Marta"/><s v="Barranquilla"/><m/></sharedItems></cacheField>
+<cacheField name="Regional"><sharedItems><s v="Norte"/><s v="Centro"/><m/></sharedItems></cacheField>
+<cacheField name="Capacidad"><sharedItems containsNumber="1"/></cacheField>
+<cacheField name="Canal"><sharedItems><s v="KA"/><s v="Trad"/></sharedItems></cacheField>
+<cacheField name="Tránsitos"><sharedItems containsNumber="1"/></cacheField>
+<cacheField name="FRC"><sharedItems containsNumber="1"/></cacheField>
+<cacheField name="TMS"><sharedItems containsNumber="1"/></cacheField>
+<cacheField name="Safety Stock"><sharedItems containsNumber="1" containsBlank="1"/></cacheField>
+<cacheField name="Stock Máx"><sharedItems containsNumber="1" containsBlank="1"/></cacheField>
+<cacheField name="SO MTD"><sharedItems containsNumber="1"/></cacheField>
+<cacheField name="DC Piso" numFmtId="0" formula="IFERROR('PT Piso'/FRC,0)" databaseField="0"/>
+<cacheField name="TSO" numFmtId="0" formula="'PT Piso'-FRC" databaseField="0"/>
+<cacheField name="Meses (Fecha)" numFmtId="0" databaseField="0"><fieldGroup base="0"/></cacheField>
+</cacheFields></pivotCacheDefinition>`;
+// Registros: Fecha, Material, Descripción, Ce., PT Piso, Calidad, Bloqueado, Total HL, CD, Regional, Capacidad, Canal, Tránsitos, FRC, TMS, SS, Máx, SO MTD
+const r = (...v: string[]) => `<r>${v.join('')}</r>`;
+const registros = `<pivotCacheRecords count="6">`
+  + r('<x v="1"/>', '<x v="0"/>', '<x v="0"/>', '<x v="0"/>', '<n v="30"/>', '<n v="2"/>', '<n v="1"/>', '<n v="33"/>', '<x v="0"/>', '<x v="0"/>', '<n v="100"/>', '<x v="0"/>', '<n v="5"/>', '<n v="10"/>', '<n v="4"/>', '<n v="2"/>', '<n v="5"/>', '<n v="1.5"/>')
+  + r('<x v="1"/>', '<x v="1"/>', '<x v="1"/>', '<x v="0"/>', '<n v="0"/>', '<n v="0"/>', '<n v="0"/>', '<n v="0"/>', '<x v="0"/>', '<x v="0"/>', '<n v="0"/>', '<x v="1"/>', '<n v="0"/>', '<n v="3"/>', '<n v="0"/>', '<m/>', '<m/>', '<n v="0"/>')
+  // Mismo CD, otro Ce.: va aparte (como la "Llave In" del Excel)
+  + r('<x v="1"/>', '<x v="1"/>', '<x v="1"/>', '<x v="1"/>', '<n v="18.4"/>', '<n v="0"/>', '<n v="0"/>', '<n v="18.4"/>', '<x v="0"/>', '<x v="0"/>', '<n v="0"/>', '<x v="1"/>', '<n v="0"/>', '<n v="0"/>', '<n v="0"/>', '<m/>', '<m/>', '<n v="0"/>')
+  + r('<x v="0"/>', '<x v="0"/>', '<x v="0"/>', '<x v="0"/>', '<n v="50"/>', '<n v="0"/>', '<n v="0"/>', '<n v="50"/>', '<x v="0"/>', '<x v="0"/>', '<n v="100"/>', '<x v="0"/>', '<n v="0"/>', '<n v="5"/>', '<n v="0"/>', '<n v="2"/>', '<n v="5"/>', '<n v="0"/>')
+  + r('<x v="1"/>', '<x v="0"/>', '<x v="0"/>', '<x v="2"/>', '<n v="900"/>', '<n v="0"/>', '<n v="0"/>', '<n v="900"/>', '<x v="1"/>', '<x v="0"/>', '<n v="1000"/>', '<x v="0"/>', '<n v="0"/>', '<n v="100"/>', '<n v="0"/>', '<n v="2"/>', '<n v="5"/>', '<n v="0"/>')
+  + r('<x v="1"/>', '<x v="0"/>', '<x v="0"/>', '<x v="0"/>', '<n v="7"/>', '<n v="0"/>', '<n v="0"/>', '<n v="7"/>', '<x v="0"/>', '<x v="1"/>', '<n v="5"/>', '<x v="0"/>', '<n v="0"/>', '<n v="1"/>', '<n v="0"/>', '<m/>', '<m/>', '<n v="0"/>')
+  + r('<x v="2"/>', '<m/>', '<m/>', '<m/>', '<m/>', '<m/>', '<m/>', '<m/>', '<x v="2"/>', '<x v="2"/>', '<m/>', '<m/>', '<m/>', '<m/>', '<m/>', '<m/>', '<m/>', '<m/>')
+  + '</pivotCacheRecords>';
+
+/** Lee la caché de ejemplo en trozos de tamaño "paso" (para probar los cortes entre trozos). */
+function leer(paso: number, capacidades = new Map<string, number>()) {
+  const def = leerDefinicionCache(definicion);
+  const armador = armadorInventario(def, capacidades);
+  const lector = new LectorRegistrosCache(def, armador.agregar);
+  for (let i = 0; i < registros.length; i += paso) lector.agregar(registros.slice(i, i + paso));
+  return armador.terminar();
+}
+
+test('lee la caché de la tabla dinámica: campos, registros en trozos y solo la Regional Norte', () => {
+  const def = leerDefinicionCache(definicion);
+  assert.equal(def.campos.length, 18, 'sin los calculados ni los agrupados');
+  assert.equal(def.actualizado, 46356.5);
+  assert.ok(esCacheInventario(def));
+  assert.ok(!esCacheInventario({ ...def, campos: def.campos.filter(c => c.nombre !== 'FRC') }));
+  for (const paso of [7, 64, 1e6]) {
+    const l = leer(paso);
+    assert.equal(l.filas, 5, `trozos de ${paso}`);
+    assert.deepEqual([l.vacios, l.otrasRegionales], [1, 1]);
+    assert.deepEqual([l.desde, l.hasta], [d('2026-11-29'), d('2026-11-30')]);
+    assert.equal(validarColumnasInventario(l.columnas), null);
+  }
+  const l = leer(50);
+  assert.deepEqual(l.columnas.materiales, ['1428|Poker Lta 330cc X 6', '7584|Aguila & Light']);
+  assert.deepEqual(l.columnas.centros, ['AV11', 'AG03', 'AG01']);
+  assert.deepEqual(l.columnas.safety, [2, null, null, 2, 2]);
+  // Sin tabla de capacidades: cada CD toma la mayor del campo (algunos registros vienen en 0).
+  assert.deepEqual(l.capacidades, [{ cd: 'Santa Marta', capacidad: 100, origen: 'campo' }, { cd: 'Barranquilla', capacidad: 1000, origen: 'campo' }]);
+  assert.deepEqual(l.columnas.capacidad, [100, 100, 100, 100, 1000]);
+  assert.match(validarColumnasInventario({ ...l.columnas, cd: [0, 0, 0, 0, 9] })!, /cd/);
+  assert.match(validarColumnasInventario({ ...l.columnas, tipo: 'wip' })!, /tipo/);
+});
+
+test('capacidades de la hoja «Ocupación»: la tabla con CD, Capacidad y % Ocupación', () => {
+  const compartidos = textosCompartidos('<sst><si><t>CD</t></si><si><t xml:space="preserve"> HL</t></si><si><t>Capacidad</t></si><si><t>% Ocupación</t></si><si><t>Santa Marta</t></si><si><r><t>Cartagena</t></r><r><t xml:space="preserve"> KA</t></r></si><si><t>Barranquilla</t></si></sst>');
+  assert.equal(compartidos[5], 'Cartagena KA');
+  const hoja = `<worksheet><sheetData>
+    <row r="6"><c r="AI6" t="s"><v>0</v></c><c r="AJ6" t="s"><v>2</v></c></row>
+    <row r="7"><c r="AI7" t="s"><v>6</v></c><c r="AJ7"><v>98079</v></c></row>
+    <row r="13"><c r="A13" t="s"><v>0</v></c><c r="B13" t="s"><v>1</v></c><c r="J13" t="s"><v>2</v></c><c r="K13" t="s"><v>3</v></c></row>
+    <row r="14"><c r="A14" t="s"><v>4</v></c><c r="B14"><v>29942.2</v></c><c r="J14"><f>VLOOKUP(A14,[1]Capacidades!$C:$F,4,0)</f><v>32823.12</v></c></row>
+    <row r="15"><c r="A15" t="s"><v>5</v></c><c r="J15"><v>6325.205551</v></c></row>
+    <row r="16"><c r="A16"/></row></sheetData></worksheet>`;
+  const caps = capacidadesDeHoja(hoja, compartidos);
+  assert.deepEqual([...caps], [['santa marta', 32823.12], ['cartagena ka', 6325.205551]], 'la tabla de la fila 6 no tiene % Ocupación: no cuenta');
+  const l = leer(1e6, new Map([['santa marta', 120]]));
+  assert.deepEqual(l.capacidades.map(c => [c.cd, c.capacidad, c.origen]), [['Santa Marta', 120, 'hoja'], ['Barranquilla', 1000, 'campo']]);
+});
+
+test('ocupación, cobertura, estado y TSO como en las tablas dinámicas del Excel', () => {
+  const filas = filasInventario(leer(1e6).columnas);
+  const op = opcionesInventario(filas);
+  assert.deepEqual([op.cds, op.plantas, op.dias], [['Santa Marta'], ['Barranquilla'], [d('2026-11-29'), d('2026-11-30')]]);
+  const r = calcularInventario(filas, { dia: d('2026-11-30') });
+  // La regional no incluye las plantas (Barranquilla).
+  assert.deepEqual(r.ocupacion.porCd.map(o => o.cd), ['Santa Marta']);
+  const sm = r.ocupacion.porCd[0];
+  cerca(sm.total, 33 + 18.4); cerca(sm.capacidad, 100); cerca(sm.ocupacion!, 0.514); cerca(sm.ocupacionTransitos!, 0.564); cerca(sm.dc!, 51.4 / 13);
+  // Cobertura por CD × Ce. × material: DC Piso = PT Piso ÷ FRC contra Safety Stock (2) y Stock Máx (5).
+  const cob = Object.fromEntries(r.cobertura.materiales.map(m => [`${m.centro}|${m.codigo}`, m]));
+  assert.equal(cob['AV11|1428'].estado, 'rango'); cerca(cob['AV11|1428'].dcPiso!, 3);
+  cerca(cob['AV11|1428'].dcTotal!, (30 + 5 + 4 - 10) / 10);
+  assert.equal(cob['AV11|7584'].estado, 'quiebre', 'sin piso y con pronóstico');
+  assert.equal(cob['AG03|7584'].estado, 'sinFrc', 'otro Ce. del mismo CD va aparte');
+  assert.deepEqual(r.cobertura.conteo, { quiebre: 1, bajo: 0, rango: 1, sobre: 0, sinFrc: 1 });
+  cerca(r.cobertura.soMtd, 1.5);
+  assert.deepEqual([estadoCobertura(10, 10, 2, 5), estadoCobertura(60, 10, 2, 5), estadoCobertura(5, 0, 2, 5)], ['bajo', 'sobre', 'sinFrc']);
+  // Estado: Calidad y Bloqueado por CD y los materiales que los tienen.
+  assert.deepEqual([r.estado.total.calidad, r.estado.total.bloqueado], [2, 1]);
+  assert.deepEqual(r.estado.materiales.map(m => m.codigo), ['1428']);
+  // TSO = PT Piso − FRC (de menor a mayor).
+  assert.deepEqual(r.tso.materiales.map(t => [t.centro, t.codigo, t.tso]), [['AV11', '7584', -3], ['AG03', '7584', 18.4], ['AV11', '1428', 20]]);
+  assert.deepEqual([r.tso.faltante, r.tso.conFaltante, r.tso.conSobrante], [-3, 1, 2]);
+  cerca(r.tso.materiales[0].tsoPct!, 1);
+  // Tendencia del mes y filtros.
+  assert.deepEqual(r.tendencia.fechas, [d('2026-11-29'), d('2026-11-30')]);
+  cerca(r.tendencia.regional[0]!, 0.5);
+  assert.deepEqual(calcularInventario(filas, { dia: d('2026-11-30'), cds: ['Barranquilla'] }).ocupacion.porCd.map(o => o.cd), ['Barranquilla']);
+  assert.equal(calcularInventario(filas, { dia: d('2026-11-30'), canales: ['Trad'] }).ocupacion.regional.total, 18.4);
+});
+
+test('solo los días elegidos, y dos cargas se juntan día por día como en el servidor', () => {
+  const c = leer(1e6).columnas;
+  const dia29 = inventarioDeDias(c, new Set([d('2026-11-29')]));
+  assert.equal(validarColumnasInventario(dia29), null);
+  assert.deepEqual([dia29.fecha, dia29.cds, dia29.materiales.length], [[d('2026-11-29')], ['Santa Marta'], 1]);
+  // Una carga nueva del 30/11 reemplaza ese día y deja el 29/11.
+  const nuevo30: ColumnasInventario = { ...inventarioDeDias(c, new Set([d('2026-11-30')])) };
+  nuevo30.piso = nuevo30.piso.map(v => v + 1);
+  const juntos = combinarColumnas(ESQUEMA_INVENTARIO, c as unknown as Record<string, unknown>, c.fecha, nuevo30 as unknown as Record<string, unknown>, nuevo30.fecha) as unknown as ColumnasInventario;
+  assert.equal(validarColumnasInventario(juntos), null);
+  assert.equal(juntos.fecha.length, 5);
+  const r = calcularInventario(filasInventario(juntos), { dia: d('2026-11-30') });
+  cerca(r.ocupacion.porCd[0].piso, 30 + 1 + 1 + 18.4 + 1);
+});

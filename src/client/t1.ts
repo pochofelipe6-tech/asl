@@ -1632,6 +1632,69 @@ function leerEnSegundoPlano(file: File): Promise<RespuestaWorkerT1> {
   });
 }
 
+type Leido = { archivo: File; lectura: RespuestaWorkerT1 & { tipo: TipoCarga; gzip: ArrayBuffer } };
+
+/**
+ * Ventana antes de guardar: por cada archivo, su rango de fechas y lo que trae por mes, junto a lo que hay guardado
+ * hoy en esos meses, con el aviso de que eso se borra (cada reporte reemplaza su mes completo). Resuelve true si se
+ * confirma.
+ */
+function confirmarSubida(leidos: Leido[]): Promise<boolean> {
+  const dialogo = porId<HTMLDialogElement>('t1Confirmar');
+  const cuerpo = porId('t1ConfirmarCuerpo');
+  const guardadoDelMes = (tipo: TipoCarga, mes: string) => {
+    const filas: { fecha: number; mes: string }[] = datos ? (tipo === 'atct' ? datos.atct : datos.espera) : [];
+    let n = 0, desde = Infinity, hasta = -Infinity;
+    const dias = new Set<number>();
+    for (const f of filas) if (f.mes === mes) { n++; dias.add(f.fecha); if (f.fecha < desde) desde = f.fecha; if (f.fecha > hasta) hasta = f.fecha; }
+    return n ? { filas: n, dias: dias.size, desde, hasta } : null;
+  };
+  let seBorra = 0;
+  const bloques = leidos.map(({ archivo, lectura }) => {
+    const caja = crear('section', 't1-confirmar-archivo');
+    const titulo = crear('h3', undefined, `${NOMBRE_TIPO[lectura.tipo]} · ${archivo.name}`);
+    const rango = crear('p', 't1-confirmar-rango');
+    rango.append(crear('strong', undefined, lectura.desde != null && lectura.hasta != null ? `Del ${fecha(lectura.desde)} al ${fecha(lectura.hasta)}` : 'Sin fechas'),
+      ` · ${plural(lectura.filas ?? 0, 'fila', 'filas')} · ${plural((lectura.meses ?? []).reduce((s, m) => s + m.dias, 0), 'día con datos', 'días con datos')}`);
+    const tabla = crear('table', 't1-confirmar-tabla');
+    tabla.createCaption().textContent = `Lo que trae ${archivo.name} y lo que hay guardado`;
+    tabla.caption!.className = 'cc-oculto';
+    const cab = tabla.createTHead().insertRow();
+    for (const x of ['Mes', 'Este archivo trae', 'Hoy hay guardado (se borra)']) { const th = crear('th', undefined, x); th.scope = 'col'; cab.append(th); }
+    const cuerpoTabla = tabla.createTBody();
+    for (const m of lectura.meses ?? []) {
+      const tr = cuerpoTabla.insertRow();
+      const th = crear('th', undefined, nombreMes(m.mes));
+      th.scope = 'row';
+      const ya = guardadoDelMes(lectura.tipo, m.mes);
+      if (ya) seBorra += ya.filas;
+      tr.append(th,
+        crear('td', undefined, `del ${fecha(m.desde)} al ${fecha(m.hasta)} · ${plural(m.dias, 'día', 'días')} · ${plural(m.filas, 'fila', 'filas')}`),
+        crear('td', ya ? 't1-confirmar-borra' : 't1-confirmar-nada', ya ? `del ${fecha(ya.desde)} al ${fecha(ya.hasta)} · ${plural(ya.dias, 'día', 'días')} · ${plural(ya.filas, 'fila', 'filas')}` : 'Nada guardado'));
+    }
+    caja.append(titulo, rango, tabla);
+    const omitidas = lectura.omitidas?.length ?? 0;
+    if (omitidas) caja.append(crear('p', 't1-confirmar-nota', `${omitidas >= 50 ? '50 o más filas' : plural(omitidas, 'fila', 'filas')} sin fecha o tiempo válido no se ${omitidas === 1 ? 'guarda' : 'guardan'} (fila ${lectura.omitidas![0].fila}: ${lectura.omitidas![0].motivo.toLowerCase()}).`));
+    return caja;
+  });
+  const meses = [...new Set(leidos.flatMap(l => (l.lectura.meses ?? []).map(m => `${nombreMes(m.mes)} (${NOMBRE_TIPO[l.lectura.tipo]})`)))];
+  const aviso = crear('div', 't1-confirmar-aviso');
+  aviso.setAttribute('role', 'alert');
+  aviso.append(crear('strong', undefined, 'Si subes estos datos, se borran los datos anteriores de esos meses.'),
+    crear('span', undefined, ` Cada reporte reemplaza su mes completo: de ${meses.join(', ')} queda solo lo de ${leidos.length === 1 ? 'este archivo' : 'estos archivos'}${seBorra ? ` (se borran ${plural(seBorra, 'fila guardada', 'filas guardadas')})` : ''}. Los demás meses no se tocan.`));
+  cuerpo.replaceChildren(aviso, ...bloques);
+  porId('t1ConfirmarDetalle').textContent = leidos.length === 1 ? 'Confirma el archivo antes de guardarlo.' : `Confirma los ${leidos.length} archivos antes de guardarlos.`;
+  return new Promise(resolver => {
+    const cerrar = (ok: boolean) => { dialogo.close(); resolver(ok); };
+    porId('t1ConfirmarGuardar').onclick = () => cerrar(true);
+    porId('t1ConfirmarCancelar').onclick = () => cerrar(false);
+    porId('t1ConfirmarX').onclick = () => cerrar(false);
+    dialogo.oncancel = e => { e.preventDefault(); cerrar(false); };
+    dialogo.showModal();
+    porId<HTMLButtonElement>('t1ConfirmarCancelar').focus();
+  });
+}
+
 async function subir(archivos: File[]) {
   if (subiendo || !archivos.length) return;
   subiendo = true;
@@ -1639,10 +1702,19 @@ async function subir(archivos: File[]) {
   const listos: string[] = [];
   let problema = '';
   try {
+    // 1) Leer todos los archivos; 2) mostrar lo que se va a guardar y pedir confirmación; 3) subir.
+    const leidos: Leido[] = [];
     for (const archivo of archivos) {
       avance(`Leyendo ${archivo.name}…`);
       const lectura = await leerEnSegundoPlano(archivo);
       if (lectura.error || !lectura.tipo || !lectura.gzip) { problema = `${archivo.name}: ${lectura.error ?? 'no se pudo leer.'}`; break; }
+      leidos.push({ archivo, lectura: lectura as Leido['lectura'] });
+    }
+    if (!problema && leidos.length) {
+      avance('Revisa lo que se va a subir…');
+      if (!(await confirmarSubida(leidos))) { avance('No se subió nada: cancelaste la carga.'); return; }
+    }
+    for (const { archivo, lectura } of problema ? [] : leidos) {
       avance(`Subiendo ${archivo.name} · ${plural(lectura.filas ?? 0, 'fila', 'filas')} de ${NOMBRE_TIPO[lectura.tipo]}…`);
       const respuesta = await fetch(`/api/t1/cargar/${lectura.tipo}`, {
         method: 'POST', body: lectura.gzip,
@@ -1667,7 +1739,7 @@ async function subir(archivos: File[]) {
     entradaArchivo.value = '';
   }
   if (problema) avance(`${listos.length ? `Se cargó ${listos.join(' y ')}. ` : ''}No se cargó ${problema}`, 'error');
-  else if (listos.length) avance(`Guardado en sus fechas; lo de otras fechas se conserva. ${listos.join(' · ')}.`, 'ok');
+  else if (listos.length) avance(`Guardado: cada reporte reemplaza su mes completo (lo subido antes de ese mes se borra); los demás meses se conservan. ${listos.join(' · ')}.`, 'ok');
 }
 for (const b of botonesSubir) b.addEventListener('click', () => entradaArchivo.click());
 entradaArchivo.addEventListener('change', () => void subir([...(entradaArchivo.files ?? [])]));

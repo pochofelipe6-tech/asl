@@ -1,13 +1,15 @@
 // Lee ATCT.xlsx o ESPERA.xlsx en segundo plano (unas 100.000 filas), lo pasa a columnas y lo comprime con gzip
 // para subirlo. Detecta el tipo por el encabezado de la hoja (normalmente "Export").
 import * as XLSX from 'xlsx';
-import { leerAtct, leerEspera, tipoDeEncabezado } from '../shared/t1';
-import type { ColumnasT1, Lectura } from '../shared/t1';
+import { leerAtct, leerEspera, mesDe, tipoDeEncabezado } from '../shared/t1';
+import type { ColumnasAtct, ColumnasEspera, ColumnasT1, Lectura } from '../shared/t1';
 
 export interface RespuestaWorkerT1 {
   error?: string;
   tipo?: 'atct' | 'espera';
   filas?: number; omitidas?: { fila: number; motivo: string }[]; desde?: number | null; hasta?: number | null;
+  /** Lo que trae el archivo por mes (aaaa-mm): filas, días con datos y primer y último día. */
+  meses?: { mes: string; filas: number; dias: number; desde: number; hasta: number }[];
   gzip?: ArrayBuffer;
 }
 
@@ -25,7 +27,17 @@ self.onmessage = async (evento: MessageEvent<{ file: File }>) => {
       if (!tipo) continue;
       const lectura: Lectura<ColumnasT1> = tipo === 'atct' ? leerAtct(filas) : leerEspera(filas);
       const gzip = await comprimir(JSON.stringify(lectura.columnas));
-      const respuesta: RespuestaWorkerT1 = { tipo, filas: lectura.filas, omitidas: lectura.omitidas.slice(0, 50), desde: lectura.desde, hasta: lectura.hasta, gzip };
+      // Días de cada fila (como los cuenta el servidor al guardar) para mostrar lo que se va a reemplazar por mes.
+      const dias = tipo === 'atct' ? (lectura.columnas as ColumnasAtct).fecha : (lectura.columnas as ColumnasEspera).enturnamiento.map(x => Math.floor(x / 86_400));
+      const porMes = new Map<string, { mes: string; filas: number; dias: Set<number>; desde: number; hasta: number }>();
+      for (const d of dias) {
+        const mes = mesDe(d);
+        let m = porMes.get(mes);
+        if (!m) { m = { mes, filas: 0, dias: new Set(), desde: d, hasta: d }; porMes.set(mes, m); }
+        m.filas++; m.dias.add(d); m.desde = Math.min(m.desde, d); m.hasta = Math.max(m.hasta, d);
+      }
+      const meses = [...porMes.values()].sort((a, b) => a.mes.localeCompare(b.mes)).map(m => ({ mes: m.mes, filas: m.filas, dias: m.dias.size, desde: m.desde, hasta: m.hasta }));
+      const respuesta: RespuestaWorkerT1 = { tipo, filas: lectura.filas, omitidas: lectura.omitidas.slice(0, 50), desde: lectura.desde, hasta: lectura.hasta, meses, gzip };
       (self as unknown as Worker).postMessage(respuesta, [gzip]);
       return;
     }

@@ -1,0 +1,63 @@
+<!doctype html><html lang="es"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><link rel="icon" type="image/png" sizes="32x32" href="/img/comando/favicon-32.png"><link rel="icon" type="image/png" sizes="64x64" href="/img/comando/favicon-64.png"><link rel="apple-touch-icon" href="/img/comando/apple-touch-icon.png"><title>Carga de datos · Comando Central</title><script>try { document.documentElement.dataset.tema = localStorage.getItem('frescura-tema') || 'oscuro'; } catch (_) {}</script><link rel="stylesheet" href="/modulos.css"><link rel="stylesheet" href="/control-design.css"><link rel="stylesheet" href="/comando.css"><link rel="stylesheet" href="/preventas.css"><link rel="stylesheet" href="/formularios.css"><link rel="stylesheet" href="/t1.css"><link rel="stylesheet" href="/wip.css"><link rel="stylesheet" href="/bajas.css"><link rel="stylesheet" href="/inventario.css"><link rel="stylesheet" href="/hoja-excel.css"><link rel="stylesheet" href="/carga-datos.css"><script type="module" src="/js/modulos.js"></script><script type="module" src="/js/carga-datos.js"></script></head><body class="pv-page t1-page bj-page in-page cd-page">
+<header class="header pv-header"><a class="brand" href="/modulos"><img class="cc-logo" src="/img/comando/logo-comando.png" alt="Comando Central · Team WH North Regional"><span><strong>TORRE CONTROL</strong><small>Regional Norte</small></span></a>
+<div class="account"><a class="cc-boton-inicio" href="/modulos#service-level"><svg class="pv-ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 11.5 12 4l9 7.5"/><path d="M5.5 10v10h4.5v-6h4v6h4.5V10"/></svg>Inicio</a><button id="themeToggle" class="theme-toggle" type="button" aria-pressed="false"><span class="theme-bulb" aria-hidden="true"><svg viewBox="0 0 32 32"><g class="bulb-rays"><path d="M16 1v3M5.4 5.5l2.1 2.1M1.5 15h3M26.5 15h3M24.5 7.6l2.1-2.1"/></g><path class="bulb-glass" d="M10 20c0-1.8-2.4-3.1-2.4-6.7a8.4 8.4 0 0 1 16.8 0C24.4 16.9 22 18.2 22 20z"/><path class="bulb-base" d="M10.5 23h11M11.5 26h9M14 29h4"/><path class="bulb-filament" d="M13 20v-5l3 2 3-2v5"/></svg></span><span id="themeLabel">Modo claro</span></button><span class="pv-user"><svg class="pv-ico" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="8" r="3.6"/><path d="M5 20.5v-1a7 7 0 0 1 14 0v1"/></svg><span id="userName">Usuario</span></span><button class="logout" id="logout" type="button">Cerrar sesión</button></div></header><p id="sessionStatus" class="session-status" role="status"></p>
+<main class="preventa-app pv-anim t1-app cd-app">
+<section class="pv-hero t1-hero" aria-labelledby="cdTitulo"><h1 id="cdTitulo">Carga de datos</h1><div class="t1-hero-datos"><p class="t1-hero-fuente">Aquí se suben los archivos que alimentan los módulos de Service level. Cada carga llena sus días y no borra nada de lo guardado.</p></div></section>
+
+<!-- Submódulos: las hojas del Excel «Datos ZEXI» (ZEXI, Tránsitos y TD Unidades) con sus mismos nombres, colores y
+     datos, y filtros como los segmentadores del Excel (Fecha, Mes y CD). El Excel se sube desde la pestaña ZEXI. -->
+<div class="in-pestanas t1-chips cd-pestanas" role="tablist" aria-label="Submódulos de Carga de datos">
+<button type="button" class="t1-chip" role="tab" id="cdTabZexi" aria-controls="cdPanelZexi" aria-selected="true">ZEXI</button>
+<button type="button" class="t1-chip" role="tab" id="cdTabTransitos" aria-controls="cdPanelTransitos" aria-selected="false" tabindex="-1">Tránsitos</button>
+<button type="button" class="t1-chip" role="tab" id="cdTabUnidades" aria-controls="cdPanelUnidades" aria-selected="false" tabindex="-1">TD Unidades</button>
+</div>
+
+<!-- Filtros de Tránsitos y Unidades (Fecha, Mes y CD; vacíos = todos), como los segmentadores del Excel. -->
+<section id="cdFiltros" class="t1-filtros" aria-labelledby="cdFiltrosTitulo">
+<h2 id="cdFiltrosTitulo" class="t1-filtros-titulo"><span class="t1-filtros-titulo-ico"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3.5 5h17l-6.5 7.6V19l-4 2v-8.4z"/></svg></span>Filtros</h2>
+<div class="t1-filtros-fila">
+<div class="t1-campo t1-multi" id="cdMultiFechas"><span class="t1-etiqueta" id="cdFechasEt"><svg class="t1-ico" viewBox="0 0 24 24" aria-hidden="true"><rect x="3.5" y="5" width="17" height="15.5" rx="2.5"/><path d="M3.5 10h17M8 3v4M16 3v4"/></svg>Fecha</span></div>
+<div class="t1-campo t1-multi" id="cdMultiMeses"><span class="t1-etiqueta" id="cdMesesEt"><svg class="t1-ico" viewBox="0 0 24 24" aria-hidden="true"><rect x="3.5" y="5" width="17" height="15.5" rx="2.5"/><path d="M3.5 10h17M8 3v4M16 3v4"/><path d="M7.5 13.5h2M11 13.5h2M14.5 13.5h2"/></svg>Mes</span></div>
+<div class="t1-campo t1-multi" id="cdMultiCds"><span class="t1-etiqueta" id="cdCdsEt"><svg class="t1-ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 21s-6.5-5.6-6.5-11a6.5 6.5 0 0 1 13 0c0 5.4-6.5 11-6.5 11z"/><circle cx="12" cy="10" r="2.4"/></svg>CD</span></div>
+<div class="t1-filtros-acciones"><button type="button" id="cdLimpiar" class="t1-boton-sec"><svg class="t1-ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M20 12a8 8 0 1 1-2.4-5.7"/><path d="M20 4.5v4h-4"/></svg>Limpiar filtros</button></div>
+</div>
+<div class="t1-pie-filtros"><p id="cdResumen" class="t1-resumen" role="status" aria-live="polite"></p></div>
+</section>
+
+<!-- ZEXI: la hoja ZEXI tal cual (columnas A a AZ), con sus colores y fórmulas. Por defecto, el último día. -->
+<div id="cdPanelZexi" class="in-panel" role="tabpanel" aria-labelledby="cdTabZexi">
+<!-- Subir el Excel «Datos ZEXI» (o el reporte «Inventario Regional Norte»): se lee en el navegador y se guarda solo la
+     Regional Norte; antes de guardar se revisan las fechas. Alimenta Inventario Regional Norte y estas hojas. -->
+<section class="t1-card cd-subida" aria-labelledby="cdSubidaT">
+<div class="cd-subida-fila"><button type="button" id="cdSubir" class="t1-boton cd-subir"><svg class="t1-ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 15V4M7.5 8.5 12 4l4.5 4.5M5 19.5h14"/></svg>Subir Excel</button>
+<div class="cd-subida-texto"><h2 id="cdSubidaT">Excel «Datos ZEXI»</h2><p id="cdEstado" class="cd-estado" role="status">Consultando lo guardado…</p></div></div>
+<div id="cdProgreso" class="t1-progreso cd-progreso" role="status" aria-live="polite" hidden><span class="t1-progreso-barra cd-barra" aria-hidden="true"><i id="cdBarra"></i></span><span id="cdProgresoTexto"></span></div>
+<details class="cd-historial-plegado"><summary>Historial de cargas</summary><div id="cdHistorial" class="cd-historial"></div></details>
+</section>
+<article class="t1-card cd-hoja" aria-labelledby="cdZexiT"><div class="t1-card-cabeza in-cabeza-tabla"><span class="t1-circulo" aria-hidden="true"><svg class="t1-ico" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M3 9.5h18M3 14.5h18M9 9.5V20"/></svg></span><div><h3 id="cdZexiT">ZEXI</h3><p id="cdZexiS"></p></div><label class="bj-buscar"><svg class="t1-ico" viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="6.5"/><path d="m16 16 4.5 4.5"/></svg><input id="cdZexiBuscar" type="search" placeholder="Material, descripción, Ce. o CD" aria-label="Material, descripción, Ce. o CD"></label></div><div id="cdZexi"></div></article>
+</div>
+
+<!-- Tránsitos: los bloques de la hoja Tránsitos tal cual, con sus colores, de a 2 o 3 tablas por vista. -->
+<div id="cdPanelTransitos" class="in-panel" role="tabpanel" aria-labelledby="cdTabTransitos" hidden>
+<div class="cd-tablas" role="group" aria-labelledby="cdTrTablasEt"><span class="t1-etiqueta" id="cdTrTablasEt">Tablas de la hoja Tránsitos</span><div id="cdTrTablas" class="t1-chips in-chips cd-chips-tablas"></div></div>
+<article class="t1-card cd-hoja" id="cdTrOtra" aria-labelledby="cdTrOtraT"><div class="t1-card-cabeza in-cabeza-tabla"><span class="t1-circulo" aria-hidden="true"><svg class="t1-ico" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M3 9.5h18M3 14.5h18M9 9.5V20"/></svg></span><div><h3 id="cdTrOtraT">Tabla</h3><p id="cdTrOtraS"></p></div><label class="bj-buscar"><svg class="t1-ico" viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="6.5"/><path d="m16 16 4.5 4.5"/></svg><input id="cdTrOtraBuscar" type="search" placeholder="Buscar en la tabla" aria-label="Buscar en la tabla"></label></div><div id="cdTrOtraTabla" class="cd-grupo"></div></article>
+</div>
+
+<!-- TD Unidades: la tabla dinámica de la hoja «TD Unidades» (Fecha | General | Total HL, con Total general). Por defecto, el último mes. -->
+<div id="cdPanelUnidades" class="in-panel" role="tabpanel" aria-labelledby="cdTabUnidades" hidden>
+<article class="t1-card cd-hoja" aria-labelledby="cdTUnT"><div class="t1-card-cabeza"><span class="t1-circulo" aria-hidden="true"><svg class="t1-ico" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M3 9.5h18M3 14.5h18M9 9.5V20"/></svg></span><div><h3 id="cdTUnT">TD Unidades</h3><p id="cdTUnS"></p></div></div><div id="cdTUn"></div></article>
+</div>
+<input id="cdArchivo" type="file" accept=".xlsx,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" hidden>
+</main>
+
+<!-- Revisión antes de guardar (carga-datos.ts): fechas a guardar y la ocupación por CD de un día del archivo. -->
+<dialog id="cdRevisar" class="fm-lienzo fm-dialogo wip-revisar" aria-labelledby="cdRevisarTitulo" aria-describedby="cdRevisarDetalle">
+<div class="wip-revisar-marco">
+<div class="fm-form-head fm-dialogo-cabeza"><span class="fm-head-icono" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M12 15V4M7.5 8.5 12 4l4.5 4.5M5 19.5h14"/></svg></span><div class="fm-head-texto"><h2 id="cdRevisarTitulo">Revisa antes de guardar</h2><p id="cdRevisarDetalle"></p></div><button type="button" id="cdRevisarX" class="fm-dialogo-cerrar" aria-label="Cancelar sin guardar"><svg class="pv-ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"/></svg></button></div>
+<div id="cdRevisarCuerpo" class="fm-dialogo-cuerpo"></div>
+<div class="fm-dialogo-acciones"><button type="button" id="cdRevisarCancelar" class="pv-btn fm-btn-sec">Cancelar</button><button type="button" id="cdRevisarGuardar" class="pv-btn pv-btn-primary"><svg class="pv-ico" viewBox="0 0 24 24" aria-hidden="true"><path d="m5 12.5 4.5 4.5L19 7.5"/></svg><span id="cdRevisarGuardarTexto">Confirmar y guardar</span></button></div>
+</div>
+</dialog>
+<div id="cdTip" class="t1-tip" aria-hidden="true" hidden></div>
+<footer>BAVARIA · TORRE CONTROL · REGIONAL NORTE</footer>
+</body></html>

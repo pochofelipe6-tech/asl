@@ -1,0 +1,48 @@
+/* Tablas con el aspecto de una hoja de Excel (src/client/hoja-excel.ts): las usan Carga de datos (ZEXI, Tránsitos,
+   TD Unidades) e Inventario Regional Norte (las hojas del reporte). */
+.cd-grupo{display:flex;flex-wrap:wrap;align-items:flex-start;gap:18px 26px}
+.cd-bloque{display:grid;gap:6px;min-width:0;max-width:100%}
+.cd-bloque-cabeza{display:flex;flex-wrap:wrap;align-items:baseline;gap:4px 10px}
+.cd-bloque-cabeza h4{margin:0;color:var(--t1-texto);font-size:14px;font-weight:900}
+.cd-bloque-cabeza p{margin:0;color:var(--t1-suave);font-size:12.5px;font-weight:600}
+.xl-caja{display:grid;gap:6px;min-width:0;max-width:100%}
+.xl-barra{display:flex;flex-wrap:wrap;align-items:center;gap:6px 18px;color:var(--t1-suave);font-size:12.5px;font-weight:700}
+.xl-nav{display:inline-flex;align-items:center;gap:4px}
+.xl-nav[hidden]{display:none}
+.xl-estado{padding:0 6px;font-variant-numeric:tabular-nums;white-space:nowrap}
+.xl-flecha{display:inline-grid;place-items:center;width:30px;height:28px;min-height:28px;padding:0;border:1px solid var(--t1-borde);border-radius:8px;background:var(--t1-card);color:var(--t1-texto);cursor:pointer}
+.xl-flecha[hidden]{display:none}
+.xl-flecha:hover:not(:disabled){border-color:var(--cc-amarillo,#ffd100);background:color-mix(in srgb,var(--cc-amarillo,#ffd100) 22%,var(--t1-card))}
+.xl-flecha:disabled{opacity:.35;cursor:default}
+.xl-flecha:focus-visible{outline:3px solid var(--cc-foco,#ffba48);outline-offset:2px}
+.xl-flecha svg{width:17px;height:17px;fill:none;stroke:currentColor;stroke-width:2.3;stroke-linecap:round;stroke-linejoin:round}
+.xl-ventana{max-width:100%;overflow:hidden;border:1px solid #d4d4d4;background:#fff}
+.xl-ventana:focus-visible{outline:3px solid var(--cc-foco,#ffba48);outline-offset:2px}
+.xl-tabla{table-layout:fixed;border-collapse:separate;border-spacing:0;background:#fff;color:#0d0d0d;font:13.3px/1.2 Calibri,Carlito,'Segoe UI',system-ui,sans-serif;font-variant-numeric:tabular-nums}
+.xl-tabla :is(th,td){height:19px;padding:1px 5px;overflow:hidden;white-space:nowrap;text-overflow:ellipsis;font-weight:400;border:0;background-clip:padding-box}
+.xl-tabla .xl-encabezado th{border-right:1px solid #fff6;border-bottom:1px solid #bfbfbf}
+.xl-tabla .xl-letras td{background:#f3f3f3;color:#444;font-size:12px;text-align:center;border-right:1px solid #d4d4d4;border-bottom:1px solid #d4d4d4}
+.xl-tabla .xl-titulo th{text-align:left}
+.xl-tabla .xl-vacio{background:transparent}
+.xl-tabla .xl-centro-cab,.xl-tabla .xl-centro{text-align:center}
+.xl-tabla .xl-izquierda-cab,.xl-tabla .xl-izquierda{text-align:left}
+.xl-tabla .xl-derecha-cab,.xl-tabla .xl-derecha{text-align:right}
+.xl-tabla tbody tr:hover td:not(.xl-con-fondo){background:#f2f8ff}
+/* Columnas fijas (Fecha, Material y Descripción en ZEXI): quedan a la izquierda mientras las demás se corren. */
+.xl-tabla .xl-fija{position:sticky;z-index:1}
+.xl-tabla :is(td,th).xl-fija:not(.xl-con-fondo){background:#fff}
+.xl-tabla .xl-letras .xl-fija{background:#f3f3f3}
+.xl-ventana-corre .xl-fija-ultima{box-shadow:3px 0 0 -1px #a6a6a6}
+.xl-vacia{margin:0;padding:14px;color:var(--t1-suave)}
+/* TD Unidades: estilo de tabla dinámica (encabezado y Total general en negrita con línea). */
+.xl-pivote thead th{background:#d9d9d9!important;color:#0d0d0d;font-weight:700;border-bottom:1px solid #7f7f7f}
+.xl-pivote tbody td{border-bottom:1px solid #e3e3e3}
+.xl-pivote tfoot td{font-weight:700;background:#d9d9d9;border-top:1px solid #7f7f7f}
+
+/* Semáforo dentro de una celda (íconos de 3 semáforos del Excel): el punto a la izquierda y la cifra a la derecha. */
+.xl-con-luz{display:flex;align-items:center;justify-content:space-between;gap:8px}
+.xl-luz{flex:none;width:11px;height:11px;border-radius:50%;background:var(--c);box-shadow:inset 0 0 0 1px #0002}
+
+/* Pantalla angosta: las columnas fijas se sueltan para que se vean las demás. */
+.xl-tabla.xl-sin-fijas .xl-fija{position:static}
+.xl-tabla.xl-sin-fijas .xl-fija-ultima{box-shadow:none}
