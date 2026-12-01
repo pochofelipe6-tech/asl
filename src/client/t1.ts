@@ -247,9 +247,6 @@ const graficos: Record<string, Grafico> = {
   ol: nuevoGrafico('t1GOl', null, 'Tiempo de atención por OL', 'columnas', [ATENCION], 'OL', { semaforo: SEMAFORO_OL }),
   semana: nuevoGrafico('t1GSem', 't1GSemS', 'Tendencia semanal de atención', 'columnas', [ATENCION], 'Semana', { semaforo: SEMAFORO_SEMANA, metas: [{ ...METAS_T1[0], estilo: 'discontinua' }], nombresMeta: false }),
 };
-// La tendencia diaria conserva espacio para una etiqueta por día; el contenedor permite recorrerla en pantallas angostas.
-graficos.diaria.caja.classList.add('t1-grafico-diario');
-
 /** Marcas "redondas" del eje de horas (0; 0,5; 1; 1,5…): unas 4 o 5. */
 function marcasEje(max: number): number[] {
   const tope = Math.max(max, 0.1);
@@ -583,7 +580,10 @@ function dibujarLinea(g: Grafico, ancho: number): SVGSVGElement {
   const caben = Math.max(2, Math.floor(largo / (Math.max(...g.categorias.map(c => anchoTexto(c.etiqueta))) + 16)));
   const saltar = g === graficos.diaria ? 1 : Math.max(1, Math.ceil(n / caben));
   g.categorias.forEach((c, i) => {
-    if (i % saltar === 0) svg.append(nodo('text', { x: xDe(i), y: base + 16, 'text-anchor': 'middle', class: 't1-eje t1-eje-x' }, c.etiqueta));
+    if (i % saltar === 0) {
+      const etiqueta = g === graficos.diaria && c.x !== undefined ? String(fechaDeDia(c.x).getUTCDate()) : c.etiqueta;
+      svg.append(nodo('text', { x: xDe(i), y: base + 16, 'text-anchor': 'middle', class: `t1-eje t1-eje-x${g === graficos.diaria ? ' t1-eje-dia' : ''}` }, etiqueta));
+    }
   });
   const conPuntos = n <= 45;
   g.series.forEach((s, k) => {
@@ -675,37 +675,10 @@ function dibujar(g: Grafico, animar = true) {
   if (!hayDatos(g)) { g.caja.replaceChildren(crear('p', 't1-grafico-vacio', g.vacio)); return; }
   if (g.enTabla) { g.caja.replaceChildren(tablaDe(g)); return; }
   if (!ancho) return; // Oculto: se dibuja al mostrarse (ResizeObserver).
-  const anchoDiario = g === graficos.diaria ? Math.max(ancho, Math.ceil(Math.max(0, g.categorias.length - 1) * 42 + 190)) : ancho;
-  const trazar = (extra: number) => g.forma === 'linea' ? dibujarLinea(g, g === graficos.diaria ? anchoDiario : ancho) : g.forma === 'barras' ? dibujarBarras(g, ancho, extra) : dibujarColumnas(g, ancho, extra);
+  const trazar = (extra: number) => g.forma === 'linea' ? dibujarLinea(g, ancho) : g.forma === 'barras' ? dibujarBarras(g, ancho, extra) : dibujarColumnas(g, ancho, extra);
   const svg = trazar(0);
   const leyenda = leyendaDe(g);
-  if (g === graficos.diaria) {
-    const visor = crear('div', 't1-diaria-visor');
-    visor.append(svg);
-    const navegacion = crear('div', 't1-diaria-nav');
-    const anterior = crear('button', 't1-diaria-flecha', '‹');
-    anterior.type = 'button'; anterior.setAttribute('aria-label', 'Ver días anteriores');
-    const siguiente = crear('button', 't1-diaria-flecha', '›');
-    siguiente.type = 'button'; siguiente.setAttribute('aria-label', 'Ver días siguientes');
-    const rango = crear('span', 't1-diaria-rango');
-    const actualizarFlechas = () => {
-      anterior.disabled = visor.scrollLeft <= 1;
-      siguiente.disabled = visor.scrollLeft + visor.clientWidth >= visor.scrollWidth - 1;
-      const cantidad = g.categorias.length;
-      const paso = svg.width.baseVal.value / Math.max(1, cantidad - 1);
-      const primero = Math.min(cantidad - 1, Math.max(0, Math.floor(visor.scrollLeft / paso)));
-      const ultimo = Math.min(cantidad - 1, primero + Math.max(1, Math.floor(visor.clientWidth / paso)));
-      rango.textContent = `${g.categorias[primero]?.etiqueta ?? ''} – ${g.categorias[ultimo]?.etiqueta ?? ''} · ${ultimo - primero + 1} de ${cantidad} días`;
-    };
-    anterior.addEventListener('click', () => visor.scrollBy({ left: -visor.clientWidth * 0.8, behavior: 'smooth' }));
-    siguiente.addEventListener('click', () => visor.scrollBy({ left: visor.clientWidth * 0.8, behavior: 'smooth' }));
-    visor.addEventListener('scroll', actualizarFlechas, { passive: true });
-    navegacion.append(rango, anterior, siguiente);
-    g.caja.replaceChildren(...(leyenda ? [leyenda, visor, navegacion] : [visor, navegacion]));
-    requestAnimationFrame(actualizarFlechas);
-  } else {
-    g.caja.replaceChildren(...(leyenda ? [leyenda, svg] : [svg]));
-  }
+  g.caja.replaceChildren(...(leyenda ? [leyenda, svg] : [svg]));
   // Turno y gerencia: la fila la estiran las tablas de detalle; el gráfico crece hasta llenar su tarjeta (sin hueco abajo).
   if (g.caja.classList.contains('t1-llena')) {
     const sobra = sobraAbajo(g, svg);
