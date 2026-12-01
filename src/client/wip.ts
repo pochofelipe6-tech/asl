@@ -1183,9 +1183,30 @@ function pintarAvisoCd() {
 /** Junto al botón "Subir Excel": lo guardado (todos los archivos juntos) y el último archivo (nombre, quién y cuándo). */
 function pintarCarga() {
   const c = carga;
-  porId('wipHeroDatos').textContent = c
-    ? `Datos guardados: ${plural(c.filas, 'fila', 'filas')} del ${fecha(diaDeIso(c.desde))} al ${fecha(diaDeIso(c.hasta))}${c.cargas ? ` (${plural(c.cargas, 'archivo', 'archivos')})` : ''} · último: ${c.archivo}, subido por ${c.usuario_nombre || 'sin nombre'} el ${formatoMomento.format(new Date(c.creado_en))}`
-    : 'Sin datos cargados';
+  const estado = porId('wipHeroDatos');
+  if (!c) {
+    estado.textContent = 'Sin datos cargados';
+    return;
+  }
+
+  const subido = new Date(c.creado_en);
+  const hoy = new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Bogota' }).format(new Date());
+  const diaSubida = new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Bogota' }).format(subido);
+  const alDia = diaSubida === hoy;
+  const indicador = document.createElement('span');
+  indicador.className = `t1-hero-carga ${alDia ? 't1-al-dia' : ''}`;
+  if (alDia) {
+    const marca = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+    marca.setAttribute('viewBox', '0 0 24 24');
+    marca.setAttribute('aria-hidden', 'true');
+    marca.classList.add('t1-ico', 't1-hero-marca');
+    const trazo = document.createElementNS('http://www.w3.org/2000/svg', 'path');
+    trazo.setAttribute('d', 'M5 12.5l4.5 4.5L19 7.5');
+    marca.append(trazo);
+    indicador.append(marca);
+  }
+  indicador.append(`${c.usuario_nombre || 'Sin nombre'} · ${new Intl.DateTimeFormat('es-CO', { day: '2-digit', month: '2-digit', year: 'numeric', timeZone: 'America/Bogota' }).format(subido)} · ${c.archivo}`);
+  estado.replaceChildren(indicador);
 }
 
 /** Copia de los datos en el navegador: se vuelven a descargar solo cuando alguien sube un archivo nuevo. */

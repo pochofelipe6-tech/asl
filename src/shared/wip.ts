@@ -112,7 +112,7 @@ export interface ResultadoWip {
   porSemana: { semana: number; wip: number | null }[];
   porGerencia: { gerencia: string; wip: number | null }[];
   porOl: { ol: string; wip: number | null }[];
-  /** Usabilidad de armado, verificación y montacargas por CD y día. */
+  /** usabilidad de armado  y verificado Fpor CD y día. */
   mapa: { cds: string[]; fechas: number[]; valores: (Usabilidades | null)[][] };
 }
 
