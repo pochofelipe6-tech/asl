@@ -14,7 +14,7 @@ import type { ColumnasTablasTransitos } from '../shared/transitos-tablas';
 import type { LecturaExcelInventario } from '../shared/inventario-excel';
 import type { MensajeWorkerInventario } from './inventario-worker';
 import {
-  SIN_CONEXION, consultarEstados, crear, fecha, fechaLarga, formatoMomento, hl, mesDeDia, nombreMes, pct, pedirDatos, pedirTablas, pedirTransitos, plural, porTexto, textoCarga,
+  SIN_CONEXION, consultarEstados, crear, fecha, fechaLarga, formatoMomento, hl, mesDeDia, nombreMes, pct, pedirDatos, pedirTablas, pedirTransitos, plural, porTexto,
 } from './inventario-comun';
 import { recargarVistas } from './carga-vistas';
 import type { CargaInventario } from './inventario-comun';
@@ -44,54 +44,22 @@ function avance(texto: string, tipo: '' | 'ok' | 'error' = '', fraccion?: number
 
 // ---------- Lo guardado ----------
 
-interface FilaHistorial { tipo: 'inventario' | 'transitos' | 'transitos_tablas'; archivo: string; filas: number; desde: string | null; hasta: string | null; usuario_nombre: string | null; creado_en: string }
-async function pintarHistorial() {
-  const caja = porId('cdHistorial');
-  try {
-    const respuesta = await fetch('/api/inventario/historial');
-    if (respuesta.status === 401) { location.replace('/'); return; }
-    const cuerpo = await respuesta.json().catch(() => ({}));
-    if (!respuesta.ok) throw new Error(cuerpo.error || 'No se pudo consultar el historial.');
-    const cargas = (cuerpo.cargas ?? []) as FilaHistorial[];
-    if (!cargas.length) { caja.replaceChildren(crear('p', 'cd-vacio', 'Aún no se ha subido ningún archivo.')); return; }
-    const tabla = crear('table', 't1-tabla cd-tabla');
-    tabla.createCaption().textContent = 'Archivos subidos, del más reciente al más antiguo';
-    tabla.caption!.className = 'cc-oculto';
-    const th = (t: string, clase?: string) => { const e = crear('th', clase, t); e.scope = 'col'; return e; };
-    tabla.createTHead().insertRow().append(th('Archivo'), th('Datos'), th('Días'), th('Registros', 'num'), th('Subido por'), th('Cuándo'));
-    const cuerpoTabla = tabla.createTBody();
-    for (const c of cargas) {
-      const tr = cuerpoTabla.insertRow();
-      // Las tablas sin fecha se guardan en el día 0 (30/12/1899 para la base).
-      const sinFecha = (iso: string | null) => !iso || iso < '1900-01-01';
-      const dias = sinFecha(c.desde) && sinFecha(c.hasta) ? 'Sin fecha' : c.desde && c.hasta ? (c.desde === c.hasta ? fecha(diaDeIso(c.desde)) : `${fecha(diaDeIso(c.desde))} a ${fecha(diaDeIso(c.hasta))}`) : '—';
-      tr.append(crear('td', 'cd-archivo', c.archivo), crear('td', undefined, c.tipo === 'transitos' ? 'Tránsitos' : c.tipo === 'transitos_tablas' ? 'Tablas de Tránsitos' : 'Inventario'), crear('td', undefined, dias), crear('td', 'num', plural(c.filas, 'registro', 'registros')),
-        crear('td', undefined, c.usuario_nombre || 'sin nombre'), crear('td', undefined, formatoMomento.format(new Date(c.creado_en))));
-    }
-    const envoltura = crear('div', 't1-tabla-caja');
-    envoltura.append(tabla);
-    caja.replaceChildren(envoltura);
-  } catch (error) {
-    caja.replaceChildren(crear('p', 'cd-vacio', error instanceof TypeError ? SIN_CONEXION : (error as Error).message));
-  }
-}
-
 async function refrescar() {
   try {
     ({ inventario: carga, transitos: cargaTransitos, tablas: cargaTablas } = await consultarEstados());
-    estadoTexto.replaceChildren(crear('span', 'cd-estado-linea', `Inventario · ${textoCarga(carga)}`),
-      crear('span', 'cd-estado-linea', cargaTransitos
-        ? `Tránsitos · ${plural(cargaTransitos.filas, 'registro', 'registros')} del ${fecha(diaDeIso(cargaTransitos.desde))} al ${fecha(diaDeIso(cargaTransitos.hasta))}`
-        : 'Tránsitos · aún no hay datos (vienen en el Excel «Datos ZEXI», hoja Tránsitos).'),
-      crear('span', 'cd-estado-linea', cargaTablas
-        ? `Tablas de la hoja Tránsitos (TMS CD, TMS D+1, FRC Semanal, DOI…) · ${plural(cargaTablas.filas, 'fila', 'filas')}`
-        : 'Tablas de la hoja Tránsitos · aún no hay datos.'));
+    const ultimaFecha = [carga, cargaTransitos, cargaTablas]
+      .map(c => c?.hasta)
+      .filter((dia): dia is string => Boolean(dia && dia >= '1900-01-01'))
+      .sort()
+      .at(-1);
+    estadoTexto.textContent = ultimaFecha
+      ? `Último registro cargado: ${fecha(diaDeIso(ultimaFecha))}`
+      : 'Aún no hay datos cargados.';
     estadoTexto.dataset.tipo = '';
   } catch (error) {
     estadoTexto.textContent = error instanceof TypeError ? SIN_CONEXION : (error as Error).message;
     estadoTexto.dataset.tipo = 'error';
   }
-  await pintarHistorial();
 }
 
 /** Días que ya tienen datos (para "solo días nuevos"), del inventario y de los tránsitos. */
@@ -335,8 +303,7 @@ async function subir(archivo: File | undefined) {
         guardadas.push(p.nombre);
       }
       if (!problema) {
-        const rango = (lista: number[]) => { const o = [...lista].sort((a, b) => a - b); return o.length > 1 ? `del ${fecha(o[0])} al ${fecha(o.at(-1)!)}` : o.length ? fecha(o[0]) : ''; };
-        listo = `${archivo.name}: ${[dias.inventario.length ? `inventario ${plural(dias.inventario.length, 'día', 'días')} (${rango(dias.inventario)})` : '', dias.transitos.length ? `tránsitos ${plural(dias.transitos.length, 'día', 'días')} (${rango(dias.transitos)})` : '', dias.tablas.length ? 'las tablas de la hoja Tránsitos' : ''].filter(Boolean).join(', ')}`;
+        listo = 'Datos guardados correctamente.';
       }
     }
   } catch (error) {
@@ -352,7 +319,7 @@ async function subir(archivo: File | undefined) {
   if (!cancelado) recargarVistas();
   if (problema) avance(`No se guardó ${archivo.name}: ${problema}`, 'error');
   else if (cancelado) avance(`No se guardó nada de ${archivo.name}: cancelaste la revisión.`, 'ok');
-  else if (listo) avance(`Guardado. ${listo}. Los demás días se conservan.`, 'ok');
+  else if (listo) progreso.hidden = true;
 }
 botonSubir.addEventListener('click', () => entradaArchivo.click());
 entradaArchivo.addEventListener('change', () => void subir(entradaArchivo.files?.[0]));

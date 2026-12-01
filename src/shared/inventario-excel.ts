@@ -125,12 +125,31 @@ async function cacheInventario(archivo: Blob, partes: Map<string, EntradaZip>): 
   return candidatas.sort((a, b) => b.usos - a.usos || (b.def.actualizado ?? 0) - (a.def.actualizado ?? 0))[0];
 }
 
+/** Valores que la tabla de Ocupación trae de otros archivos y deja guardados en el libro. */
+function datosOcupacionReporte(xml: string, compartidos: readonly string[]) {
+  const porCd = new Map<string, { inventario: number | null; preventa: number | null }>();
+  const lector = new LectorHoja(compartidos, (fila, v) => {
+    if (fila < 14 || fila > 29 || typeof v[0] !== 'string') return;
+    const cd = normal(v[0]);
+    if (!cd) return;
+    porCd.set(cd, {
+      inventario: typeof v[13] === 'number' && Number.isFinite(v[13]) ? Math.floor(v[13]) : null,
+      preventa: typeof v[14] === 'number' && Number.isFinite(v[14]) ? v[14] : null,
+    });
+  }, 16);
+  lector.agregar(xml);
+  return porCd;
+}
+
 async function leerReporte(archivo: Blob, partes: Map<string, EntradaZip>, hojas: Map<string, EntradaZip>, alAvance?: (f: number) => void): Promise<LecturaExcelInventario> {
   const ocupacion = hojas.get('ocupacion');
-  const [{ def, registros }, caps] = await Promise.all([
+  const [{ def, registros }, textos, xml] = await Promise.all([
     cacheInventario(archivo, partes),
-    ocupacion ? Promise.all([textoEntrada(archivo, ocupacion), compartidos(archivo, partes)]).then(([xml, t]) => capacidadesDeHoja(xml, t)) : Promise.resolve(new Map<string, number>()),
+    compartidos(archivo, partes),
+    ocupacion ? textoEntrada(archivo, ocupacion) : Promise.resolve(null),
   ]);
+  const caps = xml ? capacidadesDeHoja(xml, textos) : new Map<string, number>();
+  const datosHoja = xml ? datosOcupacionReporte(xml, textos) : null;
   const armador = armadorInventario(def, caps);
   const lector = new LectorRegistrosCache(def, armador.agregar);
   let ultimo = 0;
@@ -139,7 +158,13 @@ async function leerReporte(archivo: Blob, partes: Map<string, EntradaZip>, hojas
     const fraccion = registros.tamano ? leidos / registros.tamano : 0;
     if (alAvance && fraccion - ultimo >= 0.01) { ultimo = fraccion; alAvance(Math.min(1, fraccion)); }
   });
-  return { ...armador.terminar(), origen: 'reporte', actualizado: def.actualizado, transitos: null, tablas: null };
+  const lectura = armador.terminar();
+  if (datosHoja) {
+    const { columnas } = lectura;
+    columnas.inventarioFiscal = columnas.cd.map(i => datosHoja.get(normal(columnas.cds[i]))?.inventario ?? null);
+    columnas.preventaRegional = columnas.cd.map(i => datosHoja.get(normal(columnas.cds[i]))?.preventa ?? null);
+  }
+  return { ...lectura, origen: 'reporte', actualizado: def.actualizado, transitos: null, tablas: null };
 }
 
 /** Lee el inventario del Excel. alAvance recibe la fracción leída (0 a 1). */

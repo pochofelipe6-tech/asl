@@ -1,4 +1,4 @@
-<!doctype html><html lang="es"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><link rel="icon" type="image/png" sizes="32x32" href="/img/comando/favicon-32.png"><link rel="icon" type="image/png" sizes="64x64" href="/img/comando/favicon-64.png"><link rel="apple-touch-icon" href="/img/comando/apple-touch-icon.png"><title>Inventario Regional Norte · Comando Central</title><script>try { document.documentElement.dataset.tema = localStorage.getItem('frescura-tema') || 'oscuro'; } catch (_) {}</script><link rel="stylesheet" href="/modulos.css"><link rel="stylesheet" href="/control-design.css"><link rel="stylesheet" href="/comando.css"><link rel="stylesheet" href="/preventas.css"><link rel="stylesheet" href="/formularios.css"><link rel="stylesheet" href="/t1.css"><link rel="stylesheet" href="/bajas.css"><link rel="stylesheet" href="/inventario.css"><link rel="stylesheet" href="/hoja-excel.css"><script type="module" src="/js/modulos.js"></script><script type="module" src="/js/inventario.js"></script></head><body class="pv-page t1-page bj-page in-page">
+<!doctype html><html lang="es"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><link rel="icon" type="image/png" sizes="32x32" href="/img/comando/favicon-32.png"><link rel="icon" type="image/png" sizes="64x64" href="/img/comando/favicon-64.png"><link rel="apple-touch-icon" href="/img/comando/apple-touch-icon.png"><title>Inventario Regional Norte · Comando Central</title><script>try { document.documentElement.dataset.tema = localStorage.getItem('frescura-tema') || 'oscuro'; } catch (_) {}</script><link rel="stylesheet" href="/modulos.css"><link rel="stylesheet" href="/control-design.css"><link rel="stylesheet" href="/comando.css"><link rel="stylesheet" href="/preventas.css"><link rel="stylesheet" href="/formularios.css"><link rel="stylesheet" href="/t1.css"><link rel="stylesheet" href="/bajas.css"><link rel="stylesheet" href="/inventario.css"><link rel="stylesheet" href="/hoja-excel.css"><link rel="stylesheet" href="/tablas-operativas.css"><script type="module" src="/js/modulos.js"></script><script type="module" src="/js/inventario.js"></script></head><body class="pv-page t1-page bj-page in-page">
 <header class="header pv-header"><a class="brand" href="/modulos"><img class="cc-logo" src="/img/comando/logo-comando.png" alt="Comando Central · Team WH North Regional"><span><strong>TORRE CONTROL</strong><small>Regional Norte</small></span></a>
 <div class="account"><a class="cc-boton-inicio" href="/modulos#service-level"><svg class="pv-ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 11.5 12 4l9 7.5"/><path d="M5.5 10v10h4.5v-6h4v6h4.5V10"/></svg>Inicio</a><button id="themeToggle" class="theme-toggle" type="button" aria-pressed="false"><span class="theme-bulb" aria-hidden="true"><svg viewBox="0 0 32 32"><g class="bulb-rays"><path d="M16 1v3M5.4 5.5l2.1 2.1M1.5 15h3M26.5 15h3M24.5 7.6l2.1-2.1"/></g><path class="bulb-glass" d="M10 20c0-1.8-2.4-3.1-2.4-6.7a8.4 8.4 0 0 1 16.8 0C24.4 16.9 22 18.2 22 20z"/><path class="bulb-base" d="M10.5 23h11M11.5 26h9M14 29h4"/><path class="bulb-filament" d="M13 20v-5l3 2 3-2v5"/></svg></span><span id="themeLabel">Modo claro</span></button><span class="pv-user"><svg class="pv-ico" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="8" r="3.6"/><path d="M5 20.5v-1a7 7 0 0 1 14 0v1"/></svg><span id="userName">Usuario</span></span><button class="logout" id="logout" type="button">Cerrar sesión</button></div></header><p id="sessionStatus" class="session-status" role="status"></p>
 <main class="preventa-app pv-anim t1-app bj-app in-app">
@@ -33,6 +33,19 @@
 <!-- Pestañas: las hojas del Excel «Inventario Regional Norte», con sus nombres y el color de su pestaña. -->
 <div class="in-pestanas t1-chips in-hojas" role="tablist" aria-label="Hojas del inventario" id="inHojas">
 <button type="button" class="t1-chip" role="tab" id="inTabOcupacion" aria-controls="inPanelOcupacion" aria-selected="true">Ocupación</button>
+<button type="button" class="t1-chip" role="tab" id="inTabOcupacionCds" aria-controls="inPanelOcupacionCds" aria-selected="false" tabindex="-1">Ocupación CDs y más</button>
+<button type="button" class="t1-chip" role="tab" id="inTabSeguimiento" aria-controls="inPanelSeguimiento" aria-selected="false" tabindex="-1">Seguimiento</button>
+<button type="button" class="t1-chip" role="tab" id="inTabOS" aria-controls="inPanelOS" aria-selected="false" tabindex="-1">OS</button>
+<button type="button" class="t1-chip" role="tab" id="inTabInvInicial" aria-controls="inPanelInvInicial" aria-selected="false" tabindex="-1">Inv. Inicial</button>
+<button type="button" class="t1-chip" role="tab" id="inTabInventarios" aria-controls="inPanelInventarios" aria-selected="false" tabindex="-1">Inventarios</button>
+<button type="button" class="t1-chip" role="tab" id="inTabPlantas" aria-controls="inPanelPlantas" aria-selected="false" tabindex="-1">Plantas</button>
+<button type="button" class="t1-chip" role="tab" id="inTabNativa" aria-controls="inPanelNativa" aria-selected="false" tabindex="-1">Nativa</button>
+<button type="button" class="t1-chip" role="tab" id="inTabRegionalRes" aria-controls="inPanelRegionalRes" aria-selected="false" tabindex="-1">Regional Res</button>
+<button type="button" class="t1-chip" role="tab" id="inTabRegionalNorte" aria-controls="inPanelRegionalNorte" aria-selected="false" tabindex="-1">Regional Norte</button>
+<button type="button" class="t1-chip" role="tab" id="inTabLlaveTso" aria-controls="inPanelLlaveTso" aria-selected="false" tabindex="-1">Llave TSO</button>
+<button type="button" class="t1-chip" role="tab" id="inTabBloqueados" aria-controls="inPanelBloqueados" aria-selected="false" tabindex="-1">Bloqueados</button>
+<button type="button" class="t1-chip" role="tab" id="inTabPortafolioP" aria-controls="inPanelPortafolioP" aria-selected="false" tabindex="-1">Portafolio P</button>
+<button type="button" class="t1-chip" role="tab" id="inTabPortafolioSAI" aria-controls="inPanelPortafolioSAI" aria-selected="false" tabindex="-1">Portafolio SAI</button>
 </div>
 
 <!-- Ocupación de CDs: las tablas de la hoja «Ocupación» del Excel, con sus columnas, colores y semáforos. -->
@@ -42,7 +55,7 @@
 <div class="oc-bloque"><p class="oc-fecha" id="ocFecha"></p><h3 class="cc-oculto" id="ocTitulo1">Ocupación CDs Regional Norte</h3><div class="oc-scroll" id="ocTabla1"></div></div>
 <div class="oc-bloque oc-lado"><h3 class="cc-oculto">HL por CD con las plantas</h3><div class="oc-scroll" id="ocRanking"></div></div>
 </div>
-<div class="oc-fila">
+<div class="oc-fila oc-fila-piso">
 <div class="oc-bloque"><h3 class="cc-oculto">Ocupación con PT Piso y descargas</h3><div class="oc-scroll" id="ocTabla2"></div></div>
 <div class="oc-bloque oc-lado"><h3 class="cc-oculto">Reglas de reserva</h3><div class="oc-scroll">
 <table class="oc-tabla oc-reglas"><thead><tr><td class="oc-sin-borde"></td><th scope="colgroup" colspan="2">No. Top 10 SKUs en riesgo</th><th scope="colgroup" colspan="2">%Volumen Venta en riesgo</th></tr></thead>
@@ -54,7 +67,156 @@
 </article>
 </section>
 
+<section id="inPanelOS" class="in-panel" role="tabpanel" aria-labelledby="inTabOS" hidden>
+<article class="t1-card in-hoja in-datos-panel" aria-labelledby="inOSTitulo">
+<div class="t1-card-cabeza"><span class="t1-circulo" aria-hidden="true"><svg class="t1-ico" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M3 9.5h18M3 14.5h18M9 9.5V20"/></svg></span><div><h3 id="inOSTitulo">OS</h3><p id="inOSNota"></p></div></div>
+<div id="inOSTabla" class="in-seguimiento-tabla"></div>
+</article>
+</section>
+
+<section id="inPanelInvInicial" class="in-panel" role="tabpanel" aria-labelledby="inTabInvInicial" hidden>
+<article class="t1-card in-hoja in-datos-panel" aria-labelledby="inInvInicialTitulo">
+<div class="t1-card-cabeza"><span class="t1-circulo" aria-hidden="true"><svg class="t1-ico" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M3 9.5h18M3 14.5h18M9 9.5V20"/></svg></span><div><h3 id="inInvInicialTitulo">Inventario inicial</h3><p id="inInvInicialNota"></p></div></div>
+<div class="in-regionalnorte-tablas"><section class="in-regionalnorte-bloque"><h4>HL por mes y material</h4><div id="inInvInicialMaterial" class="in-seguimiento-tabla"></div></section><section class="in-regionalnorte-bloque"><h4>HL por mes y CD</h4><div id="inInvInicialCD" class="in-seguimiento-tabla"></div></section></div>
+</article>
+</section>
+
 <!-- Las demás hojas (OS, Seg Día, Regional, Inventarios…): sus tablas dinámicas como en el Excel, con sus segmentadores. -->
+<section id="inPanelOcupacionCds" class="in-panel" role="tabpanel" aria-labelledby="inTabOcupacionCds" hidden>
+<article class="t1-card in-hoja oc-cds-hoja" aria-labelledby="inOcdTitulo">
+<div class="t1-card-cabeza"><span class="t1-circulo" aria-hidden="true"><svg class="t1-ico" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M3 9.5h18M3 14.5h18M9 9.5V20"/></svg></span><div><h3 id="inOcdTitulo">Ocupación CDs y más</h3><p>HL, capacidad y porcentaje de ocupación por fecha y CD</p></div></div>
+<p id="inOcdResumen" class="in-hoja-nota" role="status"></p>
+<div id="inOcdTabla" class="occd-scroll"></div>
+</article>
+<article class="t1-card in-hoja oc-cds-portafolio" aria-labelledby="inOcdPortTitulo">
+<div class="t1-card-cabeza"><span class="t1-circulo" aria-hidden="true"><svg class="t1-ico" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M3 9.5h18M3 14.5h18M9 9.5V20"/></svg></span><div><h3 id="inOcdPortTitulo">Inventario por CD y material</h3><p>PT Piso, FRC, días de inventario y ocupación</p></div></div>
+<div class="occd-port-filtro"><div class="t1-campo t1-multi" id="inOcdPortafolio"><span class="t1-etiqueta" id="inOcdPortafolioEt">Portafolio</span></div></div>
+<p id="inOcdPortResumen" class="in-hoja-nota" role="status"></p>
+<div id="inOcdPortTabla" class="occd-scroll"></div>
+</article>
+</section>
+
+<section id="inPanelSeguimiento" class="in-panel in-seguimiento-panel" role="tabpanel" aria-labelledby="inTabSeguimiento" hidden>
+<article class="t1-card in-seguimiento-card" aria-labelledby="inSegDiaTitulo">
+<div class="t1-card-cabeza"><span class="t1-circulo" aria-hidden="true"><svg class="t1-ico" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M3 9.5h18M3 14.5h18M9 9.5V20"/></svg></span><div><h3 id="inSegDiaTitulo">Seguimiento Día</h3><p id="inSegDiaNota"></p></div></div>
+<div id="inSegDiaTabla" class="in-seguimiento-tabla"></div>
+</article>
+<article class="t1-card in-seguimiento-card" aria-labelledby="inSegRegionalTitulo">
+<div class="t1-card-cabeza"><span class="t1-circulo" aria-hidden="true"><svg class="t1-ico" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M3 9.5h18M3 14.5h18M9 9.5V20"/></svg></span><div><h3 id="inSegRegionalTitulo">Seguimiento Regional</h3><p id="inSegRegionalNota"></p></div></div>
+<div id="inSegRegionalTabla" class="in-seguimiento-tabla"></div>
+</article>
+</section>
+
+<section id="inPanelInventarios" class="in-panel" role="tabpanel" aria-labelledby="inTabInventarios" hidden>
+<article class="t1-card in-hoja in-datos-panel" aria-labelledby="inInventariosTitulo">
+<div class="t1-card-cabeza"><span class="t1-circulo" aria-hidden="true"><svg class="t1-ico" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M3 9.5h18M3 14.5h18M9 9.5V20"/></svg></span><div><h3 id="inInventariosTitulo">Inventarios</h3><p id="inInventariosNota"></p></div></div>
+<div class="in-hoja-filtros"><div class="t1-campo t1-multi" id="inInventariosPortafolio"><span class="t1-etiqueta" id="inInventariosPortafolioEt">Portafolio</span></div></div>
+<div id="inInventariosTabla" class="in-seguimiento-tabla"></div>
+</article>
+</section>
+
+<section id="inPanelPlantas" class="in-panel" role="tabpanel" aria-labelledby="inTabPlantas" hidden>
+<article class="t1-card in-hoja in-datos-panel" aria-labelledby="inPlantasTitulo">
+<div class="t1-card-cabeza"><span class="t1-circulo" aria-hidden="true"><svg class="t1-ico" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M3 9.5h18M3 14.5h18M9 9.5V20"/></svg></span><div><h3 id="inPlantasTitulo">Inventario Plantas</h3><p id="inPlantasNota"></p></div></div>
+<div class="in-plantas-filtros">
+<div class="t1-campo t1-multi" id="inPlantMes"><span class="t1-etiqueta" id="inPlantMesEt">Mes</span></div>
+<div class="t1-campo t1-multi" id="inPlantFecha"><span class="t1-etiqueta" id="inPlantFechaEt">Fecha</span></div>
+<div class="t1-campo t1-multi" id="inPlantCd"><span class="t1-etiqueta" id="inPlantCdEt">CD</span></div>
+<div class="t1-campo t1-multi" id="inPlantAlm"><span class="t1-etiqueta" id="inPlantAlmEt">Alm.</span></div>
+<div class="t1-campo t1-multi" id="inPlantCc"><span class="t1-etiqueta" id="inPlantCcEt">CC</span></div>
+<div class="t1-campo t1-multi" id="inPlantCategoria"><span class="t1-etiqueta" id="inPlantCategoriaEt">Categorías</span></div>
+<div class="t1-campo t1-multi" id="inPlantTms"><span class="t1-etiqueta" id="inPlantTmsEt">TMS</span></div>
+<div class="t1-campo t1-multi" id="inPlantEmpaque"><span class="t1-etiqueta" id="inPlantEmpaqueEt">Empaque</span></div>
+<div class="t1-campo t1-multi" id="inPlantSemana"><span class="t1-etiqueta" id="inPlantSemanaEt">Semana</span></div>
+</div>
+<p id="inPlantasResumen" class="in-hoja-nota" role="status"></p>
+<div id="inPlantasTabla" class="in-seguimiento-tabla"></div>
+</article>
+</section>
+
+<section id="inPanelNativa" class="in-panel" role="tabpanel" aria-labelledby="inTabNativa" hidden>
+<article class="t1-card in-hoja in-datos-panel in-nativa-card" aria-labelledby="inNativaTitulo">
+<div class="t1-card-cabeza"><span class="t1-circulo" aria-hidden="true"><svg class="t1-ico" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M3 9.5h18M3 14.5h18M9 9.5V20"/></svg></span><div><h3 id="inNativaTitulo">Nativa · PT Piso por fecha</h3><p id="inNativaNota"></p></div><div class="in-nativa-acciones"><div class="in-nativa-fechas-nav"><button type="button" id="inNatFechaAnterior" class="in-seg-flecha" aria-label="Fechas anteriores" title="Fechas anteriores"><svg class="t1-ico" viewBox="0 0 24 24"><path d="m15 18-6-6 6-6"/></svg></button><span id="inNatFechaEstado" class="in-seg-pagina"></span><button type="button" id="inNatFechaSiguiente" class="in-seg-flecha" aria-label="Fechas siguientes" title="Fechas siguientes"><svg class="t1-ico" viewBox="0 0 24 24"><path d="m9 18 6-6-6-6"/></svg></button></div><button type="button" id="inNativaVerFiltros" class="t1-boton-sec in-nativa-toggle" aria-expanded="false" aria-controls="inNativaFiltros">Ver filtros</button></div></div>
+<div id="inNativaFiltros" class="in-nativa-filtros" hidden>
+<div class="t1-campo t1-multi" id="inNatTmsD1"><span class="t1-etiqueta" id="inNatTmsD1Et">TMS D+1</span></div>
+<div class="t1-campo t1-multi" id="inNatCe"><span class="t1-etiqueta" id="inNatCeEt">Ce.</span></div>
+<div class="t1-campo t1-multi" id="inNatFrc"><span class="t1-etiqueta" id="inNatFrcEt">FRC</span></div>
+<div class="t1-campo t1-multi" id="inNatAlm"><span class="t1-etiqueta" id="inNatAlmEt">Alm.</span></div>
+<div class="t1-campo t1-multi" id="inNatCalidad"><span class="t1-etiqueta" id="inNatCalidadEt">Calidad</span></div>
+<div class="t1-campo t1-multi" id="inNatEmpaque"><span class="t1-etiqueta" id="inNatEmpaqueEt">Empaque</span></div>
+<div class="t1-campo t1-multi" id="inNatMaterial"><span class="t1-etiqueta" id="inNatMaterialEt">Material</span></div>
+<div class="t1-campo t1-multi" id="inNatSo"><span class="t1-etiqueta" id="inNatSoEt">SO</span></div>
+<div class="t1-campo t1-multi" id="inNatBloqueado"><span class="t1-etiqueta" id="inNatBloqueadoEt">Bloqueado</span></div>
+<div class="t1-campo t1-multi" id="inNatPortafolio"><span class="t1-etiqueta" id="inNatPortafolioEt">Portafolio</span></div>
+<div class="t1-campo t1-multi" id="inNatFecha"><span class="t1-etiqueta" id="inNatFechaEt">Fecha</span></div>
+</div>
+<div id="inNativaTabla" class="in-seguimiento-tabla"></div>
+</article>
+</section>
+
+<section id="inPanelRegionalRes" class="in-panel" role="tabpanel" aria-labelledby="inTabRegionalRes" hidden>
+<article class="t1-card in-hoja in-datos-panel in-regionalres-card" aria-labelledby="inRegionalResTitulo">
+<div class="t1-card-cabeza"><span class="t1-circulo" aria-hidden="true"><svg class="t1-ico" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M3 9.5h18M3 14.5h18M9 9.5V20"/></svg></span><div><h3 id="inRegionalResTitulo">Regional Res</h3><p id="inRegionalResNota"></p></div></div>
+<div class="in-regionalres-filtros">
+<div class="t1-campo t1-multi" id="inRrCategoria"><span class="t1-etiqueta" id="inRrCategoriaEt">Categorías</span></div>
+<div class="t1-campo t1-multi" id="inRrMaterial"><span class="t1-etiqueta" id="inRrMaterialEt">Material</span></div>
+</div>
+<p id="inRrResumen" class="in-hoja-nota" role="status"></p>
+<article class="in-regionalres-bloque"><h4>Detalle por CD y material</h4><div id="inRrDetalle" class="in-seguimiento-tabla"></div></article>
+<article class="in-regionalres-bloque"><h4>Resumen regional por material</h4><div id="inRrResumenTabla" class="in-seguimiento-tabla"></div></article>
+</article>
+</section>
+
+<section id="inPanelRegionalNorte" class="in-panel" role="tabpanel" aria-labelledby="inTabRegionalNorte" hidden>
+<article class="t1-card in-hoja in-datos-panel in-regionalnorte-card" aria-labelledby="inRegionalNorteTitulo">
+<div class="t1-card-cabeza"><span class="t1-circulo" aria-hidden="true"><svg class="t1-ico" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M3 9.5h18M3 14.5h18M9 9.5V20"/></svg></span><div><h3 id="inRegionalNorteTitulo">Regional Norte</h3><p id="inRegionalNorteNota"></p></div></div>
+<div class="in-regionalnorte-tablas"><section class="in-regionalnorte-bloque"><h4>Inventario por material</h4><div id="inRegionalNorteInventario" class="in-seguimiento-tabla"></div></section><section class="in-regionalnorte-bloque in-regionalnorte-validacion"><h4>FRC día y validación por CD</h4><div id="inRegionalNorteValidacion" class="in-seguimiento-tabla"></div></section></div>
+</article>
+</section>
+
+<section id="inPanelLlaveTso" class="in-panel" role="tabpanel" aria-labelledby="inTabLlaveTso" hidden>
+<article class="t1-card in-hoja in-datos-panel" aria-labelledby="inLlaveTsoTitulo">
+<div class="t1-card-cabeza"><span class="t1-circulo" aria-hidden="true"><svg class="t1-ico" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M3 9.5h18M3 14.5h18M9 9.5V20"/></svg></span><div><h3 id="inLlaveTsoTitulo">Llave TSO · Regional Norte</h3><p id="inLlaveTsoNota"></p></div></div>
+<div id="inLlaveTsoTabla" class="in-seguimiento-tabla"></div>
+</article>
+</section>
+
+<section id="inPanelBloqueados" class="in-panel" role="tabpanel" aria-labelledby="inTabBloqueados" hidden>
+<article class="t1-card in-hoja in-datos-panel in-bloqueados-card" aria-labelledby="inBloqueadosTitulo">
+<div class="t1-card-cabeza"><span class="t1-circulo" aria-hidden="true"><svg class="t1-ico" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M3 9.5h18M3 14.5h18M9 9.5V20"/></svg></span><div><h3 id="inBloqueadosTitulo">Bloqueados y Calidad</h3><p id="inBloqueadosNota"></p></div></div>
+<div class="in-bloqueados-grid">
+<section class="in-bloqueados-bloque"><h4>Inventario por CD y material</h4><div id="inBloqueadosInventario" class="in-seguimiento-tabla"></div></section>
+<section class="in-bloqueados-bloque"><h4>Resumen por CD</h4><div id="inBloqueadosResumenCd" class="in-seguimiento-tabla"></div></section>
+<section class="in-bloqueados-bloque"><h4>Bloqueados por material</h4><div id="inBloqueadosDetalle" class="in-seguimiento-tabla"></div></section>
+<section class="in-bloqueados-bloque"><h4>Calidad por CD y material</h4><div id="inCalidadDetalle" class="in-seguimiento-tabla"></div></section>
+<section class="in-bloqueados-bloque"><h4>Calidad por llave de entrada</h4><div id="inCalidadLlave" class="in-seguimiento-tabla"></div></section>
+</div>
+</article>
+</section>
+
+<section id="inPanelPortafolioP" class="in-panel" role="tabpanel" aria-labelledby="inTabPortafolioP" hidden>
+<article class="t1-card in-hoja in-datos-panel in-portafolio-p-card" aria-labelledby="inPortafolioPTitulo">
+<div class="t1-card-cabeza"><span class="t1-circulo" aria-hidden="true"><svg class="t1-ico" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M3 9.5h18M3 14.5h18M9 9.5V20"/></svg></span><div><h3 id="inPortafolioPTitulo">Portafolio P</h3><p id="inPortafolioPNota"></p></div></div>
+<div class="in-portafolio-p-filtros">
+<div class="t1-campo t1-multi" id="inPortPgerencia"><span class="t1-etiqueta" id="inPortPgerenciaEt">Gerencia</span></div>
+<div class="t1-campo t1-multi" id="inPortPportafolio"><span class="t1-etiqueta" id="inPortPportafolioEt">Portafolio</span></div>
+</div>
+<div class="in-portafolio-p-tablas"><section class="in-portafolio-p-bloque"><h4>Detalle por gerencia, CD y material</h4><div id="inPortPDetalle" class="in-seguimiento-tabla"></div></section><section class="in-portafolio-p-bloque"><h4>Resumen por portafolio</h4><div id="inPortPResumen" class="in-seguimiento-tabla"></div></section></div>
+</article>
+</section>
+
+<section id="inPanelPortafolioSAI" class="in-panel" role="tabpanel" aria-labelledby="inTabPortafolioSAI" hidden>
+<article class="t1-card in-hoja in-datos-panel in-portafolio-sai-card" aria-labelledby="inPortafolioSAITitulo">
+<div class="t1-card-cabeza"><span class="t1-circulo" aria-hidden="true"><svg class="t1-ico" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M3 9.5h18M3 14.5h18M9 9.5V20"/></svg></span><div><h3 id="inPortafolioSAITitulo">Portafolio SAI</h3><p id="inPortafolioSAINota"></p></div></div>
+<div class="in-portafolio-sai-filtros">
+<div class="t1-campo t1-multi" id="inPortSAIGerencia"><span class="t1-etiqueta" id="inPortSAIGerenciaEt">Gerencia</span></div>
+<div class="t1-campo t1-multi" id="inPortSAIPortafolio"><span class="t1-etiqueta" id="inPortSAIPortafolioEt">Portafolio</span></div>
+</div>
+<section class="in-portafolio-sai-bloque"><h4>Detalle por gerencia, CD y material</h4><div id="inPortSAIDetalle" class="in-seguimiento-tabla"></div></section>
+<section class="in-portafolio-sai-bloque"><h4>Resumen por portafolio y material</h4><div id="inPortSAIResumen" class="in-seguimiento-tabla"></div></section>
+</article>
+</section>
+
 <section id="inPanelHoja" class="in-panel" role="tabpanel" hidden>
 <article class="t1-card in-hoja" aria-labelledby="inHojaT">
 <div class="t1-card-cabeza in-cabeza-tabla"><span class="t1-circulo" aria-hidden="true"><svg class="t1-ico" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M3 9.5h18M3 14.5h18M9 9.5V20"/></svg></span><div><h3 id="inHojaT">Hoja</h3><p id="inHojaS"></p></div><label class="bj-buscar"><svg class="t1-ico" viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="6.5"/><path d="m16 16 4.5 4.5"/></svg><input id="inHojaBuscar" type="search" placeholder="Material, descripción o CD" aria-label="Buscar en la hoja"></label></div>

@@ -31,6 +31,8 @@ export interface Esquema {
   grupos?: readonly string[];
   /** Columna con índices → lista de valores a la que apuntan (p. ej. placa → placas). */
   indices?: Readonly<Record<string, string>>;
+  /** Copia metadatos agrupados por índice cuando la carga nueva no trae esa columna. */
+  conservarSiFalta?: Readonly<Record<string, { indice: string; lista: string }>>;
 }
 
 export interface TipoDeCarga {
@@ -72,7 +74,27 @@ export function combinarColumnas(esquema: Esquema, base: Columnas, diasBase: rea
   // Una columna que se agregó al esquema después (p. ej. las que solo muestra la hoja ZEXI) falta en las cargas
   // anteriores: sus filas quedan en null (o en '' si es una lista). Si ninguna carga la trae, no se agrega.
   const presente = (k: string) => fuentes.some(d => d[k] !== undefined);
-  for (const k of esquema.filas) if (presente(k)) salida[k] = elegidas.map(([f, i]) => columna(f, k)?.[i] ?? null);
+  for (const [campo, agrupador] of Object.entries(esquema.conservarSiFalta ?? {})) {
+    if (base[campo] === undefined || nuevo[campo] !== undefined) continue;
+    const etiquetasBase = base[agrupador.lista] as unknown[] | undefined;
+    const indicesBase = base[agrupador.indice] as number[] | undefined;
+    const valoresBase = base[campo] as unknown[];
+    if (!etiquetasBase || !indicesBase) continue;
+    const porEtiqueta = new Map<unknown, unknown>();
+    for (let i = 0; i < valoresBase.length; i++) {
+      const valor = valoresBase[i];
+      if (valor === null || valor === undefined) continue;
+      const etiqueta = etiquetasBase[indicesBase[i]];
+      if (!porEtiqueta.has(etiqueta)) porEtiqueta.set(etiqueta, valor);
+    }
+    const etiquetasNuevo = nuevo[agrupador.lista] as unknown[] | undefined;
+    const indicesNuevo = nuevo[agrupador.indice] as number[] | undefined;
+    if (!etiquetasNuevo || !indicesNuevo) continue;
+    (salida as Record<string, unknown>)[campo] = elegidas.map(([fuente, fila]) => fuente === 0
+      ? valoresBase[fila] ?? null
+      : porEtiqueta.get(etiquetasNuevo[indicesNuevo[fila]]) ?? null);
+  }
+  for (const k of esquema.filas) if (presente(k) && salida[k] === undefined) salida[k] = elegidas.map(([f, i]) => columna(f, k)?.[i] ?? null);
   for (const g of grupos) {
     const partes = (fuentes[1][g] as unknown[][]).length;
     salida[g] = Array.from({ length: partes }, (_, p) => elegidas.map(([f, i]) => (fuentes[f][g] as unknown[][])[p][i]));

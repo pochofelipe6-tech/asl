@@ -1,0 +1,146 @@
+/* Estilo común para las tablas de Inventario y Carga de datos. */
+.in-page{
+  --tabla-tinta:#172033;
+  --tabla-tinta-2:#202c43;
+  --tabla-amarillo:#ffd21a;
+  --tabla-linea:#dce3ed;
+  --tabla-fila:#f4f7fb;
+  --tabla-hover:#fff8d9;
+}
+
+/* Las tablas quedan como tarjetas blancas, con bordes suaves y esquinas redondeadas. */
+.in-page :is(.oc-tabla,.in-tabla,.xl-tabla,.t1-tabla,.in-mapa){
+  border-collapse:separate;
+  border-spacing:0;
+  border:1px solid var(--tabla-linea);
+  border-radius:12px;
+  overflow:hidden;
+  background:#fff;
+  color:#172033;
+  box-shadow:0 5px 16px #15233a12;
+  font-family:Inter,"Segoe UI",system-ui,sans-serif;
+  font-variant-numeric:tabular-nums;
+}
+
+/* Encabezado azul oscuro y una línea amarilla de acento. */
+.in-page .oc-tabla thead th,
+.in-page .xl-tabla .xl-encabezado th,
+.in-page .in-tabla thead th,
+.in-page .t1-tabla thead th{
+  background:linear-gradient(180deg,#ffe65c 0%,#ffd21a 100%)!important;
+  color:#111827!important;
+  border-color:#e7bd08!important;
+  border-bottom:2px solid #c99c00!important;
+  font-weight:800;
+  text-align:center;
+  vertical-align:middle;
+  text-shadow:0 1px #fff8d2;
+}
+
+/* Quita los rótulos de letras de Excel; conserva las anchuras y los encabezados reales. */
+.in-page .xl-tabla .xl-letras{display:none}
+.in-page .xl-tabla .xl-titulo th,
+.in-page .xl-tabla .xl-titulo td{
+  background:var(--tabla-tinta-2)!important;
+  color:#fff!important;
+  border-color:#344158!important;
+  font-weight:800;
+}
+.in-page .xl-tabla .xl-titulo th{font-style:normal;text-align:left}
+
+/* Líneas finas, filas alternadas y hover dorado suave. */
+.in-page .oc-tabla :is(th,td),
+.in-page .xl-tabla :is(th,td),
+.in-page .in-tabla :is(th,td),
+.in-page .t1-tabla :is(th,td){
+  border-right:1px solid var(--tabla-linea);
+  border-bottom:1px solid var(--tabla-linea);
+  vertical-align:middle;
+}
+.in-page .oc-tabla tbody tr:nth-child(even) td:not(.oc-amarilla,.oc-amarilla-suave,.oc-negativo,.oc-inv-pasado,.oc-inv-hoy,.oc-inv-futuro,.oc-port-dc),
+.in-page .xl-tabla tbody tr:nth-child(even) td:not(.xl-con-fondo),
+.in-page .in-tabla tbody tr:nth-child(even) :is(td,th),
+.in-page .t1-tabla tbody tr:nth-child(even) :is(td,th){background:var(--tabla-fila)}
+.in-page .oc-tabla tbody tr:hover td:not(.oc-amarilla,.oc-amarilla-suave,.oc-negativo,.oc-inv-pasado,.oc-inv-hoy,.oc-inv-futuro,.oc-port-dc),
+.in-page .xl-tabla tbody tr:hover td:not(.xl-con-fondo),
+.in-page .in-tabla tbody tr:hover :is(td,th),
+.in-page .t1-tabla tbody tr:hover :is(td,th){background:var(--tabla-hover)}
+
+/* Al entrar a una pestaña o al cambiar un filtro, las filas aparecen de forma progresiva. */
+@keyframes tabla-operativa-entrada{
+  from{opacity:0;transform:translateY(5px)}
+  to{opacity:1;transform:translateY(0)}
+}
+.in-page :is(.oc-tabla,.xl-tabla,.in-tabla,.t1-tabla) tbody tr{
+  animation:tabla-operativa-entrada .34s cubic-bezier(.2,.75,.25,1) both;
+  transition:background-color .16s ease;
+}
+.in-page :is(.oc-tabla,.xl-tabla,.in-tabla,.t1-tabla) tbody tr:nth-child(1){animation-delay:0ms}
+.in-page :is(.oc-tabla,.xl-tabla,.in-tabla,.t1-tabla) tbody tr:nth-child(2){animation-delay:18ms}
+.in-page :is(.oc-tabla,.xl-tabla,.in-tabla,.t1-tabla) tbody tr:nth-child(3){animation-delay:36ms}
+.in-page :is(.oc-tabla,.xl-tabla,.in-tabla,.t1-tabla) tbody tr:nth-child(4){animation-delay:54ms}
+.in-page :is(.oc-tabla,.xl-tabla,.in-tabla,.t1-tabla) tbody tr:nth-child(5){animation-delay:72ms}
+.in-page :is(.oc-tabla,.xl-tabla,.in-tabla,.t1-tabla) tbody tr:nth-child(6){animation-delay:90ms}
+.in-page :is(.oc-tabla,.xl-tabla,.in-tabla,.t1-tabla) tbody tr:nth-child(7){animation-delay:108ms}
+.in-page :is(.oc-tabla,.xl-tabla,.in-tabla,.t1-tabla) tbody tr:nth-child(8){animation-delay:126ms}
+.in-page :is(.oc-tabla,.xl-tabla,.in-tabla,.t1-tabla) tbody tr:nth-child(9){animation-delay:144ms}
+.in-page :is(.oc-tabla,.xl-tabla,.in-tabla,.t1-tabla) tbody tr:nth-child(10){animation-delay:162ms}
+.in-page :is(.oc-tabla,.xl-tabla,.in-tabla,.t1-tabla) tbody tr:nth-child(n+11){animation-delay:180ms}
+
+/* Totales con el mismo contraste de la referencia. */
+.in-page .oc-tabla tfoot :is(th,td),
+.in-page .xl-tabla tfoot td,
+.in-page .in-tabla tfoot :is(th,td),
+.in-page .t1-tabla tfoot :is(th,td){
+  background:var(--tabla-tinta)!important;
+  color:var(--tabla-amarillo)!important;
+  border-color:#344158!important;
+  border-top:2px solid var(--tabla-amarillo)!important;
+  font-weight:900;
+}
+.in-page .oc-tabla .oc-titulo{background:var(--tabla-tinta-2);color:#fff;font-style:normal}
+.in-page .oc-tabla .oc-cab-gris{background:#e8edf5;color:var(--tabla-tinta);border-color:var(--tabla-linea)}
+
+/* Controles de recorrido y contenedores con el mismo acabado. */
+.in-page .xl-ventana,
+.in-page .oc-scroll,
+.in-page .in-seguimiento-tabla,
+.in-page .occd-scroll,
+.in-page .cd-rev-tabla-wrap,
+.cd-page .xl-ventana{
+  border:1px solid var(--tabla-linea);
+  border-radius:12px;
+  background:#fff;
+}
+.in-page .xl-barra{align-items:center;gap:8px 12px;color:#45536a}
+.in-page .xl-flecha{
+  border-color:#344158;
+  border-radius:8px;
+  background:var(--tabla-tinta);
+  color:#fff;
+}
+.in-page .xl-flecha:hover:not(:disabled){border-color:var(--tabla-amarillo);background:var(--tabla-tinta-2);color:var(--tabla-amarillo)}
+.in-page .xl-estado{font-weight:800}
+.in-page .in-seg-flecha{border-color:#344158;background:var(--tabla-tinta);color:#fff}
+.in-page .in-seg-flecha:hover:not(:disabled){border-color:var(--tabla-amarillo);background:var(--tabla-tinta-2);color:var(--tabla-amarillo)}
+.in-page .oc-tabla input.oc-entrada:focus{outline-color:#c99b00}
+
+@media(prefers-reduced-motion:reduce){
+  .in-page :is(.oc-tabla,.xl-tabla,.in-tabla,.t1-tabla) tbody tr{animation:none;transition:none}
+}
+
+/* Tablas de revisión y tablas dinámicas en Carga de datos. */
+.cd-page .cd-bloque{padding:10px;border:1px solid var(--tabla-linea);border-radius:12px;background:#fff;box-shadow:0 5px 16px #15233a0d}
+.cd-page .cd-bloque-cabeza h4{color:var(--tabla-tinta)}
+.cd-page .xl-caja{gap:8px}
+.cd-page .xl-ventana{max-width:100%}
+.cd-page .xl-zexi,.cd-page .xl-transitos{min-width:0}
+.cd-page .t1-tabla{border-collapse:separate;border-spacing:0;overflow:hidden;border:1px solid var(--tabla-linea);border-radius:12px;background:#fff;color:var(--tabla-tinta)}
+.cd-page .t1-tabla thead th{position:sticky;top:0;z-index:2}
+.cd-page .t1-tabla tbody tr:hover{background:var(--tabla-hover)}
+.cd-page .cd-rev-tabla tfoot :is(th,td){position:sticky;bottom:0}
+
+@media(max-width:700px){
+  .in-page :is(.oc-tabla,.xl-tabla,.in-tabla,.t1-tabla){font-size:11px}
+  .cd-page .cd-bloque{padding:7px}
+}

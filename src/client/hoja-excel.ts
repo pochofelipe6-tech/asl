@@ -228,7 +228,7 @@ export function hojaExcel<T>(o: OpcionesHoja<T>): HTMLElement {
   let moviles = calcularMoviles();
   let izquierda = 0;
   const visible = () => Math.max(1, ventana.clientWidth - anchoFijas());
-  const maximo = () => Math.max(0, anchoTotal - ventana.clientWidth);
+  const maximo = () => Math.max(0, (t.classList.contains('xl-zexi') || t.classList.contains('xl-portafolio-cd') ? ventana.scrollWidth : t.scrollWidth) - ventana.clientWidth);
   function rotularColumnas() {
     const fin = izquierda + visible();
     let primera = moviles.findIndex(c => c.desde + c.ancho > izquierda + 0.5);
@@ -257,7 +257,7 @@ export function hojaExcel<T>(o: OpcionesHoja<T>): HTMLElement {
     let x = izquierda;
     if (dir > 0) {
       const k = moviles.findIndex(c => c.desde + c.ancho > izquierda + ancho + 0.5);
-      x = k < 0 ? maximo() : moviles[k].desde;
+      x = k < 0 || k === moviles.length - 1 ? maximo() : moviles[k].desde;
       // La columna cortada empieza donde ya se está (es más ancha que el espacio): se avanza un tramo dentro de ella.
       if (x <= izquierda + 0.5) x = Math.min(izquierda + ancho, k >= 0 ? moviles[k].desde + moviles[k].ancho : maximo());
     } else {

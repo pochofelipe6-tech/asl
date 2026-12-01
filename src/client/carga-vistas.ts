@@ -46,8 +46,13 @@ const PESTANAS: Record<Vista, [string, string]> = {
   zexi: ['cdTabZexi', 'cdPanelZexi'], transitos: ['cdTabTransitos', 'cdPanelTransitos'], unidades: ['cdTabUnidades', 'cdPanelUnidades'],
 };
 const ORDEN: Vista[] = ['zexi', 'transitos', 'unidades'];
+const filtrosPanel = porId('cdFiltros');
+const filtrosAncla = porId('cdFiltrosAncla');
+const filtrosUnidades = porId('cdFiltrosUnidades');
 function elegir(v: Vista, foco = false) {
   vista = v;
+  if (v === 'unidades') filtrosUnidades.append(filtrosPanel);
+  else filtrosAncla.after(filtrosPanel);
   for (const k of ORDEN) {
     const [tab, panel] = PESTANAS[k];
     porId(tab).setAttribute('aria-selected', String(k === v));
@@ -238,7 +243,7 @@ function pintarZexi() {
       return textoZexi(v, typeof v === 'string' ? 'texto' : c.formato);
     },
   }));
-  porId('cdZexi').replaceChildren(hojaExcel({ titulo: 'Hoja ZEXI', columnas, filas: lista, clase: 'xl-zexi', fijas: 3, vacia: 'Sin filas con estos filtros.' }));
+  porId('cdZexi').replaceChildren(hojaExcel({ titulo: 'Hoja ZEXI', columnas, filas: lista, clase: 'xl-zexi', fijas: 0, letras: false, vacia: 'Sin filas con estos filtros.' }));
 }
 let esperaZexi = 0;
 porId('cdZexiBuscar').addEventListener('input', () => { clearTimeout(esperaZexi); esperaZexi = window.setTimeout(pintar, 200); });
@@ -248,17 +253,14 @@ porId('cdZexiBuscar').addEventListener('input', () => { clearTimeout(esperaZexi)
 /** Los bloques de la hoja Tránsitos de a 2 o 3 por vista, en el orden del Excel (en vez de un botón por bloque). */
 const GRUPOS: readonly { nombre: string; bloques: readonly string[] }[] = [
   { nombre: 'Tránsitos y TMS', bloques: [ZLTIC, 'TMS CD', 'TMS D+1'] },
-  { nombre: 'Venta, No Show y SO', bloques: ['Venta', 'No Show', 'SO'] },
-  { nombre: 'FRC Semanal y TMS Plantas', bloques: ['FRC Semanal', 'TMS Plantas'] },
-  { nombre: 'Focos y DOI', bloques: ['Focos', 'Focos SAI', 'DOI (Min, Máx, TGT)'] },
-  { nombre: 'MTD y Bajas', bloques: ['No Show MTD', 'SO MTD', 'Bajas YTD'] },
-  { nombre: 'Portafolio', bloques: ['Portafolio por gerencia', 'Portafolio por CD'] },
+  { nombre: 'Otros datos operativos', bloques: ['FRC Semanal', 'TMS Plantas', 'Focos', 'Focos SAI', 'DOI (Min, Máx, TGT)'] },
+  { nombre: 'Cierres y portafolio', bloques: ['SO MTD', 'Bajas YTD', 'Portafolio por gerencia', 'Portafolio por CD'] },
 ];
 function gruposDisponibles(): { nombre: string; bloques: string[] }[] {
   const hay = new Set([...(transitos ? [ZLTIC] : []), ...(tablas ?? []).map(t => t.nombre)]);
   const grupos = GRUPOS.map(g => ({ nombre: g.nombre, bloques: g.bloques.filter(b => hay.has(b)) })).filter(g => g.bloques.length);
   // Si el Excel trae otros bloques, van al final de a 3.
-  const conocidos = new Set(GRUPOS.flatMap(g => g.bloques));
+  const conocidos = new Set([...GRUPOS.flatMap(g => g.bloques), 'Portafolio por CD', 'Venta', 'No Show', 'SO', 'No Show MTD']);
   const otros = [...hay].filter(b => !conocidos.has(b));
   for (let i = 0; i < otros.length; i += 3) { const b = otros.slice(i, i + 3); grupos.push({ nombre: b.join(', '), bloques: b }); }
   return grupos;
@@ -325,6 +327,7 @@ const SIN_TITULO = new Set(['Focos', 'Focos SAI', 'DOI (Min, Máx, TGT)', 'Porta
 const TITULO_DORADO = new Set(['No Show MTD', 'SO MTD', 'Bajas YTD']);
 const HL_OSCURO = new Set(['ZLTIC', 'TMS CD', 'TMS Plantas']);
 const UN_DECIMAL = new Set(['SO', 'SO MTD', 'Bajas YTD']);
+const etiquetaBloque = (nombre: string) => nombre === 'Portafolio por gerencia' ? 'Detalle de portafolio por CD' : nombre === 'Portafolio por CD' ? 'Resumen de portafolio por CD' : nombre;
 function estiloEncabezado(bloque: string, titulo: string): EstiloCelda {
   const h = normal(titulo);
   if (bloque.startsWith('Portafolio')) return { fondo: '#deebf7', texto: '#0d0d0d', negrita: true };
@@ -394,15 +397,16 @@ function pintarGrupo() {
     const iHl = n.indexOf('hl');
     const totalHl = iHl >= 0 ? lista.reduce((s, x) => s + (typeof x.valores[iHl] === 'number' ? x.valores[iHl] as number : 0), 0) : null;
     const seccion = crear('section', 'cd-bloque');
-    seccion.setAttribute('aria-label', nombre);
+    const etiqueta = etiquetaBloque(nombre);
+    seccion.setAttribute('aria-label', etiqueta);
     const cabeza = crear('div', 'cd-bloque-cabeza');
-    cabeza.append(crear('h4', undefined, nombre), crear('p', undefined, [
+    cabeza.append(crear('h4', undefined, etiqueta), crear('p', undefined, [
       `${plural(lista.length, 'fila', 'filas')} de ${cifra(d.filas.length)}`,
       totalHl !== null && lista.length ? `Hl ${textoZexi(totalHl, formatos[iHl])}` : '',
       conFecha ? `va del ${fecha(desde)} al ${fecha(hasta)}` : 'sin fecha: el filtro de fecha no aplica',
     ].filter(Boolean).join(' · ')));
     seccion.append(cabeza, hojaExcel<FilaBloque>({
-      titulo: `${nombre} (hoja Tránsitos)`,
+      titulo: `${etiqueta} (hoja Tránsitos)`,
       tituloBloque: SIN_TITULO.has(nombre) ? undefined : { texto: nombre, fondo: TITULO_DORADO.has(nombre) ? '#ffc000' : '#ffff00' },
       columnas: d.columnas.map((titulo, i) => ({
         titulo, ancho: anchoDe(n[i]), cabeza: estiloEncabezado(nombre, titulo),
@@ -410,7 +414,7 @@ function pintarGrupo() {
         celda: n[i].startsWith('fecha') || n[i] === 'semana' ? { fondo: '#fff2cc', texto: '#0d0d0d', negrita: true } : n[i] === 'forecast semanal' ? { fondo: '#fff2cc', texto: '#0d0d0d' } : undefined,
         valor: x => texto(x.valores[i], i),
       })),
-      filas: lista, clase: 'xl-transitos', letras: false,
+      filas: lista, clase: `xl-transitos${nombre.startsWith('Portafolio por') ? ' xl-portafolio-cd' : ''}`, letras: false,
       vacia: conFecha && (f.fechas.length || f.meses.length) ? `Sin filas con estos filtros (este bloque va del ${fecha(desde)} al ${fecha(hasta)}).` : 'Sin filas con estos filtros.',
     }));
     return seccion;
@@ -419,7 +423,7 @@ function pintarGrupo() {
   const conFechas = g.bloques.some(b => datosBloque(b)?.filas.some(x => x.fecha > 0));
   resumen.textContent = conFechas ? textoResumen(f, dias.size, cds.size) : `${g.nombre}: tablas sin fecha (el filtro de fecha no aplica)`;
   porId('cdTrOtraT').textContent = g.nombre;
-  porId('cdTrOtraS').textContent = `${plural(g.bloques.length, 'tabla', 'tablas')} de la hoja Tránsitos: ${g.bloques.join(', ')}`;
+  porId('cdTrOtraS').textContent = `${plural(g.bloques.length, 'tabla', 'tablas')} de la hoja Tránsitos: ${g.bloques.map(etiquetaBloque).join(', ')}`;
   destino.replaceChildren(...secciones);
 }
 let esperaOtra = 0;

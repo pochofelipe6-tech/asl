@@ -247,6 +247,8 @@ const graficos: Record<string, Grafico> = {
   ol: nuevoGrafico('t1GOl', null, 'Tiempo de atención por OL', 'columnas', [ATENCION], 'OL', { semaforo: SEMAFORO_OL }),
   semana: nuevoGrafico('t1GSem', 't1GSemS', 'Tendencia semanal de atención', 'columnas', [ATENCION], 'Semana', { semaforo: SEMAFORO_SEMANA, metas: [{ ...METAS_T1[0], estilo: 'discontinua' }], nombresMeta: false }),
 };
+// La tendencia diaria conserva espacio para una etiqueta por día; el contenedor permite recorrerla en pantallas angostas.
+graficos.diaria.caja.classList.add('t1-grafico-diario');
 
 /** Marcas "redondas" del eje de horas (0; 0,5; 1; 1,5…): unas 4 o 5. */
 function marcasEje(max: number): number[] {
@@ -579,7 +581,7 @@ function dibujarLinea(g: Grafico, ancho: number): SVGSVGElement {
     return nodo('text', { x: 2, y: y - 5, class: 't1-meta-texto' }, nombresMeta[k]);
   });
   const caben = Math.max(2, Math.floor(largo / (Math.max(...g.categorias.map(c => anchoTexto(c.etiqueta))) + 16)));
-  const saltar = Math.max(1, Math.ceil(n / caben));
+  const saltar = g === graficos.diaria ? 1 : Math.max(1, Math.ceil(n / caben));
   g.categorias.forEach((c, i) => {
     if (i % saltar === 0) svg.append(nodo('text', { x: xDe(i), y: base + 16, 'text-anchor': 'middle', class: 't1-eje t1-eje-x' }, c.etiqueta));
   });
@@ -673,10 +675,37 @@ function dibujar(g: Grafico, animar = true) {
   if (!hayDatos(g)) { g.caja.replaceChildren(crear('p', 't1-grafico-vacio', g.vacio)); return; }
   if (g.enTabla) { g.caja.replaceChildren(tablaDe(g)); return; }
   if (!ancho) return; // Oculto: se dibuja al mostrarse (ResizeObserver).
-  const trazar = (extra: number) => g.forma === 'linea' ? dibujarLinea(g, ancho) : g.forma === 'barras' ? dibujarBarras(g, ancho, extra) : dibujarColumnas(g, ancho, extra);
+  const anchoDiario = g === graficos.diaria ? Math.max(ancho, Math.ceil(Math.max(0, g.categorias.length - 1) * 42 + 190)) : ancho;
+  const trazar = (extra: number) => g.forma === 'linea' ? dibujarLinea(g, g === graficos.diaria ? anchoDiario : ancho) : g.forma === 'barras' ? dibujarBarras(g, ancho, extra) : dibujarColumnas(g, ancho, extra);
   const svg = trazar(0);
   const leyenda = leyendaDe(g);
-  g.caja.replaceChildren(...(leyenda ? [leyenda, svg] : [svg]));
+  if (g === graficos.diaria) {
+    const visor = crear('div', 't1-diaria-visor');
+    visor.append(svg);
+    const navegacion = crear('div', 't1-diaria-nav');
+    const anterior = crear('button', 't1-diaria-flecha', '‹');
+    anterior.type = 'button'; anterior.setAttribute('aria-label', 'Ver días anteriores');
+    const siguiente = crear('button', 't1-diaria-flecha', '›');
+    siguiente.type = 'button'; siguiente.setAttribute('aria-label', 'Ver días siguientes');
+    const rango = crear('span', 't1-diaria-rango');
+    const actualizarFlechas = () => {
+      anterior.disabled = visor.scrollLeft <= 1;
+      siguiente.disabled = visor.scrollLeft + visor.clientWidth >= visor.scrollWidth - 1;
+      const cantidad = g.categorias.length;
+      const paso = svg.width.baseVal.value / Math.max(1, cantidad - 1);
+      const primero = Math.min(cantidad - 1, Math.max(0, Math.floor(visor.scrollLeft / paso)));
+      const ultimo = Math.min(cantidad - 1, primero + Math.max(1, Math.floor(visor.clientWidth / paso)));
+      rango.textContent = `${g.categorias[primero]?.etiqueta ?? ''} – ${g.categorias[ultimo]?.etiqueta ?? ''} · ${ultimo - primero + 1} de ${cantidad} días`;
+    };
+    anterior.addEventListener('click', () => visor.scrollBy({ left: -visor.clientWidth * 0.8, behavior: 'smooth' }));
+    siguiente.addEventListener('click', () => visor.scrollBy({ left: visor.clientWidth * 0.8, behavior: 'smooth' }));
+    visor.addEventListener('scroll', actualizarFlechas, { passive: true });
+    navegacion.append(rango, anterior, siguiente);
+    g.caja.replaceChildren(...(leyenda ? [leyenda, visor, navegacion] : [visor, navegacion]));
+    requestAnimationFrame(actualizarFlechas);
+  } else {
+    g.caja.replaceChildren(...(leyenda ? [leyenda, svg] : [svg]));
+  }
   // Turno y gerencia: la fila la estiran las tablas de detalle; el gráfico crece hasta llenar su tarjeta (sin hueco abajo).
   if (g.caja.classList.contains('t1-llena')) {
     const sobra = sobraAbajo(g, svg);
@@ -726,10 +755,10 @@ for (const boton of document.querySelectorAll<HTMLButtonElement>('.t1-ver-tabla'
 
 // ---------- Mapas de calor (CD × fecha) ----------
 
-interface MapaCalor { caja: HTMLElement; subtitulo: HTMLElement; nombre: string; tipo: 'at' | 'es'; tramos: Tramo[]; mapa: Mapa | null; inicio: number | null; ancho: number; fechasClave: string }
+interface MapaCalor { caja: HTMLElement; subtitulo: HTMLElement; nombre: string; tipo: 'at' | 'es'; tramos: Tramo[]; mapa: Mapa | null; inicio: number | null; ancho: number; fechasClave: string; ordenMtd: 'desc' | 'asc' }
 const mapas: MapaCalor[] = [
-  { caja: porId('t1MapaAt'), subtitulo: porId('t1MapaAtS'), nombre: 'Atención promedio', tipo: 'at', tramos: MAPA_ATENCION, mapa: null, inicio: null, ancho: 0, fechasClave: '' },
-  { caja: porId('t1MapaEs'), subtitulo: porId('t1MapaEsS'), nombre: 'Espera promedio', tipo: 'es', tramos: MAPA_ESPERA, mapa: null, inicio: null, ancho: 0, fechasClave: '' },
+  { caja: porId('t1MapaAt'), subtitulo: porId('t1MapaAtS'), nombre: 'Atención promedio', tipo: 'at', tramos: MAPA_ATENCION, mapa: null, inicio: null, ancho: 0, fechasClave: '', ordenMtd: 'desc' },
+  { caja: porId('t1MapaEs'), subtitulo: porId('t1MapaEsS'), nombre: 'Espera promedio', tipo: 'es', tramos: MAPA_ESPERA, mapa: null, inicio: null, ancho: 0, fechasClave: '', ordenMtd: 'desc' },
 ];
 
 /** Convenciones de un semáforo con colores fijos (mapas de calor y tablas). */
@@ -770,17 +799,16 @@ function dibujarMapa(m: MapaCalor) {
   }
   if (!ancho) return;
   const { cds, fechas, valores } = mapa;
-  const ANCHO_CD = Math.max(96, Math.max(...cds.map(cd => anchoTexto(cd, 13))) + 26);
-  // La columna MTD (total de cada CD en el rango) va fija a la derecha: se le guarda su espacio.
-  const porPagina = Math.max(4, Math.floor((ancho - ANCHO_CD - 62) / 46));
-  const ultimaPagina = Math.max(0, fechas.length - porPagina);
-  const inicio = Math.min(Math.max(0, m.inicio ?? ultimaPagina), ultimaPagina);
-  m.inicio = inicio;
-  const visibles = fechas.slice(inicio, inicio + porPagina);
+  const ANCHO_CD = Math.min(112, Math.max(78, Math.max(...cds.map(cd => anchoTexto(cd, 13))) + 8));
+  // Mostrar todo el mes de una vez; en pantallas estrechas la tabla se desplaza horizontalmente.
+  const inicio = 0;
+  const visibles = fechas;
 
 
   const tabla = crear('table', 't1-mapa');
   tabla.style.setProperty('--t1-ancho-cd', `${ANCHO_CD}px`);
+  // Deja que el ancho real de la tarjeta se reparta entre los días. El mínimo evita cortar cifras en pantallas estrechas.
+  tabla.style.minWidth = `${ANCHO_CD + fechas.length * 26 + 62}px`;
   tabla.append(crear('caption', 'cc-oculto', `${m.nombre} en horas por CD (filas) y fecha (columnas)`));
   const colgrupo = crear('colgroup');
   colgrupo.append(crear('col', 't1-mapa-col-cd'), ...visibles.map(() => crear('col')), crear('col', 't1-mapa-col-mtd'));
@@ -802,10 +830,20 @@ function dibujarMapa(m: MapaCalor) {
     th.scope = 'colgroup';
     filaMes.append(th);
   }
-  const cabezaMtd = crear('th', 't1-mapa-mtd-cabeza', 'MTD');
+  const cabezaMtd = crear('th', 't1-mapa-mtd-cabeza');
   cabezaMtd.rowSpan = 2;
   cabezaMtd.scope = 'col';
-  cabezaMtd.title = 'Total de cada CD en todo el rango elegido';
+  cabezaMtd.setAttribute('aria-sort', m.ordenMtd === 'desc' ? 'descending' : 'ascending');
+  const ordenarMtd = crear('button', 't1-mapa-mtd-orden', `MTD ${m.ordenMtd === 'desc' ? '↓' : '↑'}`);
+  ordenarMtd.type = 'button';
+  ordenarMtd.title = `Orden MTD: ${m.ordenMtd === 'desc' ? 'mayor a menor' : 'menor a mayor'}. Clic para cambiar.`;
+  ordenarMtd.setAttribute('aria-label', ordenarMtd.title);
+  ordenarMtd.addEventListener('click', () => {
+    m.ordenMtd = m.ordenMtd === 'desc' ? 'asc' : 'desc';
+    dibujarMapa(m);
+    m.caja.querySelector<HTMLButtonElement>('.t1-mapa-mtd-orden')?.focus();
+  });
+  cabezaMtd.append(ordenarMtd);
   filaMes.append(cabezaMtd);
   const filaDia = cabeza.insertRow();
   for (const f of visibles) {
@@ -830,13 +868,20 @@ function dibujarMapa(m: MapaCalor) {
     return td;
   };
   const cuerpo = tabla.createTBody();
-  cds.forEach((cd, fila) => {
+  const filasOrdenadas = cds.map((_cd, fila) => fila).sort((a, b) => {
+    const va = mapa.mtd[a], vb = mapa.mtd[b];
+    if (va === null) return vb === null ? porTexto(cds[a], cds[b]) : 1;
+    if (vb === null) return -1;
+    return (m.ordenMtd === 'desc' ? vb - va : va - vb) || porTexto(cds[a], cds[b]);
+  });
+  filasOrdenadas.forEach((filaVista, ordenVista) => {
+    const cd = cds[filaVista];
     const tr = cuerpo.insertRow();
-    tr.style.setProperty('--f', String(fila));
+    tr.style.setProperty('--f', String(ordenVista));
     const th = crear('th', 't1-mapa-cd', cd);
     th.scope = 'row';
-    tr.append(th, ...visibles.map((_f, j) => celda(valores[fila][inicio + j], String(fila), String(inicio + j), j)),
-      celda(mapa.mtd[fila], String(fila), 'mtd', visibles.length, ' t1-mapa-mtd'));
+    tr.append(th, ...visibles.map((_f, j) => celda(valores[filaVista][inicio + j], String(filaVista), String(inicio + j), j)),
+      celda(mapa.mtd[filaVista], String(filaVista), 'mtd', visibles.length, ' t1-mapa-mtd'));
   });
   // Fila "Regional" al final, como el total del Power BI: el promedio del día con todos los CD; en la esquina, el MTD regional.
   const trRegional = tabla.createTFoot().insertRow();
@@ -861,31 +906,11 @@ function dibujarMapa(m: MapaCalor) {
   tabla.addEventListener('pointerleave', ocultarTip);
 
   const partes: Node[] = [];
-  // Escala de color y, si no caben todos los días, flechas para pasar de página.
   const pie = crear('div', 't1-mapa-pie');
   pie.append(leyendaTramos(m.tramos, 'h'));
-  if (fechas.length > porPagina) {
+  if (fechas.length) {
     const nav = crear('div', 't1-mapa-nav');
-    const anterior = crear('button', 't1-flecha');
-    anterior.type = 'button';
-    anterior.setAttribute('aria-label', 'Días anteriores');
-    anterior.append(icono('m14.5 6-6 6 6 6'));
-    anterior.disabled = inicio === 0;
-    const siguiente = crear('button', 't1-flecha');
-    siguiente.type = 'button';
-    siguiente.setAttribute('aria-label', 'Días siguientes');
-    siguiente.append(icono('m9.5 6 6 6-6 6'));
-    siguiente.disabled = inicio >= ultimaPagina;
-    // Tras pasar de página, el foco queda en la misma flecha (o en la otra si esa ya no se puede usar).
-    const pasar = (nuevo: number, cual: 0 | 1) => {
-      m.inicio = nuevo;
-      dibujarMapa(m);
-      const flechas = m.caja.querySelectorAll<HTMLButtonElement>('.t1-flecha');
-      (flechas[cual]?.disabled ? flechas[1 - cual] : flechas[cual])?.focus();
-    };
-    anterior.addEventListener('click', () => pasar(Math.max(0, inicio - porPagina), 0));
-    siguiente.addEventListener('click', () => pasar(Math.min(ultimaPagina, inicio + porPagina), 1));
-    nav.append(anterior, crear('span', 't1-mapa-rango', `${diaCorto(visibles[0])} – ${diaCorto(visibles[visibles.length - 1])} · ${cifra(visibles.length)} de ${cifra(fechas.length)} días`), siguiente);
+    nav.append(crear('span', 't1-mapa-rango', `${diaCorto(visibles[0])} – ${diaCorto(visibles[visibles.length - 1])} · ${cifra(visibles.length)} días del mes`));
     pie.append(nav);
   }
   const caja = crear('div', 't1-mapa-tabla');

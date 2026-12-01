@@ -200,6 +200,8 @@ export interface ColumnasInventario {
   unidades: number[];
   capacidad: number[];
   safety: (number | null)[]; maximo: (number | null)[];
+  /** Datos visibles en la hoja «Ocupación» del reporte, traídos de los archivos enlazados. */
+  inventarioFiscal?: (number | null)[]; preventaRegional?: (number | null)[];
   // Columnas de la hoja ZEXI que solo se muestran tal cual (Carga de datos → ZEXI). Las cargas anteriores no las traen.
   libre?: (number | null)[]; inControl?: (number | null)[]; bloqueado1?: (number | null)[]; brr?: (number | null)[]; factor?: (number | null)[]; cc?: (number | null)[];
   /** Capacidad de la celda de la hoja ZEXI (la del Ce. en la hoja Capacidades, 0 si no está); «capacidad» es la del CD. */
@@ -210,6 +212,7 @@ export interface ColumnasInventario {
 
 const NUMEROS = ['piso', 'calidad', 'bloqueado', 'transitos', 'frc', 'tms', 'tmsD1', 'so', 'noShow', 'soMtd', 'noShowMtd', 'unidades', 'capacidad'] as const;
 const OPCIONALES = ['safety', 'maximo'] as const;
+const DATOS_OCUPACION = ['inventarioFiscal', 'preventaRegional'] as const;
 const INDICES = { cd: 'cds', centro: 'centros', material: 'materiales', canal: 'canales', categoria: 'categorias', empaque: 'empaques', portafolio: 'portafolios' } as const;
 /** Columnas de la hoja ZEXI que solo se muestran: Libre Util, In control-cal, Bloqueado 1 (en la unidad de SAP), Factor, CC, Preventa, FRC W y Bajas YTD. */
 export const ZEXI_NUMEROS = ['libre', 'inControl', 'bloqueado1', 'brr', 'factor', 'cc', 'capacidadZexi', 'preventa', 'frcW', 'bajasYtd'] as const;
@@ -217,7 +220,10 @@ export const ZEXI_NUMEROS = ['libre', 'inControl', 'bloqueado1', 'brr', 'factor'
 export const ZEXI_INDICES = { alm: 'alms', um: 'ums', produccion: 'producciones', focosSai: 'focosSais' } as const;
 const TODOS_INDICES = { ...INDICES, ...ZEXI_INDICES } as const;
 /** Cómo se juntan las cargas día por día (src/server/cargas.ts). */
-export const ESQUEMA_INVENTARIO = { filas: ['fecha', ...NUMEROS, ...OPCIONALES, ...ZEXI_NUMEROS], indices: TODOS_INDICES };
+export const ESQUEMA_INVENTARIO = {
+  filas: ['fecha', ...NUMEROS, ...OPCIONALES, ...ZEXI_NUMEROS, ...DATOS_OCUPACION], indices: TODOS_INDICES,
+  conservarSiFalta: Object.fromEntries(DATOS_OCUPACION.map(campo => [campo, { indice: 'cd', lista: 'cds' }])) as Record<typeof DATOS_OCUPACION[number], { indice: 'cd'; lista: 'cds' }>,
+};
 
 /** Campos del registro que se usan (por nombre, sin importar tildes ni mayúsculas) y si son obligatorios. */
 const CAMPOS = {
@@ -358,6 +364,7 @@ export function validarColumnasInventario(datos: unknown): string | null {
   for (const k of OPCIONALES) if (!numeros(d[k], true)) return `La columna ${k} no es válida.`;
   // Las columnas que solo muestra la hoja ZEXI pueden faltar (cargas anteriores); si vienen, deben estar completas.
   for (const k of ZEXI_NUMEROS) if (d[k] !== undefined && !numeros(d[k], true)) return `La columna ${k} no es válida.`;
+  for (const k of DATOS_OCUPACION) if (d[k] !== undefined && !numeros(d[k], true)) return `La columna ${k} no es válida.`;
   const indices = (Object.entries(INDICES) as [string, string][]).concat(Object.entries(ZEXI_INDICES).filter(([col, lista]) => d[col as keyof typeof ZEXI_INDICES] !== undefined || d[lista as (typeof ZEXI_INDICES)[keyof typeof ZEXI_INDICES]] !== undefined));
   for (const [col, lista] of indices as [keyof typeof TODOS_INDICES, (typeof TODOS_INDICES)[keyof typeof TODOS_INDICES]][]) {
     const valores = d[lista];
@@ -377,6 +384,7 @@ export function inventarioDeDias(c: ColumnasInventario, dias: ReadonlySet<number
   for (const k of NUMEROS) r[k] = filas.map(i => c[k][i]);
   for (const k of OPCIONALES) r[k] = filas.map(i => c[k][i]);
   for (const k of ZEXI_NUMEROS) { const col = c[k]; if (col) r[k] = filas.map(i => col[i]); }
+  for (const k of DATOS_OCUPACION) { const col = c[k]; if (col) r[k] = filas.map(i => col[i]); }
   for (const [col, lista] of Object.entries(TODOS_INDICES) as [keyof typeof TODOS_INDICES, (typeof TODOS_INDICES)[keyof typeof TODOS_INDICES]][]) {
     const idx = c[col], valores = c[lista];
     if (!idx || !valores) continue;
@@ -396,6 +404,7 @@ export interface FilaInventario {
   piso: number; calidad: number; bloqueado: number; total: number; transitos: number;
   frc: number; tms: number; tmsD1: number; so: number; noShow: number; soMtd: number; noShowMtd: number;
   unidades: number; capacidad: number; safety: number | null; maximo: number | null;
+  inventarioFiscal: number | null; preventaRegional: number | null;
   /** Columnas que solo muestra la hoja ZEXI (null o '' si la carga es anterior y no las trae). */
   zexi: {
     alm: string; um: string; produccion: string; focosSai: string;
@@ -419,6 +428,7 @@ export function filasInventario(c: ColumnasInventario): FilaInventario[] {
       piso, calidad, bloqueado, total: piso + calidad + bloqueado, transitos: c.transitos[i],
       frc: c.frc[i], tms: c.tms[i], tmsD1: c.tmsD1[i], so: c.so[i], noShow: c.noShow[i], soMtd: c.soMtd[i], noShowMtd: c.noShowMtd[i],
       unidades: c.unidades[i], capacidad: c.capacidad[i], safety: c.safety[i], maximo: c.maximo[i],
+      inventarioFiscal: c.inventarioFiscal?.[i] ?? null, preventaRegional: c.preventaRegional?.[i] ?? null,
       zexi: {
         alm: alm(i), um: um(i), produccion: produccion(i), focosSai: focosSai(i),
         libre: libre(i), inControl: inControl(i), bloqueado1: bloqueado1(i), brr: brr(i), factor: factor(i), cc: cc(i), capacidadZexi: capacidadZexi(i), preventa: preventa(i), frcW: frcW(i), bajasYtd: bajasYtd(i),
@@ -442,6 +452,7 @@ const entre = (a: number, b: number) => (b ? a / b : null);
 export interface OcupacionCd {
   cd: string; total: number; piso: number; calidad: number; transitos: number; bloqueado: number; frc: number; tms: number;
   capacidad: number; ocupacion: number | null; ocupacionTransitos: number | null; dc: number | null;
+  inventarioFiscal: number | null; preventaRegional: number | null;
 }
 export type EstadoCobertura = 'quiebre' | 'bajo' | 'rango' | 'sobre' | 'sinFrc';
 export interface CoberturaMaterial {
@@ -488,17 +499,20 @@ export function calcularInventario(filas: readonly FilaInventario[], f: FiltrosI
 
   // Ocupación por CD (como la hoja "Ocupación"): sumas del día; la capacidad es una por CD.
   const porCdMapa = new Map<string, OcupacionCd>();
-  const vacio = (cd: string): OcupacionCd => ({ cd, total: 0, piso: 0, calidad: 0, transitos: 0, bloqueado: 0, frc: 0, tms: 0, capacidad: 0, ocupacion: null, ocupacionTransitos: null, dc: null });
+  const vacio = (cd: string): OcupacionCd => ({ cd, total: 0, piso: 0, calidad: 0, transitos: 0, bloqueado: 0, frc: 0, tms: 0, capacidad: 0, ocupacion: null, ocupacionTransitos: null, dc: null, inventarioFiscal: null, preventaRegional: null });
   for (const x of delDia) {
     const o = porCdMapa.get(x.cd) ?? vacio(x.cd);
     o.total += x.total; o.piso += x.piso; o.calidad += x.calidad; o.transitos += x.transitos; o.bloqueado += x.bloqueado; o.frc += x.frc; o.tms += x.tms;
     o.capacidad = Math.max(o.capacidad, x.capacidad);
+    o.inventarioFiscal ??= x.inventarioFiscal;
+    o.preventaRegional ??= x.preventaRegional;
     porCdMapa.set(x.cd, o);
   }
   const cerrar = (o: OcupacionCd) => { o.ocupacion = entre(o.total, o.capacidad); o.ocupacionTransitos = entre(o.total + o.transitos, o.capacidad); o.dc = entre(o.total, o.frc); return o; };
   const porCd = [...porCdMapa.values()].map(cerrar).sort((a, b) => orden(a.cd, b.cd));
   const regional = cerrar(porCd.reduce((r, o) => {
-    r.total += o.total; r.piso += o.piso; r.calidad += o.calidad; r.transitos += o.transitos; r.bloqueado += o.bloqueado; r.frc += o.frc; r.tms += o.tms; r.capacidad += o.capacidad; return r;
+    r.total += o.total; r.piso += o.piso; r.calidad += o.calidad; r.transitos += o.transitos; r.bloqueado += o.bloqueado; r.frc += o.frc; r.tms += o.tms; r.capacidad += o.capacidad;
+    r.preventaRegional = (r.preventaRegional ?? 0) + (o.preventaRegional ?? 0); return r;
   }, vacio('Regional')));
 
   // Tendencia del mes (como la hoja "Ocupación CDs"): Total HL del día / capacidad, por CD y de la regional.

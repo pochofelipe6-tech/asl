@@ -183,6 +183,15 @@ html[data-tema="claro"] .t1-kpis-compactas .t1-kpi{border-color:transparent;back
 
 /* ---------- Gráficos ---------- */
 .t1-grafico{min-width:0;min-height:200px}
+.t1-grafico-diario{justify-content:flex-start}
+.t1-diaria-visor{min-width:0;overflow-x:auto;overflow-y:hidden;overscroll-behavior-x:contain;scrollbar-width:none}
+.t1-diaria-visor::-webkit-scrollbar{display:none}
+.t1-diaria-visor>svg{flex:none;align-self:flex-start}
+.t1-diaria-nav{display:flex;align-items:center;justify-content:flex-end;gap:8px;padding-top:8px}
+.t1-diaria-rango{margin-right:auto;color:var(--t1-suave);font-size:12px;font-weight:700;font-variant-numeric:tabular-nums}
+.t1-diaria-flecha{display:grid;place-items:center;width:34px;height:32px;border:1px solid var(--t1-borde-campo);border-radius:10px;background:var(--t1-card);color:var(--t1-texto);font:700 22px/1 sans-serif;cursor:pointer}
+.t1-diaria-flecha:hover:not(:disabled){border-color:var(--cc-amarillo);background:var(--t1-suave-amarillo)}
+.t1-diaria-flecha:disabled{opacity:.35;cursor:default}
 .t1-leyenda{display:flex;flex-wrap:wrap;gap:6px 18px;margin:0 0 8px;padding:0;color:var(--t1-suave);font-size:12.5px;font-weight:600;list-style:none}
 .t1-leyenda li{display:inline-flex;align-items:center;gap:7px}
 .t1-leyenda-nota{color:var(--t1-tenue)}
@@ -295,8 +304,8 @@ dt.t1-tip-total,dt.t1-tip-total+dd{padding-top:5px;border-top:1px solid var(--t1
 /* ---------- Mapas de calor ---------- */
 .t1-mapa-caja{min-width:0;min-height:120px}
 .t1-mapa-vacio{min-height:150px}
-.t1-mapa-tabla{border:1px solid var(--t1-borde);border-radius:14px;overflow:hidden}
-.t1-mapa{width:100%;table-layout:fixed;border-collapse:separate;border-spacing:2px;background:var(--t1-card);color:var(--t1-texto);font-size:11.5px}
+.t1-mapa-tabla{border:1px solid var(--t1-borde);border-radius:14px;overflow:auto;overscroll-behavior-x:contain}
+.t1-mapa{width:100%;table-layout:fixed;border-collapse:separate;border-spacing:1px;background:var(--t1-card);color:var(--t1-texto);font-size:11.5px}
 .t1-mapa-col-cd{width:var(--t1-ancho-cd,120px)}
 .t1-mapa th{font-weight:700}
 /* Fila "Regional" (total del día, como en el Power BI): separada un poco y en negrita. */
@@ -305,7 +314,10 @@ dt.t1-tip-total,dt.t1-tip-total+dd{padding-top:5px;border-top:1px solid var(--t1
 .t1-mapa-regional td.t1-celda{font-weight:900;box-shadow:inset 0 0 0 2px #00000026}
 /* Columna "MTD" (total de cada CD en el rango, como en el Power BI): fija a la derecha, separada y en negrita. */
 .t1-mapa-col-mtd{width:58px}
-.t1-mapa .t1-mapa-mtd,.t1-mapa .t1-mapa-mtd-cabeza{border-left:6px solid var(--t1-card);background-clip:padding-box}
+.t1-mapa .t1-mapa-mtd,.t1-mapa .t1-mapa-mtd-cabeza{position:sticky;right:0;z-index:3;border-left:6px solid var(--t1-card);background-clip:padding-box}
+.t1-mapa .t1-mapa-mtd-cabeza{background:var(--t1-card)}
+.t1-mapa-mtd-orden{padding:0;border:0;background:transparent;color:inherit;font:inherit;font-weight:900;letter-spacing:inherit;cursor:pointer}
+.t1-mapa-mtd-orden:focus-visible{outline:3px solid var(--cc-foco);outline-offset:2px;border-radius:4px}
 .t1-mapa td.t1-mapa-mtd.t1-celda{font-weight:900;box-shadow:inset 0 0 0 2px #00000026}
 .t1-mapa-mtd-cabeza{color:var(--t1-texto);font-size:12px;font-weight:900;letter-spacing:.06em;vertical-align:bottom;padding-bottom:4px}
 .t1-mapa-esquina{padding:0 10px;color:var(--t1-suave);font-size:11.5px;text-align:left;vertical-align:bottom;letter-spacing:.06em;text-transform:uppercase}
@@ -314,7 +326,8 @@ dt.t1-tip-total,dt.t1-tip-total+dd{padding-top:5px;border-top:1px solid var(--t1
 .t1-mapa-dia small{display:block;color:var(--t1-tenue);font-size:10px;font-weight:700}
 .t1-mapa-dia b{display:block;color:var(--t1-texto);font-size:12px;font-weight:800}
 .t1-mapa-dia.t1-domingo small{color:var(--t1-suave)}
-.t1-mapa-cd{padding:0 10px;color:var(--t1-texto);font-size:12.5px;text-align:left;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.t1-mapa-cd{position:sticky;left:0;z-index:2;padding:0 10px;background:var(--t1-card);color:var(--t1-texto);font-size:12.5px;text-align:left;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.t1-mapa-esquina{position:sticky;left:0;z-index:4;background:var(--t1-card)}
 .t1-mapa td{height:30px;padding:0;border-radius:5px;text-align:center;font-weight:700;font-variant-numeric:tabular-nums;white-space:nowrap;overflow:hidden;cursor:default;transition:box-shadow .12s ease}
 .t1-mapa td.t1-celda:hover{box-shadow:inset 0 0 0 2px var(--t1-texto)}
 .t1-celda-vacia{background:var(--t1-pista)}

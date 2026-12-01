@@ -1,7 +1,7 @@
 /* Tablas con el aspecto de una hoja de Excel (src/client/hoja-excel.ts): las usan Carga de datos (ZEXI, Tránsitos,
    TD Unidades) e Inventario Regional Norte (las hojas del reporte). */
-.cd-grupo{display:flex;flex-wrap:wrap;align-items:flex-start;gap:18px 26px}
-.cd-bloque{display:grid;gap:6px;min-width:0;max-width:100%}
+.cd-grupo{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));align-items:start;gap:18px 26px}
+.cd-bloque{display:grid;gap:6px;min-width:0;max-width:100%;width:100%}
 .cd-bloque-cabeza{display:flex;flex-wrap:wrap;align-items:baseline;gap:4px 10px}
 .cd-bloque-cabeza h4{margin:0;color:var(--t1-texto);font-size:14px;font-weight:900}
 .cd-bloque-cabeza p{margin:0;color:var(--t1-suave);font-size:12.5px;font-weight:600}
@@ -17,6 +17,14 @@
 .xl-flecha:focus-visible{outline:3px solid var(--cc-foco,#ffba48);outline-offset:2px}
 .xl-flecha svg{width:17px;height:17px;fill:none;stroke:currentColor;stroke-width:2.3;stroke-linecap:round;stroke-linejoin:round}
 .xl-ventana{max-width:100%;overflow:hidden;border:1px solid #d4d4d4;background:#fff}
+.xl-ventana:has(.xl-zexi){overflow-x:auto;overflow-y:hidden;scrollbar-color:#858585 #1c1c1c;scrollbar-width:thin}
+.xl-ventana:has(.xl-zexi)::-webkit-scrollbar{height:10px}
+.xl-ventana:has(.xl-zexi)::-webkit-scrollbar-track{background:#1c1c1c}
+.xl-ventana:has(.xl-zexi)::-webkit-scrollbar-thumb{border-radius:8px;background:#858585}
+.xl-ventana:has(.xl-portafolio-cd){overflow-x:auto;overflow-y:hidden;scrollbar-color:#858585 #1c1c1c;scrollbar-width:thin}
+.xl-ventana:has(.xl-portafolio-cd)::-webkit-scrollbar{height:10px}
+.xl-ventana:has(.xl-portafolio-cd)::-webkit-scrollbar-track{background:#1c1c1c}
+.xl-ventana:has(.xl-portafolio-cd)::-webkit-scrollbar-thumb{border-radius:8px;background:#858585}
 .xl-ventana:focus-visible{outline:3px solid var(--cc-foco,#ffba48);outline-offset:2px}
 .xl-tabla{table-layout:fixed;border-collapse:separate;border-spacing:0;background:#fff;color:#0d0d0d;font:13.3px/1.2 Calibri,Carlito,'Segoe UI',system-ui,sans-serif;font-variant-numeric:tabular-nums}
 .xl-tabla :is(th,td){height:19px;padding:1px 5px;overflow:hidden;white-space:nowrap;text-overflow:ellipsis;font-weight:400;border:0;background-clip:padding-box}
@@ -34,6 +42,8 @@
 .xl-tabla .xl-letras .xl-fija{background:#f3f3f3}
 .xl-ventana-corre .xl-fija-ultima{box-shadow:3px 0 0 -1px #a6a6a6}
 .xl-vacia{margin:0;padding:14px;color:var(--t1-suave)}
+@media(max-width:1250px){.cd-grupo{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media(max-width:800px){.cd-grupo{grid-template-columns:minmax(0,1fr)}}
 /* TD Unidades: estilo de tabla dinámica (encabezado y Total general en negrita con línea). */
 .xl-pivote thead th{background:#d9d9d9!important;color:#0d0d0d;font-weight:700;border-bottom:1px solid #7f7f7f}
 .xl-pivote tbody td{border-bottom:1px solid #e3e3e3}

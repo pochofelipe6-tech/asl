@@ -1033,7 +1033,25 @@ function combinarColumnas(esquema, base, diasBase, nuevo, diasNuevo, porMes = fa
   const columna = (f, k) => fuentes[f][k];
   const salida = { tipo: nuevo.tipo, version: nuevo.version };
   const presente = (k) => fuentes.some((d) => d[k] !== void 0);
-  for (const k of esquema.filas) if (presente(k)) salida[k] = elegidas.map(([f, i]) => columna(f, k)?.[i] ?? null);
+  for (const [campo, agrupador] of Object.entries(esquema.conservarSiFalta ?? {})) {
+    if (base[campo] === void 0 || nuevo[campo] !== void 0) continue;
+    const etiquetasBase = base[agrupador.lista];
+    const indicesBase = base[agrupador.indice];
+    const valoresBase = base[campo];
+    if (!etiquetasBase || !indicesBase) continue;
+    const porEtiqueta = /* @__PURE__ */ new Map();
+    for (let i = 0; i < valoresBase.length; i++) {
+      const valor = valoresBase[i];
+      if (valor === null || valor === void 0) continue;
+      const etiqueta = etiquetasBase[indicesBase[i]];
+      if (!porEtiqueta.has(etiqueta)) porEtiqueta.set(etiqueta, valor);
+    }
+    const etiquetasNuevo = nuevo[agrupador.lista];
+    const indicesNuevo = nuevo[agrupador.indice];
+    if (!etiquetasNuevo || !indicesNuevo) continue;
+    salida[campo] = elegidas.map(([fuente, fila]) => fuente === 0 ? valoresBase[fila] ?? null : porEtiqueta.get(etiquetasNuevo[indicesNuevo[fila]]) ?? null);
+  }
+  for (const k of esquema.filas) if (presente(k) && salida[k] === void 0) salida[k] = elegidas.map(([f, i]) => columna(f, k)?.[i] ?? null);
   for (const g of grupos) {
     const partes = fuentes[1][g].length;
     salida[g] = Array.from({ length: partes }, (_, p) => elegidas.map(([f, i]) => fuentes[f][g][p][i]));
@@ -1552,11 +1570,16 @@ for (const g of GERENCIAS) if (!gerenciaDeCd.has(g.cd)) gerenciaDeCd.set(g.cd, g
 var MAX_FILAS_INVENTARIO = 8e5;
 var NUMEROS = ["piso", "calidad", "bloqueado", "transitos", "frc", "tms", "tmsD1", "so", "noShow", "soMtd", "noShowMtd", "unidades", "capacidad"];
 var OPCIONALES = ["safety", "maximo"];
+var DATOS_OCUPACION = ["inventarioFiscal", "preventaRegional"];
 var INDICES = { cd: "cds", centro: "centros", material: "materiales", canal: "canales", categoria: "categorias", empaque: "empaques", portafolio: "portafolios" };
 var ZEXI_NUMEROS = ["libre", "inControl", "bloqueado1", "brr", "factor", "cc", "capacidadZexi", "preventa", "frcW", "bajasYtd"];
 var ZEXI_INDICES = { alm: "alms", um: "ums", produccion: "producciones", focosSai: "focosSais" };
 var TODOS_INDICES = { ...INDICES, ...ZEXI_INDICES };
-var ESQUEMA_INVENTARIO = { filas: ["fecha", ...NUMEROS, ...OPCIONALES, ...ZEXI_NUMEROS], indices: TODOS_INDICES };
+var ESQUEMA_INVENTARIO = {
+  filas: ["fecha", ...NUMEROS, ...OPCIONALES, ...ZEXI_NUMEROS, ...DATOS_OCUPACION],
+  indices: TODOS_INDICES,
+  conservarSiFalta: Object.fromEntries(DATOS_OCUPACION.map((campo) => [campo, { indice: "cd", lista: "cds" }]))
+};
 function validarColumnasInventario(datos) {
   const d = datos;
   if (!d || d.tipo !== "inventario" || d.version !== 1) return "El tipo de archivo no coincide.";
@@ -1567,6 +1590,7 @@ function validarColumnasInventario(datos) {
   for (const k of NUMEROS) if (!numeros(d[k])) return `La columna ${k} no es v\xE1lida.`;
   for (const k of OPCIONALES) if (!numeros(d[k], true)) return `La columna ${k} no es v\xE1lida.`;
   for (const k of ZEXI_NUMEROS) if (d[k] !== void 0 && !numeros(d[k], true)) return `La columna ${k} no es v\xE1lida.`;
+  for (const k of DATOS_OCUPACION) if (d[k] !== void 0 && !numeros(d[k], true)) return `La columna ${k} no es v\xE1lida.`;
   const indices = Object.entries(INDICES).concat(Object.entries(ZEXI_INDICES).filter(([col, lista]) => d[col] !== void 0 || d[lista] !== void 0));
   for (const [col, lista] of indices) {
     const valores = d[lista];

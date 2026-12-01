@@ -422,8 +422,15 @@ export function calcularT1(datos: DatosT1, f: FiltrosT1 = {}): ResultadoT1 {
     return { mes, atencion: promedio(at), espera: promedio(esperaDe(at, dia => mesDe(dia) === mes && (!diasSem || diasSem.has(diaSemana(dia))))) };
   }).filter(m => m.atencion !== null || m.espera !== null);
 
+  // Los mapas son MTD: siempre incluyen el calendario desde el día 1 hasta el fin elegido,
+  // aunque el filtro general empiece más tarde o un CD no tenga registro en una fecha.
+  const finMapa = f.hasta ?? datos.atct.reduce((m, x) => Math.max(m, x.fecha), 0);
+  const inicioMapa = finMapa ? diaDeIso(`${mesDe(finMapa)}-01`) : 0;
+  const enMesMapa = (dia: number) => dia >= inicioMapa && dia <= finMapa && (!diasSem || diasSem.has(diaSemana(dia)));
+  const zonaMapa = datos.atct.filter(x => x.atencion && x.fecha >= inicioMapa && x.fecha <= finMapa && pasaAtct(x) && (!diasSem || diasSem.has(x.diaSemana)));
   const zonaPorFecha = agrupar(zona, x => x.fecha);
   const fechas = [...new Set([...zonaPorFecha.keys(), ...esperaZona.map(e => e.fecha)])].sort((a, b) => a - b);
+  const zonaMapaPorFecha = agrupar(zonaMapa, x => x.fecha);
   const diaria = fechas.map(fecha => { const at = zonaPorFecha.get(fecha) ?? []; return { fecha, atencion: promedio(at), espera: promedio(esperaDe(at, () => true, fecha)) }; });
 
   const basePorCd = agrupar(base, x => x.cd);
@@ -444,24 +451,24 @@ export function calcularT1(datos: DatosT1, f: FiltrosT1 = {}): ResultadoT1 {
 
   /** "delDia": valor de una celda (filas de atención de ese día); "delRango": el de todo el rango (columna MTD). */
   const mapa = (delDia: (fecha: number, at: FilaAtct[]) => number | null, delRango: (at: FilaAtct[]) => number | null): Mapa => {
-    const porCdFecha = agrupar(zona, x => `${x.cd}|${x.fecha}`);
-    const porCd = agrupar(zona, x => x.cd);
-    const cdsMapa = [...new Set(zona.map(x => x.cd))].filter(Boolean).sort(orden);
-    const fechasMapa = [...zonaPorFecha.keys()].sort((a, b) => a - b);
+    const porCdFecha = agrupar(zonaMapa, x => `${x.cd}|${x.fecha}`);
+    const porCd = agrupar(zonaMapa, x => x.cd);
+    const cdsMapa = [...new Set(zonaMapa.map(x => x.cd))].filter(Boolean).sort(orden);
+    const fechasMapa = inicioMapa && finMapa >= inicioMapa ? Array.from({ length: finMapa - inicioMapa + 1 }, (_, i) => inicioMapa + i) : [];
     return {
       cds: cdsMapa, fechas: fechasMapa,
       valores: cdsMapa.map(cd => fechasMapa.map(fecha => delDia(fecha, porCdFecha.get(`${cd}|${fecha}`) ?? []))),
       // Totales como en el Power BI: fila "Regional" (todas las filas del día juntas, no el promedio de los promedios
       // de cada CD) y columna "MTD" (todo el rango de cada CD); en la esquina, el MTD regional.
-      regional: fechasMapa.map(fecha => delDia(fecha, zonaPorFecha.get(fecha) ?? [])),
+      regional: fechasMapa.map(fecha => delDia(fecha, zonaMapaPorFecha.get(fecha) ?? [])),
       mtd: cdsMapa.map(cd => delRango(porCd.get(cd) ?? [])),
-      mtdRegional: delRango(zona),
+      mtdRegional: delRango(zonaMapa),
     };
   };
   const mapaAtencion = mapa((_f, at) => promedio(at), at => promedio(at));
   const mapaEspera = mapa(
     (fecha, at) => (at.length ? promedio(esperaDe(at, () => true, fecha)) : null),
-    at => (at.length ? promedio(esperaDe(at, fechaOk)) : null),
+    at => (at.length ? promedio(esperaDe(at, enMesMapa)) : null),
   );
 
   const detalleAtencion = [...agrupar(zona, x => `${x.fecha}|${x.placa}|${x.minutos}`).values()]
