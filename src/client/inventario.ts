@@ -16,11 +16,12 @@ import type { Dato } from '../shared/pivote';
 import { tablaDinamica, tablaFija } from './inventario-hojas';
 import { crearMulti as crearMultiHoja } from './inventario-ui';
 import type { Multi } from './inventario-ui';
+import { aplicarComplementos } from '../shared/formatos-carga';
 import { configTabla } from '../shared/hojas-inventario';
 import type { HojaInventario, SegmentadorHoja, TablaHoja } from '../shared/hojas-inventario';
 import { vistaTabla } from '../shared/hojas-inventario-texto';
 import {
-  SIN_CONEXION, consultarEstado, consultarEstados, crear, fecha, fechaLarga, mesDeDia, nombreMes, pedirDatos, pedirPlantas, plural, porTexto, textoCarga,
+  SIN_CONEXION, consultarEstados, crear, fecha, fechaLarga, mesDeDia, nombreMes, pedirComplementos, pedirDatos, pedirPlantas, plural, porTexto, textoCarga,
 } from './inventario-comun';
 import type { CargaInventario } from './inventario-comun';
 
@@ -749,6 +750,7 @@ function cargar(): Promise<void> {
     try {
       const estados = await consultarEstados();
       carga = estados.inventario;
+      firmaCargas = firmaDe(estados);
       porId('inHeroDatos').textContent = textoCarga(carga);
       if (!carga) {
         filas = null;
@@ -758,9 +760,10 @@ function cargar(): Promise<void> {
         return;
       }
       resumenTexto.textContent = `Cargando ${plural(carga.filas, 'registro', 'registros')} de inventario…`;
-      // El inventario y el de las plantas (la hoja Plantas), que se sube con el mismo Excel.
-      const [inventario, plantas] = await Promise.all([pedirDatos(carga), estados.plantas ? pedirPlantas(estados.plantas).catch(() => null) : null]);
-      filas = filasInventario(inventario);
+      // El inventario, el de las plantas (archivo 2.1. Plantas) y lo de los archivos que se guardan como foto
+      // (Capacidades País, Inventario Fiscal, Preventa y 4. Tránsitos), que se pone en las filas desde el día de cada foto.
+      const [inventario, plantas, complementos] = await Promise.all([pedirDatos(carga), estados.plantas ? pedirPlantas(estados.plantas).catch(() => null) : null, pedirComplementos(estados)]);
+      filas = aplicarComplementos(filasInventario(inventario), complementos);
       fuenteInventario = crearFuente(filas);
       fuentePlantas = crearFuente(plantas ? filasInventario(plantas) : []);
       opciones = opcionesInventario(filas);
@@ -786,12 +789,16 @@ function cargar(): Promise<void> {
   return cargando;
 }
 
+/** Qué hay guardado de cada archivo (si cambia, alguien subió algo). */
+let firmaCargas = '';
+const firmaDe = (e: Awaited<ReturnType<typeof consultarEstados>>) => JSON.stringify([e.inventario, e.plantas, e.complementos].map(x => JSON.stringify(x)));
+
 /** Si alguien sube datos mientras la página está abierta, se cargan sin recargar. */
 async function revisarCargasNuevas() {
   if (cargando || document.hidden) return;
   try {
-    const nueva = await consultarEstado();
-    if ((nueva?.creado_en ?? null) !== (carga?.creado_en ?? null) && !cargando) await cargar();
+    const estados = await consultarEstados();
+    if (firmaDe(estados) !== firmaCargas && !cargando) await cargar();
   } catch { /* Sin conexión: se intenta en la próxima revisión. */ }
 }
 setInterval(() => void revisarCargasNuevas(), 120_000);

@@ -51,3 +51,21 @@
 .cd-subida-fila{display:flex;flex-wrap:wrap;align-items:center;gap:10px 16px}
 .cd-subida-texto{display:grid;gap:2px;min-width:0;flex:1 1 320px}
 .cd-subida .cd-estado{margin:0}
+/* Formatos para cargar: una fila por archivo (número, nombre, qué alimenta, última carga y botón). */
+.cd-subida-cabeza h2{margin:0;font-size:17px}
+.cd-subida-cabeza p{margin:2px 0 0;color:var(--t1-suave);font-size:13.5px;font-weight:600}
+.cd-formatos{display:grid;grid-template-columns:repeat(auto-fill,minmax(340px,1fr));gap:10px;margin:0;padding:0;list-style:none}
+.cd-formato{display:flex;align-items:center;gap:12px;min-width:0;padding:10px 12px;border:1px solid var(--t1-borde);border-radius:12px;background:var(--t1-card-2)}
+.cd-formato-num{flex:none;display:grid;place-items:center;width:28px;height:28px;border-radius:50%;background:var(--cc-amarillo);color:#111;font-size:13px;font-weight:900}
+.cd-formato[data-estado="falta"] .cd-formato-num{border:2px dashed var(--cc-amarillo);background:transparent;color:var(--t1-texto)}
+.cd-formato-texto{display:grid;gap:2px;flex:1;min-width:0}
+.cd-formato-texto strong{font-size:14px}
+.cd-formato-texto span{color:var(--t1-suave);font-size:12.5px;font-weight:600}
+.cd-formato-texto small{color:var(--t1-texto);font-size:12px;font-weight:700;overflow-wrap:anywhere}
+.cd-formato[data-estado="falta"] small{color:#8a6600}
+html:not([data-tema="claro"]) .cd-formato[data-estado="falta"] small{color:#ffd100}
+.cd-formato-subir{flex:none}
+/* Ventana de revisión: el formato reconocido y qué se toma de él. */
+.cd-rev-formato{display:grid;gap:4px;padding:10px 14px;border:1px solid #ffd10059;border-radius:12px;background:var(--fm-velo-2)}
+.cd-rev-formato p{margin:0}
+.cd-rev-formato-nombre{color:var(--fm-texto);font-size:14.5px}

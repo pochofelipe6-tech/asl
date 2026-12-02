@@ -1,23 +1,27 @@
-// Carga de datos (Service level): aquí se sube el Excel que alimenta el módulo Inventario Regional Norte y los
-// submódulos Tránsitos y Unidades (carga-vistas.ts). Sirve el Excel «Datos ZEXI» (hoja ZEXI, Capacidades y Tránsitos) o
-// el reporte «Inventario Regional Norte» (su tabla dinámica). Se lee en el navegador (inventario-worker), se revisa en
-// una ventana (fechas y ocupación por CD) y se sube por partes, una por mes, para no pasar el límite de tamaño del
-// servidor. Cada parte llena sus días; nada de lo guardado se borra.
+// Carga de datos (Service level): aquí se suben los archivos que alimentan el módulo Inventario Regional Norte y los
+// submódulos Tránsitos y Unidades (carga-vistas.ts). La página pide cada formato con su botón (formatos-carga.ts): el
+// «1.1. Datos ZEXI», el «2.1. Plantas» y los que el reporte 3.1 buscaba en otros archivos (4. Tránsitos, Capacidades
+// País, Inventario Fiscal y Preventa). El archivo se lee en el navegador (inventario-worker), que reconoce su formato;
+// una ventana muestra qué formato es y qué información se guarda, y se sube (el inventario, por partes, una por mes,
+// para no pasar el límite de tamaño del servidor). Cada carga llena sus días; nada de lo guardado se borra.
 import { porId } from './dom';
 import { diaDeIso, isoDeDia } from '../shared/t1';
 import { CDS_PLANTA, calcularInventario, filasInventario, inventarioDeDias } from '../shared/inventario';
-import type { ColumnasInventario, FilaInventario } from '../shared/inventario';
+import type { ColumnasInventario, FilaInventario, LecturaInventario } from '../shared/inventario';
 import { transitosDeDias } from '../shared/transitos';
 import type { ColumnasTransitos } from '../shared/transitos';
 import { tablasDeDias } from '../shared/transitos-tablas';
 import type { ColumnasTablasTransitos } from '../shared/transitos-tablas';
 import type { LecturaExcelInventario } from '../shared/inventario-excel';
+import { COMPLEMENTOS, FORMATOS, columnasComplemento, normal } from '../shared/formatos-carga';
+import type { FormatoPedido, LecturaComplemento, TipoComplemento } from '../shared/formatos-carga';
+import type { LecturaFormato } from '../shared/formatos-lector';
 import type { MensajeWorkerInventario } from './inventario-worker';
 import {
-  SIN_CONEXION, consultarEstados, crear, fecha, fechaLarga, formatoMomento, hl, mesDeDia, nombreMes, pct, pedirDatos, pedirPlantas, pedirTablas, pedirTransitos, plural, porTexto,
+  SIN_CONEXION, cifra, consultarEstados, crear, fecha, fechaLarga, formatoMomento, hl, mesDeDia, nombreMes, pct, pedirDatos, pedirPlantas, pedirTablas, pedirTransitos, plural, porTexto,
 } from './inventario-comun';
 import { recargarVistas } from './carga-vistas';
-import type { CargaInventario } from './inventario-comun';
+import type { CargaInventario, EstadosInventario } from './inventario-comun';
 
 /** Cada parte que se sube debe quedar por debajo de esto (el servidor en línea acepta ~4,5 MB por envío). */
 const MAX_PARTE = 3.5 * 1024 * 1024;
@@ -26,14 +30,18 @@ let carga: CargaInventario | null = null;
 let cargaTransitos: CargaInventario | null = null;
 let cargaTablas: CargaInventario | null = null;
 let cargaPlantas: CargaInventario | null = null;
+let estados: EstadosInventario | null = null;
 let subiendo = false;
+/** El formato del botón que se usó para subir (para avisar si el archivo es de otro). */
+let pedido: FormatoPedido | null = null;
 
 const estadoTexto = porId('cdEstado');
 const progreso = porId('cdProgreso');
 const progresoTexto = porId('cdProgresoTexto');
 const barra = porId('cdBarra');
-const botonSubir = porId<HTMLButtonElement>('cdSubir');
+const listaFormatos = porId<HTMLOListElement>('cdFormatos');
 const entradaArchivo = porId<HTMLInputElement>('cdArchivo');
+const nombreFormato = (f: FormatoPedido | 'reporte') => (f === 'reporte' ? '3.1. Inventario Regional Norte (formato anterior)' : FORMATOS.find(x => x.formato === f)!.archivo);
 
 function avance(texto: string, tipo: '' | 'ok' | 'error' = '', fraccion?: number) {
   progreso.hidden = false;
@@ -45,9 +53,34 @@ function avance(texto: string, tipo: '' | 'ok' | 'error' = '', fraccion?: number
 
 // ---------- Lo guardado ----------
 
+/** Cada formato con su última carga (o «Falta») y su botón. */
+function pintarFormatos() {
+  const momento = (c: CargaInventario) => `${c.archivo} (${formatoMomento.format(new Date(c.creado_en))}${c.usuario_nombre ? `, ${c.usuario_nombre}` : ''})`;
+  listaFormatos.replaceChildren(...FORMATOS.map((f, i) => {
+    const c = !estados ? null : f.formato === 'zexi' ? estados.inventario : f.formato === 'plantas' ? estados.plantas : estados.complementos[f.formato];
+    const li = crear('li', 'cd-formato');
+    li.dataset.estado = c ? 'ok' : 'falta';
+    const texto = crear('div', 'cd-formato-texto');
+    const estado = !estados ? 'Consultando…'
+      : !c ? 'Falta: aún no se ha subido.'
+        : f.formato === 'zexi' || f.formato === 'plantas' ? `Guardado del ${fecha(diaDeIso(c.desde))} al ${fecha(diaDeIso(c.hasta))} · último: ${momento(c)}`
+          : `Vale desde el ${fecha(diaDeIso(c.hasta))} · último: ${momento(c)}`;
+    texto.append(crear('strong', undefined, f.archivo), crear('span', undefined, f.que), crear('small', undefined, estado));
+    const boton = crear('button', 't1-boton-sec cd-formato-subir', 'Subir');
+    boton.type = 'button';
+    boton.disabled = subiendo;
+    boton.setAttribute('aria-label', `Subir el archivo «${f.archivo}»`);
+    boton.addEventListener('click', () => { pedido = f.formato; entradaArchivo.click(); });
+    li.append(crear('span', 'cd-formato-num', String(i + 1)), texto, boton);
+    return li;
+  }));
+}
+
 async function refrescar() {
   try {
-    ({ inventario: carga, transitos: cargaTransitos, tablas: cargaTablas, plantas: cargaPlantas } = await consultarEstados());
+    estados = await consultarEstados();
+    ({ inventario: carga, transitos: cargaTransitos, tablas: cargaTablas, plantas: cargaPlantas } = estados);
+    pintarFormatos();
     const ultimaFecha = [carga, cargaTransitos, cargaTablas]
       .map(c => c?.hasta)
       .filter((dia): dia is string => Boolean(dia && dia >= '1900-01-01'))
@@ -64,14 +97,15 @@ async function refrescar() {
 }
 
 /** Días que ya tienen datos (para "solo días nuevos"), del inventario y de los tránsitos. */
-async function diasGuardados(): Promise<{ inventario: Set<number>; transitos: Set<number>; tablas: Set<number>; plantas: Set<number> }> {
+interface Guardados { inventario: Set<number>; transitos: Set<number>; tablas: Set<number>; plantas: Set<number>; columnas: ColumnasInventario | null }
+async function diasGuardados(): Promise<Guardados> {
   const [inv, tr, tb, pl] = await Promise.all([carga ? pedirDatos(carga) : null, cargaTransitos ? pedirTransitos(cargaTransitos) : null, cargaTablas ? pedirTablas(cargaTablas) : null, cargaPlantas ? pedirPlantas(cargaPlantas) : null]);
-  return { inventario: new Set(inv?.fecha ?? []), transitos: new Set(tr?.fecha ?? []), tablas: new Set(tb?.fecha ?? []), plantas: new Set(pl?.fecha ?? []) };
+  return { inventario: new Set(inv?.fecha ?? []), transitos: new Set(tr?.fecha ?? []), tablas: new Set(tb?.fecha ?? []), plantas: new Set(pl?.fecha ?? []), columnas: inv };
 }
 
 // ---------- Lectura del Excel ----------
 
-function leerEnSegundoPlano(file: File, alAvance: (fraccion: number) => void): Promise<LecturaExcelInventario> {
+function leerEnSegundoPlano(file: File, alAvance: (fraccion: number) => void): Promise<LecturaFormato> {
   return new Promise((resolver, rechazar) => {
     const trabajador = new Worker('/js/inventario-worker.js', { type: 'module' });
     trabajador.onmessage = (e: MessageEvent<MensajeWorkerInventario>) => {
@@ -79,7 +113,7 @@ function leerEnSegundoPlano(file: File, alAvance: (fraccion: number) => void): P
       trabajador.terminate();
       if (e.data.lectura) resolver(e.data.lectura); else rechazar(new Error(e.data.error || 'No se pudo leer el archivo.'));
     };
-    trabajador.onerror = () => { trabajador.terminate(); rechazar(new Error('No se pudo leer el archivo. Verifica que sea el Excel «Inventario Regional Norte» y vuelve a intentar.')); };
+    trabajador.onerror = () => { trabajador.terminate(); rechazar(new Error('No se pudo leer el archivo. Verifica que sea uno de los formatos de la lista y vuelve a intentar.')); };
     trabajador.postMessage({ file });
   });
 }
@@ -91,7 +125,7 @@ const cuerpoDialogo = porId('cdRevisarCuerpo');
 const botonGuardar = porId<HTMLButtonElement>('cdRevisarGuardar');
 const textoGuardar = porId('cdRevisarGuardarTexto');
 /** Días que se guardan de cada tipo. */
-interface Eleccion { inventario: number[]; transitos: number[]; tablas: number[]; plantas: number[] }
+interface Eleccion { inventario: number[]; transitos: number[]; tablas: number[]; plantas: number[]; foto?: number }
 let terminar: ((dias: Eleccion | null) => void) | null = null;
 let elegirDias: (() => Eleccion) | null = null;
 function cerrarRevision(dias: Eleccion | null) {
@@ -104,7 +138,17 @@ function cerrarRevision(dias: Eleccion | null) {
 porId('cdRevisarX').addEventListener('click', () => cerrarRevision(null));
 porId('cdRevisarCancelar').addEventListener('click', () => cerrarRevision(null));
 dialogo.addEventListener('close', () => cerrarRevision(null));
-botonGuardar.addEventListener('click', () => { const d = elegirDias?.(); if (d && (d.inventario.length || d.transitos.length || d.tablas.length || d.plantas.length)) cerrarRevision(d); });
+botonGuardar.addEventListener('click', () => { const d = elegirDias?.(); if (d && (d.inventario.length || d.transitos.length || d.tablas.length || d.plantas.length || d.foto !== undefined)) cerrarRevision(d); });
+
+/** El formato reconocido, qué se toma de él y, si se subió con el botón de otro formato, el aviso. */
+function bloqueFormato(formato: string, como: string, aviso: string): HTMLElement {
+  const caja = crear('div', 'cd-rev-formato');
+  const nombre = crear('p', 'cd-rev-formato-nombre');
+  nombre.append(crear('b', undefined, 'Formato reconocido: '), formato);
+  caja.append(nombre, crear('p', 'wip-rev-nota', como));
+  if (aviso) { const a = crear('p', 'wip-rev-nota', aviso); a.dataset.tipo = 'aviso'; caja.append(a); }
+  return caja;
+}
 
 /** Ocupación por CD de un día (como la hoja "Ocupación" del Excel), para comparar antes de guardar. */
 function tablaOcupacion(filas: readonly FilaInventario[], dia: number, cds: readonly string[]): HTMLElement {
@@ -133,7 +177,7 @@ function tablaOcupacion(filas: readonly FilaInventario[], dia: number, cds: read
   return caja;
 }
 
-function revisar(nombre: string, lectura: LecturaExcelInventario, guardadosTodos: { inventario: ReadonlySet<number>; transitos: ReadonlySet<number>; tablas: ReadonlySet<number>; plantas: ReadonlySet<number> }): Promise<Eleccion | null> {
+function revisar(nombre: string, lectura: LecturaExcelInventario, guardadosTodos: Guardados, aviso: string): Promise<Eleccion | null> {
   const filas = filasInventario(lectura.columnas);
   const guardados = guardadosTodos.inventario;
   const todos = [...new Set(lectura.columnas.fecha)].sort((a, b) => b - a);
@@ -163,7 +207,9 @@ function revisar(nombre: string, lectura: LecturaExcelInventario, guardadosTodos
   function pintar() {
     const dias = elegidos(), diasTr = elegidosTr(), diasTb = elegidosTb(), diasPl = elegidosPl();
     if (dias.length && !dias.includes(v.ver)) v.ver = dias[0];
-    cuerpoDialogo.replaceChildren();
+    cuerpoDialogo.replaceChildren(lectura.origen === 'zexi'
+      ? bloqueFormato(nombreFormato('zexi'), 'Se toma la hoja ZEXI (inventario de la Regional Norte, columnas A a AZ), la hoja Capacidades, la hoja Tránsitos (el bloque ZLTIC y sus demás tablas) y la copia de TD Unidades.', aviso)
+      : bloqueFormato(nombreFormato('reporte'), 'Se toma la tabla dinámica del inventario, las tablas de la hoja Ocupación, la de Plantas y los tránsitos de Llave TSO que el Excel guardó de sus archivos enlazados.', aviso));
     const zona = crear('div', 'wip-rev-fecha');
     const campoFecha = (id: string, valor: number, etiqueta: string, alCambiar: (dia: number) => void) => {
       const e = crear('input');
@@ -246,6 +292,155 @@ function revisar(nombre: string, lectura: LecturaExcelInventario, guardadosTodos
 
   elegirDias = () => ({ inventario: elegidos(), transitos: elegidosTr(), tablas: elegidosTb(), plantas: elegidosPl() });
   pintar();
+  return abrirRevision();
+}
+
+// ---------- Ventana para el archivo de plantas ----------
+
+function revisarPlantas(nombre: string, lectura: LecturaInventario, guardados: ReadonlySet<number>, aviso: string): Promise<Eleccion | null> {
+  const todos = [...new Set(lectura.columnas.fecha)].sort((a, b) => a - b);
+  const cds = [...new Set(lectura.columnas.cds)].sort(porTexto);
+  const v = { soloNuevos: guardados.size > 0 };
+  const elegidos = () => todos.filter(d => !v.soloNuevos || !guardados.has(d));
+  const registrosDe = (dias: readonly number[]) => { const s = new Set(dias); return lectura.columnas.fecha.reduce((n, d) => n + (s.has(d) ? 1 : 0), 0); };
+  porId('cdRevisarDetalle').textContent = `${nombre} · nada se guarda hasta que confirmes.`;
+  function pintar() {
+    const dias = elegidos();
+    const zona = crear('div', 'wip-rev-fecha');
+    const marca = crear('label', 'wip-rev-check');
+    const casilla = crear('input');
+    casilla.type = 'checkbox'; casilla.id = 'cdRevNuevos'; casilla.checked = v.soloNuevos;
+    casilla.addEventListener('change', () => { v.soloNuevos = casilla.checked; pintar(); porId('cdRevNuevos').focus(); });
+    marca.append(casilla, 'Solo días que aún no tienen datos (no reemplazar lo guardado)');
+    const delArchivo = crear('p', 'wip-rev-rango');
+    delArchivo.append(crear('b', undefined, 'En el archivo: '), `plantas del ${fecha(todos[0])} al ${fecha(todos.at(-1)!)} · ${plural(todos.length, 'día', 'días')} · ${plural(lectura.filas, 'registro', 'registros')} de ${plural(cds.length, 'planta', 'plantas')}: ${cds.join(', ')}.`);
+    const seleccion = crear('p', 'wip-rev-rango wip-rev-seleccion');
+    if (dias.length) {
+      const nuevos = dias.filter(d => !guardados.has(d)).length, reemplazan = dias.length - nuevos;
+      seleccion.append(crear('b', undefined, 'Se guarda: '), `inventario de las plantas, ${plural(dias.length, 'día', 'días')} (${plural(registrosDe(dias), 'registro', 'registros')}; ${[nuevos ? plural(nuevos, 'nuevo', 'nuevos') : '', reemplazan ? plural(reemplazan, 'reemplaza lo guardado', 'reemplazan lo guardado') : ''].filter(Boolean).join(', ')}). Los demás días no se tocan.`);
+    } else {
+      seleccion.dataset.tipo = 'aviso';
+      seleccion.textContent = 'Con esta selección no se guarda nada: todos esos días ya tienen datos. Desmarca «Solo días que aún no tienen datos» para actualizarlos.';
+    }
+    zona.append(marca, delArchivo, seleccion);
+    cuerpoDialogo.replaceChildren(bloqueFormato(nombreFormato('plantas'), 'Se toma la hoja ZEXI del archivo (inventario de las plantas: PT Piso, Calidad, Bloqueado, FRC…). Alimenta la pestaña Plantas.', aviso), zona);
+    botonGuardar.disabled = !dias.length;
+    textoGuardar.textContent = dias.length ? `Guardar ${plural(dias.length, 'día de plantas', 'días de plantas')}` : 'No hay días para guardar';
+  }
+  elegirDias = () => ({ inventario: [], transitos: [], tablas: [], plantas: elegidos() });
+  pintar();
+  return abrirRevision();
+}
+
+// ---------- Ventana para los archivos que se guardan como foto ----------
+
+/**
+ * Capacidades País, Inventario Fiscal, Preventa y 4. Tránsitos: qué trae el archivo para los CD de la Regional Norte
+ * (o, en los tránsitos, por CD según el centro de cada llave) y desde qué día vale.
+ */
+function revisarComplemento(nombre: string, tipo: TipoComplemento, lectura: LecturaComplemento, inventario: ColumnasInventario | null, aviso: string): Promise<Eleccion | null> {
+  const c = COMPLEMENTOS[tipo];
+  const ultimoDia = carga?.hasta && carga.hasta >= '1900-01-01' ? diaDeIso(carga.hasta) : diaDeIso(new Date().toISOString().slice(0, 10));
+  const v = { dia: ultimoDia };
+  porId('cdRevisarDetalle').textContent = `${nombre} · nada se guarda hasta que confirmes.`;
+  const cdsNorte = inventario ? [...new Set(inventario.cds)].sort(porTexto) : [];
+  const plantas = new Set(CDS_PLANTA);
+  const valor = (x: number) => (c.unidad === 'fecha' ? fecha(x) : hl(x));
+  const th = (t: string, clase?: string) => { const e = crear('th', clase, t); e.scope = 'col'; return e; };
+
+  function tablaPorCd(): HTMLElement {
+    const porClave = new Map(lectura.valores.map(x => [normal(x.clave), x.valor]));
+    const tabla = crear('table', 't1-tabla wip-rev-tabla cd-rev-tabla');
+    tabla.createCaption().textContent = `${c.que} según el archivo`;
+    tabla.caption!.className = 'cc-oculto';
+    tabla.createTHead().insertRow().append(th('CD'), th(lectura.titulo || c.archivo, 'num'));
+    const cuerpo = tabla.createTBody();
+    for (const cd of cdsNorte) {
+      const tr = cuerpo.insertRow();
+      const celdaCd = crear('th', undefined, cd);
+      celdaCd.scope = 'row';
+      const x = porClave.get(normal(cd));
+      if (tipo === 'capacidades' && plantas.has(cd)) celdaCd.append(crear('small', undefined, 'planta: su capacidad sigue saliendo del ZEXI'));
+      tr.append(celdaCd, crear('td', 'num', x === undefined ? 'No está en el archivo' : valor(x)));
+    }
+    const caja = crear('div', 't1-tabla-caja wip-rev-caja');
+    caja.append(tabla);
+    return caja;
+  }
+
+  function tablaTransitos(): HTMLElement {
+    // El centro de cada llave (sus 4 primeros caracteres: AV20, BA28…) dice de qué CD es.
+    const cdDeCentro = new Map<string, string>();
+    if (inventario) inventario.centro.forEach((ce, i) => { const centro = inventario.centros[ce]; if (!cdDeCentro.has(centro)) cdDeCentro.set(centro, inventario.cds[inventario.cd[i]]); });
+    const porCd = new Map<string, { llaves: number; hl: number }>();
+    for (const x of lectura.valores) {
+      const cd = cdDeCentro.get(x.clave.slice(0, 4)) ?? 'Otros centros';
+      const s = porCd.get(cd) ?? { llaves: 0, hl: 0 };
+      s.llaves++; s.hl += x.valor;
+      porCd.set(cd, s);
+    }
+    const tabla = crear('table', 't1-tabla wip-rev-tabla cd-rev-tabla');
+    tabla.createCaption().textContent = 'Tránsitos del archivo por CD';
+    tabla.caption!.className = 'cc-oculto';
+    tabla.createTHead().insertRow().append(th('CD'), th('Llaves', 'num'), th('Hl', 'num'));
+    const cuerpo = tabla.createTBody();
+    for (const [cd, s] of [...porCd].sort((a, b) => b[1].hl - a[1].hl)) {
+      const tr = cuerpo.insertRow();
+      const celdaCd = crear('th', undefined, cd);
+      celdaCd.scope = 'row';
+      tr.append(celdaCd, crear('td', 'num', cifra(s.llaves)), crear('td', 'num', hl(s.hl)));
+    }
+    const pie = tabla.createTFoot().insertRow();
+    const total = crear('th', undefined, 'Total');
+    total.scope = 'row';
+    pie.append(total, crear('td', 'num', cifra(lectura.valores.length)), crear('td', 'num', hl(lectura.valores.reduce((t, x) => t + x.valor, 0))));
+    const caja = crear('div', 't1-tabla-caja wip-rev-caja');
+    caja.append(tabla);
+    return caja;
+  }
+
+  function pintar() {
+    const zona = crear('div', 'wip-rev-fecha');
+    const campo = crear('label', 't1-campo');
+    const entrada = crear('input');
+    entrada.type = 'date'; entrada.id = 'cdRevFoto'; entrada.value = isoDeDia(v.dia); entrada.required = true;
+    let aplicado = entrada.value;
+    const aplicar = () => {
+      if (entrada.value === aplicado || !entrada.value) return;
+      aplicado = entrada.value;
+      v.dia = diaDeIso(entrada.value);
+      pintar();
+      porId('cdRevFoto').focus();
+    };
+    entrada.addEventListener('blur', aplicar);
+    entrada.addEventListener('keydown', ev => { if (ev.key === 'Enter') { ev.preventDefault(); aplicar(); } });
+    campo.append(crear('span', 't1-etiqueta', 'Vale desde el día'), entrada);
+    zona.append(campo, crear('p', 'wip-rev-nota', `Por defecto, el último día del inventario guardado (${fecha(ultimoDia)}). La app usa estos datos desde ese día hasta que subas otro archivo de este formato; los días anteriores se quedan con lo que tenían.`));
+
+    const delArchivo = crear('p', 'wip-rev-rango');
+    const enNorte = lectura.valores.filter(x => cdsNorte.some(cd => normal(cd) === normal(x.clave))).length;
+    const extra = tipo === 'preventa_cd' && lectura.fechaArchivo !== null ? ` La tabla del archivo está filtrada en la fecha ${fecha(lectura.fechaArchivo)}${lectura.canal ? ` y el canal «${lectura.canal}»` : ''}.` : '';
+    delArchivo.append(crear('b', undefined, 'En el archivo: '), tipo === 'transitos_llave'
+      ? `${plural(lectura.valores.length, 'llave', 'llaves')} (Ce. + Material) con ${hl(lectura.valores.reduce((t, x) => t + x.valor, 0))} Hl.`
+      : `${plural(lectura.valores.length, 'CD', 'CD')}, ${cifra(enNorte)} de la Regional Norte${lectura.valores.length > enNorte ? ' (los demás se guardan pero no se usan)' : ''}.${extra}`);
+    if (lectura.repetidas) delArchivo.append(` ${plural(lectura.repetidas, 'fila repetida no se toma', 'filas repetidas no se toman')}: como el BUSCARV del Excel, vale la primera.`);
+    const seleccion = crear('p', 'wip-rev-rango wip-rev-seleccion');
+    seleccion.append(crear('b', undefined, 'Se guarda: '), `${c.que.replace(/ \(hoja [^)]+\)$/, '').toLowerCase()}, desde el ${fecha(v.dia)}. ${tipo === 'transitos_llave' ? 'Las llaves que no están en el archivo quedan en 0 (como en el Excel).' : 'Los CD que no están en el archivo se quedan con lo que tenían.'}`);
+    zona.append(delArchivo, seleccion);
+    cuerpoDialogo.replaceChildren(
+      bloqueFormato(c.archivo, `Se toma la hoja «${c.hoja}», columnas ${c.columnas}${lectura.titulo ? ` («${lectura.titulo}»)` : ''}: lo mismo que el reporte 3.1 buscaba con BUSCARV. Alimenta: ${c.que}.`, aviso),
+      zona,
+      tipo === 'transitos_llave' ? tablaTransitos() : tablaPorCd(),
+    );
+    botonGuardar.disabled = false;
+    textoGuardar.textContent = `Guardar desde el ${fecha(v.dia)}`;
+  }
+  elegirDias = () => ({ inventario: [], transitos: [], tablas: [], plantas: [], foto: v.dia });
+  pintar();
+  return abrirRevision();
+}
+
+function abrirRevision(): Promise<Eleccion | null> {
   return new Promise(resolver => {
     terminar = resolver;
     dialogo.showModal();
@@ -259,7 +454,7 @@ async function comprimir(texto: string): Promise<ArrayBuffer> {
   return new Response(new Blob([texto]).stream().pipeThrough(new CompressionStream('gzip'))).arrayBuffer();
 }
 
-interface Parte { tipo: 'inventario' | 'plantas' | 'transitos' | 'transitos_tablas'; nombre: string; gzip: ArrayBuffer; dias: number[] }
+interface Parte { tipo: 'inventario' | 'plantas' | 'transitos' | 'transitos_tablas' | TipoComplemento; nombre: string; gzip: ArrayBuffer; dias: number[] }
 /** Una parte por mes; si un mes pesa demasiado, se parte en dos (y así hasta que quepa). */
 async function armarPartes(tipo: Parte['tipo'], dias: readonly number[], deDias: (dias: Set<number>) => ColumnasInventario | ColumnasTransitos | ColumnasTablasTransitos): Promise<Parte[]> {
   const porMes = new Map<string, number[]>();
@@ -276,10 +471,29 @@ async function armarPartes(tipo: Parte['tipo'], dias: readonly number[], deDias:
   return partes;
 }
 
+/** Lo que se sube de cada formato, según lo elegido en la revisión. */
+async function partesDe(l: LecturaFormato, dias: Eleccion): Promise<Parte[]> {
+  if ('complemento' in l) {
+    const columnas = columnasComplemento(l.formato, dias.foto!, l.complemento);
+    return [{ tipo: l.formato, nombre: COMPLEMENTOS[l.formato].archivo, gzip: await comprimir(JSON.stringify(columnas)), dias: [dias.foto!] }];
+  }
+  if (l.formato === 'plantas') {
+    const plantas = l.lectura;
+    return armarPartes('plantas', dias.plantas, s => inventarioDeDias(plantas.columnas, s));
+  }
+  const lectura = l.lectura;
+  return [
+    ...await armarPartes('inventario', dias.inventario, s => inventarioDeDias(lectura.columnas, s)),
+    ...(lectura.transitos ? await armarPartes('transitos', dias.transitos, s => transitosDeDias(lectura.transitos!.columnas, s)) : []),
+    ...(lectura.tablas ? await armarPartes('transitos_tablas', dias.tablas, s => tablasDeDias(lectura.tablas!.columnas, s)) : []),
+    ...(lectura.plantas ? await armarPartes('plantas', dias.plantas, s => inventarioDeDias(lectura.plantas!.columnas, s)) : []),
+  ];
+}
+
 async function subir(archivo: File | undefined) {
   if (subiendo || !archivo) return;
   subiendo = true;
-  botonSubir.disabled = true;
+  pintarFormatos();
   let problema = '', listo = '', cancelado = false;
   const guardadas: string[] = [];
   try {
@@ -288,17 +502,16 @@ async function subir(archivo: File | undefined) {
       leerEnSegundoPlano(archivo, f => avance(`Leyendo ${archivo.name}… ${Math.round(f * 100)} %`, '', f)),
       diasGuardados(),
     ]);
-    avance(`Revisa lo que se va a guardar de ${archivo.name}…`);
-    const dias = await revisar(archivo.name, lectura, guardados);
+    const formato = lectura.formato;
+    const aviso = pedido && pedido !== formato ? `Lo subiste con el botón de «${nombreFormato(pedido)}», pero este archivo es «${nombreFormato(formato)}»: se guarda como «${nombreFormato(formato)}». Si no es lo que querías, cancela.` : '';
+    avance(`Revisa lo que se va a guardar de ${archivo.name} (${nombreFormato(formato)})…`);
+    const dias = 'complemento' in lectura ? await revisarComplemento(archivo.name, lectura.formato, lectura.complemento, guardados.columnas, aviso)
+      : lectura.formato === 'plantas' ? await revisarPlantas(archivo.name, lectura.lectura, guardados.plantas, aviso)
+        : await revisar(archivo.name, lectura.lectura, guardados, aviso);
     if (!dias) cancelado = true;
     else {
       avance('Preparando los datos…');
-      const partes = [
-        ...await armarPartes('inventario', dias.inventario, s => inventarioDeDias(lectura.columnas, s)),
-        ...(lectura.transitos ? await armarPartes('transitos', dias.transitos, s => transitosDeDias(lectura.transitos!.columnas, s)) : []),
-        ...(lectura.tablas ? await armarPartes('transitos_tablas', dias.tablas, s => tablasDeDias(lectura.tablas!.columnas, s)) : []),
-        ...(lectura.plantas ? await armarPartes('plantas', dias.plantas, s => inventarioDeDias(lectura.plantas!.columnas, s)) : []),
-      ];
+      const partes = await partesDe(lectura, dias);
       for (const [i, p] of partes.entries()) {
         avance(`Subiendo ${p.nombre} (parte ${i + 1} de ${partes.length})…`, '', i / partes.length);
         const respuesta = await fetch(`/api/inventario/cargar/${p.tipo}`, {
@@ -310,26 +523,23 @@ async function subir(archivo: File | undefined) {
         if (!respuesta.ok) { problema = `${cuerpo.error || 'no se pudo guardar.'}${guardadas.length ? ` Sí quedaron guardados: ${guardadas.join(', ')}.` : ''}`; break; }
         guardadas.push(p.nombre);
       }
-      if (!problema) {
-        listo = 'Datos guardados correctamente.';
-      }
+      if (!problema) listo = `Se guardó ${archivo.name} como «${nombreFormato(formato)}».`;
     }
   } catch (error) {
     problema = error instanceof TypeError ? SIN_CONEXION : (error as Error).message;
   } finally {
     subiendo = false;
-    botonSubir.disabled = false;
-    // El foco vuelve al botón (se había deshabilitado mientras tenía el foco).
-    if (!document.activeElement || document.activeElement === document.body) botonSubir.focus();
+    pedido = null;
     entradaArchivo.value = '';
   }
   await refrescar();
   if (!cancelado) recargarVistas();
   if (problema) avance(`No se guardó ${archivo.name}: ${problema}`, 'error');
   else if (cancelado) avance(`No se guardó nada de ${archivo.name}: cancelaste la revisión.`, 'ok');
-  else if (listo) progreso.hidden = true;
+  else if (listo) avance(listo, 'ok');
 }
-botonSubir.addEventListener('click', () => entradaArchivo.click());
 entradaArchivo.addEventListener('change', () => void subir(entradaArchivo.files?.[0]));
+// Si se abre el selector y se cierra sin elegir archivo, el próximo archivo no queda atado a ese botón.
+entradaArchivo.addEventListener('cancel', () => { pedido = null; });
 
 void refrescar();

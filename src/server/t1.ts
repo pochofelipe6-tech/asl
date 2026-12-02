@@ -16,6 +16,8 @@ import { ESQUEMA_TRANSITOS, validarColumnasTransitos } from '../shared/transitos
 import type { ColumnasTransitos } from '../shared/transitos.ts';
 import { ESQUEMA_TABLAS_TRANSITOS, validarColumnasTablas } from '../shared/transitos-tablas.ts';
 import type { ColumnasTablasTransitos } from '../shared/transitos-tablas.ts';
+import { ESQUEMA_COMPLEMENTO, TIPOS_COMPLEMENTO, validarColumnasComplemento } from '../shared/formatos-carga.ts';
+import type { ColumnasComplemento } from '../shared/formatos-carga.ts';
 
 // Rutas de datos de los módulos de Comando Central. Todas guardan en public.t1_cargas (ver src/server/cargas.ts).
 interface UsuarioSesion { sub: string; nombre: string }
@@ -69,13 +71,16 @@ export const rutasInventario = (pool: pg.Pool | null, sesion: Sesion) => {
     transitos: { validar: validarColumnasTransitos, dias: (d: ColumnasTransitos) => d.fecha, esquema: ESQUEMA_TRANSITOS },
     // Las demás tablas de la hoja Tránsitos; las que no tienen fecha van en el día 0 (se reemplazan con la más reciente).
     transitos_tablas: { validar: validarColumnasTablas, dias: (d: ColumnasTablasTransitos) => d.fecha, esquema: ESQUEMA_TABLAS_TRANSITOS },
+    // Lo que el reporte buscaba en otros archivos (Capacidades País, Inventario Fiscal, Preventa, 4. Tránsitos): una foto
+    // por día, desde el que vale (src/shared/formatos-carga.ts).
+    ...Object.fromEntries(TIPOS_COMPLEMENTO.map(t => [t, { validar: validarColumnasComplemento(t), dias: (d: ColumnasComplemento) => d.fecha, esquema: ESQUEMA_COMPLEMENTO }])),
   });
   router.get('/historial', async (_req, res) => {
     if (!pool) { res.status(503).json({ error: 'Configura la conexión de Supabase para consultar el inventario.' }); return; }
     try {
       const { rows } = await pool.query(
         `select tipo, archivo, filas, to_char(desde, 'YYYY-MM-DD') as desde, to_char(hasta, 'YYYY-MM-DD') as hasta, usuario_nombre, creado_en
-           from public.t1_cargas where tipo in ('inventario', 'plantas', 'transitos', 'transitos_tablas') order by creado_en desc, id desc limit 200`);
+           from public.t1_cargas where tipo = any($1) order by creado_en desc, id desc limit 200`, [['inventario', 'plantas', 'transitos', 'transitos_tablas', ...TIPOS_COMPLEMENTO]]);
       res.json({ cargas: rows });
     } catch (error) {
       if ((error as { code?: string }).code === '42P01') { res.json({ cargas: [] }); return; }

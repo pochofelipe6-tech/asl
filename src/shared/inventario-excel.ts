@@ -30,7 +30,7 @@ export interface LecturaExcelInventario extends LecturaInventario {
 const normal = (s: unknown) => String(s ?? '').normalize('NFD').replace(/[̀-ͯ]/g, '').trim().toLowerCase();
 
 /** Hojas del libro: nombre (sin tildes ni mayúsculas) → parte del ZIP. */
-async function hojasDelLibro(archivo: Blob, partes: Map<string, EntradaZip>): Promise<Map<string, EntradaZip>> {
+export async function hojasDelLibro(archivo: Blob, partes: Map<string, EntradaZip>): Promise<Map<string, EntradaZip>> {
   const libro = partes.get('xl/workbook.xml'), rels = partes.get('xl/_rels/workbook.xml.rels');
   const hojas = new Map<string, EntradaZip>();
   if (!libro || !rels) return hojas;
@@ -44,19 +44,23 @@ async function hojasDelLibro(archivo: Blob, partes: Map<string, EntradaZip>): Pr
   return hojas;
 }
 
-async function compartidos(archivo: Blob, partes: Map<string, EntradaZip>): Promise<string[]> {
+export async function compartidos(archivo: Blob, partes: Map<string, EntradaZip>): Promise<string[]> {
   const parte = partes.get('xl/sharedStrings.xml');
   return parte ? textosCompartidos(await textoEntrada(archivo, parte)) : [];
 }
 
 // ---------- Excel de datos del ZEXI ----------
 
-async function leerDatosZexi(archivo: Blob, partes: Map<string, EntradaZip>, hojas: Map<string, EntradaZip>, alAvance?: (f: number) => void): Promise<LecturaExcelInventario> {
+/**
+ * Con plantas, el archivo «2.1. Plantas»: su hoja ZEXI tiene las mismas columnas pero es de las plantas (sin regional):
+ * se guarda entera, sin capacidades ni la hoja Tránsitos.
+ */
+async function leerDatosZexi(archivo: Blob, partes: Map<string, EntradaZip>, hojas: Map<string, EntradaZip>, alAvance?: (f: number) => void, plantas = false): Promise<LecturaExcelInventario> {
   const textos = await compartidos(archivo, partes);
-  const capsParte = hojas.get('capacidades');
+  const capsParte = plantas ? undefined : hojas.get('capacidades');
   const caps = capsParte ? tablaCapacidades(await textoEntrada(archivo, capsParte), textos) : { porCd: new Map<string, number>(), cdDeCentro: new Map<string, string>() };
   const zexi = hojas.get('zexi')!;
-  const transitos = hojas.get('transitos');
+  const transitos = plantas ? undefined : hojas.get('transitos');
   const pesoZexi = transitos ? zexi.tamano / (zexi.tamano + transitos.tamano) : 1;
 
   // Hoja ZEXI: la fila de encabezado dice qué hay en cada columna; cada fila siguiente es un registro.
@@ -70,7 +74,7 @@ async function leerDatosZexi(archivo: Blob, partes: Map<string, EntradaZip>, hoj
       const nombres = v.map(x => (typeof x === 'string' ? x : ''));
       const def: DefinicionCache = { campos: nombres.map(nombre => ({ nombre, compartidos: [] })), actualizado: null, registros: null };
       if (!esCacheInventario(def)) return;
-      armador = armadorInventario(def, caps.porCd);
+      armador = armadorInventario(def, caps.porCd, !plantas);
       const col = (n: string) => nombres.findIndex(x => normal(x) === n);
       colMaterial = col('material'); colDescripcion = col('descripcion material'); colCentro = col('ce.'); colCd = col('cd'); colRegional = col('regional');
       return;
@@ -102,7 +106,7 @@ async function leerDatosZexi(archivo: Blob, partes: Map<string, EntradaZip>, hoj
   // TD Unidades: la tabla dinámica usa su propia copia de la hoja ZEXI (la de la última vez que se actualizó en el
   // Excel), no la hoja de hoy. Se guarda esa copia resumida (por fecha, mes y CD) como una tabla más, para que la app
   // muestre lo mismo que el Excel con cualquier filtro.
-  const unidades = await unidadesDeTabla(archivo, partes, hojas.get('td unidades'));
+  const unidades = plantas ? null : await unidadesDeTabla(archivo, partes, hojas.get('td unidades'));
   if (unidades?.length && lecturaTablas) agregarTablaUnidades(lecturaTablas, unidades);
   return { ...inventario, origen: 'zexi', actualizado: null, transitos: lecturaTransitos, tablas: lecturaTablas, plantas: null };
 }
@@ -312,6 +316,15 @@ async function leerReporte(archivo: Blob, partes: Map<string, EntradaZip>, hojas
     columnas.hojaTransitos = columnas.fecha.map((d, i) => (d === lectura.hasta ? transitosLlave.get(`${columnas.centros[columnas.centro[i]]}${materiales[columnas.material[i]]}`) ?? 0 : null));
   }
   return { ...lectura, origen: 'reporte', actualizado: def.actualizado, transitos: null, tablas: null, plantas: lecturaPlantas };
+}
+
+/** El inventario de las plantas del archivo «2.1. Plantas» (su hoja ZEXI, entera). */
+export async function leerPlantasExcel(archivo: Blob, alAvance?: (fraccion: number) => void): Promise<LecturaInventario> {
+  const partes = new Map((await entradasZip(archivo)).map(e => [e.nombre, e]));
+  const hojas = await hojasDelLibro(archivo, partes);
+  if (!hojas.has('zexi')) throw new Error('El archivo de plantas no trae la hoja ZEXI.');
+  const { columnas, filas, desde, hasta, vacios, otrasRegionales, capacidades } = await leerDatosZexi(archivo, partes, hojas, alAvance, true);
+  return { columnas, filas, desde, hasta, vacios, otrasRegionales, capacidades };
 }
 
 /** Lee el inventario del Excel. alAvance recibe la fracción leída (0 a 1). */

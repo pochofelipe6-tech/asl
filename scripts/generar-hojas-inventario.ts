@@ -10,6 +10,7 @@ import type { Celda, Valor } from './libro-excel.ts';
 import { compararItems, normal } from '../src/shared/pivote.ts';
 import { MESES } from '../src/shared/t1.ts';
 import { formatoExcel } from '../src/shared/formato-excel.ts';
+import { create } from 'node:domain';
 
 const ruta = process.argv[2] ?? 'D:/3.1. Inventario Regional Norte H2 2026.xlsx';
 const libro = await abrirLibro(ruta);
@@ -445,3 +446,4 @@ const lineas = [
 writeFileSync('src/shared/hojas-inventario-definiciones.ts', lineas.join('\n'));
 console.log(`Listo: ${salida.hojas.length} hojas, ${salida.hojas.reduce<number>((s, h) => s + (h as { tablas: unknown[] }).tablas.length, 0)} tablas.`);
 for (const a of avisos) console.log(`Aviso: ${a}`);
+  

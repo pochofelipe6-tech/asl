@@ -1646,6 +1646,37 @@ function validarColumnasTablas(datos) {
   return null;
 }
 
+// src/shared/formatos-carga.ts
+var COMPLEMENTOS = {
+  capacidades: { archivo: "Capacidades Pa\xEDs", hoja: "Capacidades", clave: 2, valor: 5, columnas: "C (CD) y F (capacidad)", que: "Capacidad de cada CD (hoja Ocupaci\xF3n)", unidad: "hl" },
+  inventario_fiscal: { archivo: "Inventario Fiscal \u2013 Regional Norte", hoja: "Base", clave: 3, valor: 4, columnas: "D (CD) y E (fecha)", que: "Fecha del \xFAltimo inventario de cada CD (hoja Ocupaci\xF3n)", unidad: "fecha" },
+  preventa_cd: { archivo: "Preventa Regional Norte", hoja: "Preventa x Canal", clave: 1, valor: 3, columnas: "B (CD) y D (preventa)", que: "Preventa de cada CD (hoja Ocupaci\xF3n)", unidad: "hl" },
+  transitos_llave: { archivo: "4. Tr\xE1nsitos Regional Norte", hoja: "Tr\xE1nsitos", clave: 0, valor: 1, columnas: "A (llave Ce.+Material) y B (Hl)", que: "Tr\xE1nsitos de cada llave (hoja Llave TSO)", unidad: "hl" }
+};
+var TIPOS_COMPLEMENTO = Object.keys(COMPLEMENTOS);
+var FORMATOS = [
+  { formato: "zexi", archivo: "1.1. Datos ZEXI", que: "Inventario de todas las pesta\xF1as, hoja Tr\xE1nsitos y TD Unidades" },
+  { formato: "plantas", archivo: "2.1. Plantas", que: "Inventario de las plantas (pesta\xF1a Plantas)" },
+  { formato: "transitos_llave", archivo: COMPLEMENTOS.transitos_llave.archivo, que: COMPLEMENTOS.transitos_llave.que },
+  { formato: "capacidades", archivo: COMPLEMENTOS.capacidades.archivo, que: COMPLEMENTOS.capacidades.que },
+  { formato: "inventario_fiscal", archivo: COMPLEMENTOS.inventario_fiscal.archivo, que: COMPLEMENTOS.inventario_fiscal.que },
+  { formato: "preventa_cd", archivo: COMPLEMENTOS.preventa_cd.archivo, que: COMPLEMENTOS.preventa_cd.que }
+];
+var MAX_FILAS_COMPLEMENTO = 5e4;
+var ESQUEMA_COMPLEMENTO = { filas: ["fecha", "clave", "valor"] };
+function validarColumnasComplemento(tipo) {
+  return (datos) => {
+    const d = datos;
+    if (!d || d.tipo !== tipo || d.version !== 1) return "El tipo de archivo no coincide.";
+    const n = d.fecha?.length ?? 0;
+    if (n < 1 || n > MAX_FILAS_COMPLEMENTO) return "Las columnas no son v\xE1lidas.";
+    if (!Array.isArray(d.fecha) || !d.fecha.every((x) => Number.isInteger(x) && x > 0)) return "Las fechas no son v\xE1lidas.";
+    if (!Array.isArray(d.clave) || d.clave.length !== n || !d.clave.every((x) => typeof x === "string" && x.length > 0 && x.length <= 200)) return "Las claves no son v\xE1lidas.";
+    if (!Array.isArray(d.valor) || d.valor.length !== n || !d.valor.every((x) => typeof x === "number" && Number.isFinite(x))) return "Los valores no son v\xE1lidos.";
+    return null;
+  };
+}
+
 // src/server/t1.ts
 var rutasT1 = (pool, sesion) => rutasCargas(pool, sesion, "Seguimiento T1", {
   atct: {
@@ -1681,7 +1712,10 @@ var rutasInventario = (pool, sesion) => {
     plantas: { validar: validarColumnasInventario, dias: (d) => d.fecha, esquema: ESQUEMA_INVENTARIO },
     transitos: { validar: validarColumnasTransitos, dias: (d) => d.fecha, esquema: ESQUEMA_TRANSITOS },
     // Las demás tablas de la hoja Tránsitos; las que no tienen fecha van en el día 0 (se reemplazan con la más reciente).
-    transitos_tablas: { validar: validarColumnasTablas, dias: (d) => d.fecha, esquema: ESQUEMA_TABLAS_TRANSITOS }
+    transitos_tablas: { validar: validarColumnasTablas, dias: (d) => d.fecha, esquema: ESQUEMA_TABLAS_TRANSITOS },
+    // Lo que el reporte buscaba en otros archivos (Capacidades País, Inventario Fiscal, Preventa, 4. Tránsitos): una foto
+    // por día, desde el que vale (src/shared/formatos-carga.ts).
+    ...Object.fromEntries(TIPOS_COMPLEMENTO.map((t) => [t, { validar: validarColumnasComplemento(t), dias: (d) => d.fecha, esquema: ESQUEMA_COMPLEMENTO }]))
   });
   router.get("/historial", async (_req, res) => {
     if (!pool) {
@@ -1691,7 +1725,8 @@ var rutasInventario = (pool, sesion) => {
     try {
       const { rows } = await pool.query(
         `select tipo, archivo, filas, to_char(desde, 'YYYY-MM-DD') as desde, to_char(hasta, 'YYYY-MM-DD') as hasta, usuario_nombre, creado_en
-           from public.t1_cargas where tipo in ('inventario', 'plantas', 'transitos', 'transitos_tablas') order by creado_en desc, id desc limit 200`
+           from public.t1_cargas where tipo = any($1) order by creado_en desc, id desc limit 200`,
+        [["inventario", "plantas", "transitos", "transitos_tablas", ...TIPOS_COMPLEMENTO]]
       );
       res.json({ cargas: rows });
     } catch (error) {

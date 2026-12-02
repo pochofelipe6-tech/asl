@@ -4,6 +4,8 @@ import { DIAS_SEMANA, MESES, diaDeIso, fechaDeDia, isoDeDia } from '../shared/t1
 import type { ColumnasInventario } from '../shared/inventario';
 import type { ColumnasTransitos } from '../shared/transitos';
 import type { ColumnasTablasTransitos } from '../shared/transitos-tablas';
+import { TIPOS_COMPLEMENTO } from '../shared/formatos-carga';
+import type { ColumnasComplemento, ComplementosGuardados, TipoComplemento } from '../shared/formatos-carga';
 
 export const SIN_CONEXION = 'Sin conexión con el servidor. Revisa tu red e inténtalo de nuevo.';
 
@@ -34,12 +36,20 @@ export function crear<K extends keyof HTMLElementTagNameMap>(etiqueta: K, clase?
 /** Lo que dice el servidor de lo guardado: todas las cargas juntas y la última. */
 export interface CargaInventario { archivo: string; filas: number; desde: string; hasta: string; usuario_nombre: string | null; creado_en: string; cargas?: number }
 
-export async function consultarEstados(): Promise<{ inventario: CargaInventario | null; transitos: CargaInventario | null; tablas: CargaInventario | null; plantas: CargaInventario | null }> {
+export interface EstadosInventario {
+  inventario: CargaInventario | null; transitos: CargaInventario | null; tablas: CargaInventario | null; plantas: CargaInventario | null;
+  /** Los archivos que se guardan como foto (Capacidades País, Inventario Fiscal, Preventa, 4. Tránsitos). */
+  complementos: Record<TipoComplemento, CargaInventario | null>;
+}
+export async function consultarEstados(): Promise<EstadosInventario> {
   const respuesta = await fetch('/api/inventario/estado');
   if (respuesta.status === 401) { location.replace('/'); throw new Error('La sesión terminó.'); }
   const cuerpo = await respuesta.json().catch(() => ({}));
   if (!respuesta.ok) throw new Error(cuerpo.error || 'No se pudo consultar el inventario.');
-  return { inventario: cuerpo.inventario ?? null, transitos: cuerpo.transitos ?? null, tablas: cuerpo.transitos_tablas ?? null, plantas: cuerpo.plantas ?? null };
+  return {
+    inventario: cuerpo.inventario ?? null, transitos: cuerpo.transitos ?? null, tablas: cuerpo.transitos_tablas ?? null, plantas: cuerpo.plantas ?? null,
+    complementos: Object.fromEntries(TIPOS_COMPLEMENTO.map(t => [t, cuerpo[t] ?? null])) as Record<TipoComplemento, CargaInventario | null>,
+  };
 }
 export async function consultarEstado(): Promise<CargaInventario | null> {
   return (await consultarEstados()).inventario;
@@ -55,7 +65,16 @@ export const pedirDatos = (carga: CargaInventario) => pedirColumnas<ColumnasInve
 export const pedirTransitos = (carga: CargaInventario) => pedirColumnas<ColumnasTransitos>('transitos', carga);
 export const pedirTablas = (carga: CargaInventario) => pedirColumnas<ColumnasTablasTransitos>('transitos_tablas', carga);
 export const pedirPlantas = (carga: CargaInventario) => pedirColumnas<ColumnasInventario>('plantas', carga);
-async function pedirColumnas<T>(tipo: 'inventario' | 'plantas' | 'transitos' | 'transitos_tablas', carga: CargaInventario): Promise<T> {
+export const pedirComplemento = (tipo: TipoComplemento, carga: CargaInventario) => pedirColumnas<ColumnasComplemento>(tipo, carga);
+/** Todos los archivos guardados como foto (los que fallan quedan sin datos: la página funciona con lo demás). */
+export async function pedirComplementos(estados: EstadosInventario): Promise<ComplementosGuardados> {
+  const lista = await Promise.all(TIPOS_COMPLEMENTO.map(async t => {
+    const c = estados.complementos[t];
+    return [t, c ? await pedirComplemento(t, c).catch(() => null) : null] as const;
+  }));
+  return Object.fromEntries(lista);
+}
+async function pedirColumnas<T>(tipo: 'inventario' | 'plantas' | 'transitos' | 'transitos_tablas' | TipoComplemento, carga: CargaInventario): Promise<T> {
   const ruta = `/api/inventario/datos/${tipo}`;
   const url = `${ruta}?v=${encodeURIComponent(carga.creado_en)}`;
   const almacen = 'caches' in window ? await caches.open(ALMACEN).catch(() => null) : null;
