@@ -69,3 +69,7 @@ html:not([data-tema="claro"]) .cd-formato[data-estado="falta"] small{color:#ffd1
 .cd-rev-formato{display:grid;gap:4px;padding:10px 14px;border:1px solid #ffd10059;border-radius:12px;background:var(--fm-velo-2)}
 .cd-rev-formato p{margin:0}
 .cd-rev-formato-nombre{color:var(--fm-texto);font-size:14.5px}
+/* Ventana de revisión: cómo se convirtió el archivo de Plantas al formato original. */
+.cd-rev-conversion{display:grid;gap:4px;margin:0;padding:10px 14px 10px 30px;border:1px solid var(--fm-borde);border-radius:12px;color:var(--fm-texto);font-size:13.5px;font-weight:600;line-height:1.45}
+.cd-rev-conversion li[data-tipo="aviso"]{color:#8a6600}
+html:not([data-tema="claro"]) .cd-rev-conversion li[data-tipo="aviso"]{color:#ffd100}

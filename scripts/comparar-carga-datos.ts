@@ -65,7 +65,7 @@ const cerca = (a: unknown, b: unknown) => (typeof a === 'number' && typeof b ===
   for (let i = 0; i < Math.min(app.length, filasExcel.length); i++) {
     COLUMNAS_ZEXI.forEach((c, k) => {
       const e = filasExcel[i][k], a = app[i][k];
-      const vacio = (x: unknown) => x === null || x === undefined || x === '';
+      const vacio = (x: unknown) => x === null || x === undefined || String(x).trim() === '' || String(x).trim() === '-';
       if (cerca(e, a) || (vacio(e) && vacio(a)) || (vacio(e) && a === 0) || (e === 0 && vacio(a))) return;
       porColumna.set(`${c.letra} ${c.titulo}`, (porColumna.get(`${c.letra} ${c.titulo}`) ?? 0) + 1);
       if (errores.length < 12) errores.push(`fila ${i + 1} (${app[i][1]} ${app[i][3]}) ${c.letra} ${c.titulo}: Excel ${e}, app ${a}`);
@@ -107,7 +107,7 @@ if (!process.argv.some(a => a.startsWith('--datos='))) {
     for (let i = 0; i < Math.min(app.length, filasEx.length); i++) {
       for (let k = 0; k < Math.min(columnas.length, 8); k++) {
         const e = filasEx[i][k], a = app[i]?.[k];
-        const vacio = (x: unknown) => x === null || x === undefined || x === '';
+        const vacio = (x: unknown) => x === null || x === undefined || String(x).trim() === '' || String(x).trim() === '-';
         if (cerca(e, a) || (vacio(e) && vacio(a)) || (typeof e === 'number' && typeof a === 'number' && Math.abs(e - a) < 1e-6)) continue;
         distintas++;
         if (ejemplos.length < 3) ejemplos.push(`fila ${i + 4} ${columnas[k]}: Excel ${e}, app ${a}`);

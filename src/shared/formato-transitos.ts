@@ -1,0 +1,162 @@
+// El archivo de tránsitos llega como la hoja DATA del «4. Tránsitos Regional Norte»: un viaje por fila, sin la fila de
+// títulos, en «Hoja1», con textos con espacios, errores (#N/D) y los HL redondeados a entero (es una copia de lo que se
+// ve). El reporte 3.1 no leía esa hoja sino su resumen (hoja «Tránsitos»: Llave → Total HL). Aquí se convierte a ese
+// resumen: por cada llave (Ce. destino + Material) se suman los HL de sus viajes con todos sus decimales (Cantidad × HL
+// por unidad). Si a una fila le falta el HL por unidad, se saca de los cc (cc / 100000) o de lo ya guardado (CC del
+// material).
+// También llega el listado de SAP del que sale la hoja DATA («Listado de tránsitos intercompañías»: texto con
+// tabulaciones guardado como .XLS, con encabezados de SAP, filas vacías y cantidades «86,400.000»). No trae HL: se
+// calcula con el CC de cada material (de lo guardado o de la descripción: «330cc», «1.5L»), como el Excel: Cantidad ×
+// CC / 100000 (en litros, Cantidad / 30 × CC / 100000; sin CC, litros / 100).
+// Sirve en el navegador (inventario-worker) y en Node (pruebas).
+import type { ValorCelda } from './hoja-xml.ts';
+import type { LecturaComplemento } from './formatos-carga.ts';
+import type { ReferenciasPlantas } from './formato-plantas.ts';
+
+/** Columnas de la hoja DATA que se usan (A, B, E, K, N, X, Y, AA). */
+const COL = { llave: 0, material: 1, fecha: 4, cantidad: 10, destino: 13, cc: 23, hlUnidad: 24, hl: 26 } as const;
+const CENTRO = /^[A-Z]{2}\d{2}$/i;
+const texto = (x: unknown) => String(x ?? '').replace(/\s+/g, ' ').trim();
+const cifra = (x: unknown): number | null => {
+  if (typeof x === 'number' && Number.isFinite(x)) return x;
+  const t = texto(x);
+  if (!t || t === '-' || t.startsWith('#')) return null;
+  const n = Number(/^-?\d{1,3}(\.\d{3})*(,\d+)?$/.test(t) ? t.replace(/\./g, '').replace(',', '.') : t.replace(/,/g, ''));
+  return Number.isFinite(n) ? n : null;
+};
+
+/** ¿Es una fila de viaje de la hoja DATA? (la llave es el Ce. destino + el material, y trae cantidad). */
+function esViaje(v: readonly ValorCelda[]): boolean {
+  const destino = texto(v[COL.destino]), material = texto(v[COL.material]);
+  return CENTRO.test(destino) && material !== '' && texto(v[COL.llave]).toUpperCase() === `${destino}${material}`.toUpperCase() && cifra(v[COL.cantidad]) !== null;
+}
+
+/** ¿Estas filas (las primeras de una hoja) son de la hoja DATA del archivo de tránsitos? */
+export function sonFilasTransitos(primeras: readonly (readonly ValorCelda[])[]): boolean {
+  return primeras.slice(0, 12).some(esViaje);
+}
+
+/** Convierte los viajes al resumen Llave → Total HL (en el orden en que aparece cada llave). */
+export function convertirFilasTransitos(crudas: readonly (readonly ValorCelda[])[], refs: ReferenciasPlantas | null = null): LecturaComplemento {
+  const totales = new Map<string, number>();
+  const fechas = new Set<number>();
+  const c: NonNullable<LecturaComplemento['conversion']> = { filas: 0, descartadas: 0, limpiadas: 0, redondeadas: 0, completadas: {}, sinFactor: 0, fechas: [], origen: 'data' };
+  for (const v of crudas) {
+    if (!esViaje(v)) { if (v.some(x => texto(x) !== '')) c.descartadas++; continue; }
+    c.filas++;
+    for (const x of v) if (typeof x === 'string' && (x !== x.trim() || /^\s*#/.test(x))) c.limpiadas++;
+    const llave = texto(v[COL.llave]).toUpperCase();
+    const cantidad = cifra(v[COL.cantidad]) ?? 0;
+    let hlUnidad = cifra(v[COL.hlUnidad]);
+    if (!(hlUnidad && hlUnidad > 0)) {
+      const cc = cifra(v[COL.cc]);
+      const guardado = refs?.materiales[texto(v[COL.material])]?.cc;
+      if (cc && cc > 0) { hlUnidad = cc / 100000; c.completadas['HL por unidad (de los cc)'] = (c.completadas['HL por unidad (de los cc)'] ?? 0) + 1; }
+      else if (guardado && guardado > 0) { hlUnidad = guardado / 100000; c.completadas['HL por unidad (de lo guardado)'] = (c.completadas['HL por unidad (de lo guardado)'] ?? 0) + 1; }
+      else { hlUnidad = 0; c.sinFactor++; }
+    }
+    const hl = cantidad * hlUnidad;
+    const hlArchivo = cifra(v[COL.hl]);
+    if (hlArchivo !== null && Math.abs(hlArchivo - hl) > 1e-9 && Math.abs(hlArchivo - hl) <= 0.5 + 1e-9) c.redondeadas++;
+    totales.set(llave, (totales.get(llave) ?? 0) + hl);
+    const fecha = cifra(v[COL.fecha]);
+    if (fecha && fecha > 20000 && fecha < 80000) fechas.add(Math.floor(fecha));
+  }
+  c.fechas = [...fechas].sort((a, b) => a - b);
+  return {
+    valores: [...totales].map(([clave, valor]) => ({ clave, valor })),
+    titulo: 'Total HL (Cantidad × HL por unidad)',
+    repetidas: 0, fechaArchivo: c.fechas.length === 1 ? c.fechas[0] : null, canal: null,
+    conversion: c,
+  };
+}
+
+// ---------- Listado de SAP («Listado de tránsitos intercompañías») ----------
+
+/** Las filas de un archivo de texto con tabulaciones (SAP lo guarda en UTF-16 con extensión .XLS). */
+export function filasDeTexto(datos: ArrayBuffer): string[][] {
+  const b = new Uint8Array(datos);
+  const utf16 = (b[0] === 0xff && b[1] === 0xfe) || (b.length > 3 && b[1] === 0 && b[3] === 0);
+  const textoArchivo = new TextDecoder(utf16 ? 'utf-16le' : 'utf-8').decode(b).replace(/^\uFEFF/, '');
+  return textoArchivo.split(/\r?\n/).map(l => l.split('\t'));
+}
+
+/** Posiciones de la fila de títulos del listado (MATERIAL, No ENTREGA, FECHA S.M., DESTINO, LOTE, CANTIDAD, UMB…). */
+function titulosListado(filas: readonly (readonly ValorCelda[])[]): { fila: number; col: Record<string, number> } | null {
+  for (let i = 0; i < Math.min(40, filas.length); i++) {
+    const t = filas[i].map(x => texto(x).toLowerCase());
+    if (!['material', 'no entrega', 'destino', 'cantidad'].every(n => t.includes(n))) continue;
+    return { fila: i, col: { material: t.indexOf('material'), descripcion: t.indexOf('descripcion'), entrega: t.indexOf('no entrega'), fecha: t.indexOf('fecha s.m.'), destino: t.indexOf('destino'), lote: t.indexOf('lote'), cantidad: t.indexOf('cantidad'), um: t.indexOf('umb') } };
+  }
+  return null;
+}
+
+/** ¿Es el listado de SAP de tránsitos? */
+export function esListadoTransitos(filas: readonly (readonly ValorCelda[])[]): boolean {
+  return titulosListado(filas) !== null;
+}
+
+const FECHA_SAP = /^(\d{2})\.(\d{2})\.(\d{4})$/;
+const diaSap = (x: unknown): number | null => {
+  if (typeof x === 'number') return x > 20000 && x < 80000 ? Math.floor(x) : null;
+  const m = texto(x).match(FECHA_SAP) ?? texto(x).match(/^(\d{1,2})\/(\d{1,2})\/(\d{4})$/);
+  return m ? Math.round(Date.UTC(Number(m[3]), Number(m[2]) - 1, Number(m[1])) / 86_400_000) + 25_569 : null;
+};
+/** Cantidad de SAP: «86,400.000» (coma de miles, punto decimal) o número. */
+const cantidadSap = (x: unknown): number | null => {
+  if (typeof x === 'number' && Number.isFinite(x)) return x;
+  const t = texto(x);
+  return /^-?[\d,]*\.?\d+$/.test(t) && /\d/.test(t) ? Number(t.replace(/,/g, '')) : null;
+};
+/** CC de la descripción («Poker Lta 330cc X 6» → 330; «Pony Malta Pet 1.5LX 6» → 1500; «Barril 30L» → 30000). */
+function ccDeDescripcion(d: string): number | null {
+  const cc = d.match(/(\d+(?:[.,]\d+)?)\s*cc/i);
+  if (cc) return Number(cc[1].replace(',', '.'));
+  // «1.5LX 6»: después de la L puede venir la X de la presentación.
+  const l = d.match(/(\d+(?:[.,]\d+)?)\s*l(?![a-wyz])/i);
+  return l ? Number(l[1].replace(',', '.')) * 1000 : null;
+}
+
+/**
+ * Convierte el listado de SAP al resumen Llave → Total HL: la llave es el centro destino (DESTINO sin la «I»:
+ * IAV29 → AV29) + el material; el HL, la cantidad × CC / 100000 (en litros, litros / 100).
+ */
+export function convertirListadoTransitos(filas: readonly (readonly ValorCelda[])[], refs: ReferenciasPlantas | null = null): LecturaComplemento {
+  const t = titulosListado(filas);
+  if (!t) throw new Error('El archivo no es el listado de tránsitos de SAP.');
+  const totales = new Map<string, number>();
+  const fechas = new Set<number>();
+  const c: NonNullable<LecturaComplemento['conversion']> = { filas: 0, descartadas: 0, limpiadas: 0, redondeadas: 0, completadas: {}, sinFactor: 0, fechas: [], origen: 'sap' };
+  const completada = (dato: string) => { c.completadas[dato] = (c.completadas[dato] ?? 0) + 1; };
+  // La fecha del listado (FECHA : 02.12.2026, arriba a la derecha).
+  let fechaListado: number | null = null;
+  for (const v of filas.slice(0, t.fila)) { const i = v.findIndex(x => /^fecha\s*:?$/i.test(texto(x))); if (i >= 0) fechaListado = v.slice(i + 1).map(diaSap).find(d => d !== null) ?? fechaListado; }
+  for (const v of filas.slice(t.fila + 1)) {
+    const material = texto(v[t.col.material]);
+    // La cantidad viene corrida una columna respecto a su título: la primera cifra después del lote.
+    const cantidad = v.slice(Math.max(t.col.lote + 1, 0), t.col.cantidad + 2).map(cantidadSap).find(x => x !== null) ?? null;
+    const destino = texto(v[t.col.destino]).toUpperCase().replace(/^I(?=[A-Z]{2}\d{2}$)/, '');
+    if (!/^\d+$/.test(material) || cantidad === null || !CENTRO.test(destino)) { if (v.some(x => texto(x) !== '')) c.descartadas++; continue; }
+    c.filas++;
+    for (const x of v) if (typeof x === 'string' && x !== '' && x !== x.trim()) c.limpiadas++;
+    const um = texto(v[t.col.um]).toUpperCase() || texto(v.find(x => /^(UN|L)$/i.test(texto(x)))).toUpperCase();
+    // Como el Excel: en litros (barriles) primero se divide entre 30 (Brr) y después se multiplica por el CC.
+    let cc = refs?.materiales[material]?.cc ?? null;
+    if (!(cc && cc > 0)) { cc = ccDeDescripcion(texto(v[t.col.descripcion])); if (cc) completada('CC (de la descripción)'); }
+    let hl: number;
+    if (cc && cc > 0) hl = (um === 'L' ? cantidad / 30 : cantidad) * (cc / 100000);
+    else if (um === 'L') hl = cantidad / 100;
+    else { c.sinFactor++; hl = 0; }
+    const llave = `${destino}${material}`;
+    totales.set(llave, (totales.get(llave) ?? 0) + hl);
+    const dia = diaSap(v[t.col.fecha]);
+    if (dia !== null) fechas.add(dia);
+  }
+  c.fechas = [...fechas].sort((a, b) => a - b);
+  return {
+    valores: [...totales].map(([clave, valor]) => ({ clave, valor })),
+    titulo: 'Total HL (Cantidad × CC / 100000)',
+    repetidas: 0, fechaArchivo: fechaListado ?? c.fechas.at(-1) ?? null, canal: null,
+    conversion: c,
+  };
+}

@@ -43,8 +43,24 @@ export interface LecturaComplemento {
   titulo: string;
   /** Filas con una clave que ya había salido (BUSCARV usa la primera): no se guardan. */
   repetidas: number;
-  /** Preventa: la fecha y el canal que tiene elegidos la tabla de la hoja Preventa x Canal. */
+  /** Preventa: la fecha y el canal que tiene elegidos la tabla de la hoja Preventa x Canal (tránsitos: la fecha de los viajes). */
   fechaArchivo: number | null; canal: string | null;
+  /** Si el archivo llegó distinto al formato que leía el 3.1 y se convirtió (p. ej. la hoja DATA de tránsitos). */
+  conversion?: {
+    /** Filas tomadas y filas sin el formato (títulos, totales, vacías) que no se usan. */
+    filas: number; descartadas: number;
+    /** Celdas con espacios de más o errores (#N/D). */
+    limpiadas: number;
+    /** Filas cuyo HL venía redondeado en el archivo. */
+    redondeadas: number;
+    completadas: Record<string, number>;
+    /** Filas sin forma de pasar a HL: cuentan 0. */
+    sinFactor: number;
+    /** Fechas de los viajes. */
+    fechas: number[];
+    /** De dónde se convirtió: la hoja DATA del archivo 4 o el listado de SAP. */
+    origen: 'data' | 'sap';
+  };
 }
 
 export const normal = (s: unknown) => String(s ?? '').normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/\s+/g, ' ').trim().toLowerCase();
@@ -114,7 +130,7 @@ export type ComplementosGuardados = Partial<Record<TipoComplemento, ColumnasComp
 /**
  * Pone en las filas del inventario lo de los archivos que se guardan como foto, desde el día de cada foto: capacidad,
  * fecha del último inventario y preventa por CD, y tránsitos por llave (la llave que no está en la foto da 0, como el
- * SI.ERROR(BUSCARV(…);0) del Excel). Los días sin foto se quedan con lo que traían. La capacidad de las plantas
+ * SI.ERROR(BUSCARV(…);0) del Excel), salvo en los días que ya traen los del reporte 3.1. Los días sin foto se quedan con lo que traían. La capacidad de las plantas
  * (Barranquilla, Atlántico) no cambia: en el Excel la hoja Ocupación no las trae y su capacidad sale del ZEXI.
  */
 export function aplicarComplementos(filas: FilaInventario[], guardados: ComplementosGuardados): FilaInventario[] {
@@ -136,7 +152,8 @@ export function aplicarComplementos(filas: FilaInventario[], guardados: Compleme
     if (inv !== undefined) f.inventarioFiscal = inv;
     const pre = x.preventa_cd?.get(cd);
     if (pre !== undefined) f.preventaRegional = pre;
-    if (x.transitos_llave) f.transitosLlave = x.transitos_llave.get(normal(`${f.centro}${f.codigo}`)) ?? 0;
+    // El día que trae sus propios tránsitos por llave (subido con el reporte 3.1) se queda con los del Excel.
+    if (x.transitos_llave && f.transitosLlave === null) f.transitosLlave = x.transitos_llave.get(normal(`${f.centro}${f.codigo}`)) ?? 0;
   }
   return filas;
 }

@@ -103,9 +103,11 @@ export class LectorHoja {
         v[col] = desescapar([...cuerpo.matchAll(/<t\b[^>]*>([\s\S]*?)<\/t>/g)].map(x => x[1]).join(''));
         continue;
       }
-      const iv = t.indexOf('<v>', finC);
+      // <v> puede traer atributos (<v xml:space="preserve"> en textos con espacios al inicio o al final).
+      const iv = t.indexOf('<v', finC);
       if (iv < 0 || iv > cierre) continue;
-      const crudo = t.slice(iv + 3, t.indexOf('</v>', iv));
+      const inicioValor = t.indexOf('>', iv) + 1;
+      const crudo = t.slice(inicioValor, t.indexOf('</v>', inicioValor));
       v[col] = tipo === 's' ? this.compartidos[Number(crudo)] ?? null
         : tipo === 'str' ? desescapar(crudo)
           : tipo === 'b' ? crudo === '1'

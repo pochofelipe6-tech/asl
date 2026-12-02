@@ -249,7 +249,7 @@ const CAMPOS = {
 } as const satisfies Record<string, readonly [string, boolean]>;
 type Campo = keyof typeof CAMPOS;
 /** Otros nombres con los que llega un campo (en la hoja ZEXI el encabezado dice «In control0cal»). */
-const ALIAS: Partial<Record<Campo, string[]>> = { inControl: ['In control0cal'] };
+const ALIAS: Partial<Record<Campo, string[]>> = { inControl: ['In control0cal'], libre: ['Libre utiliz.'], um: ['UMB'] };
 
 /** ¿Es la caché del inventario? (trae los campos obligatorios). */
 export function esCacheInventario(def: DefinicionCache): boolean {

@@ -16,7 +16,9 @@ import type { LecturaExcelInventario } from '../shared/inventario-excel';
 import { COMPLEMENTOS, FORMATOS, columnasComplemento, normal } from '../shared/formatos-carga';
 import type { FormatoPedido, LecturaComplemento, TipoComplemento } from '../shared/formatos-carga';
 import type { LecturaFormato } from '../shared/formatos-lector';
-import type { MensajeWorkerInventario } from './inventario-worker';
+import { referenciasPlantas } from '../shared/formato-plantas';
+import type { ConversionPlantas, ReferenciasPlantas } from '../shared/formato-plantas';
+import type { MensajeWorkerInventario, PedidoWorkerInventario } from './inventario-worker';
 import {
   SIN_CONEXION, cifra, consultarEstados, crear, fecha, fechaLarga, formatoMomento, hl, mesDeDia, nombreMes, pct, pedirDatos, pedirPlantas, pedirTablas, pedirTransitos, plural, porTexto,
 } from './inventario-comun';
@@ -97,24 +99,30 @@ async function refrescar() {
 }
 
 /** Días que ya tienen datos (para "solo días nuevos"), del inventario y de los tránsitos. */
-interface Guardados { inventario: Set<number>; transitos: Set<number>; tablas: Set<number>; plantas: Set<number>; columnas: ColumnasInventario | null }
+interface Guardados { inventario: Set<number>; transitos: Set<number>; tablas: Set<number>; plantas: Set<number>; columnas: ColumnasInventario | null; columnasPlantas: ColumnasInventario | null }
 async function diasGuardados(): Promise<Guardados> {
   const [inv, tr, tb, pl] = await Promise.all([carga ? pedirDatos(carga) : null, cargaTransitos ? pedirTransitos(cargaTransitos) : null, cargaTablas ? pedirTablas(cargaTablas) : null, cargaPlantas ? pedirPlantas(cargaPlantas) : null]);
-  return { inventario: new Set(inv?.fecha ?? []), transitos: new Set(tr?.fecha ?? []), tablas: new Set(tb?.fecha ?? []), plantas: new Set(pl?.fecha ?? []), columnas: inv };
+  return { inventario: new Set(inv?.fecha ?? []), transitos: new Set(tr?.fecha ?? []), tablas: new Set(tb?.fecha ?? []), plantas: new Set(pl?.fecha ?? []), columnas: inv, columnasPlantas: pl };
 }
 
 // ---------- Lectura del Excel ----------
 
-function leerEnSegundoPlano(file: File, alAvance: (fraccion: number) => void): Promise<LecturaFormato> {
+/**
+ * Lee el archivo en el trabajador. Le dice con qué botón se subió y, cuando la página lo tiene, lo ya guardado (para
+ * completar los datos que le falten al archivo de Plantas).
+ */
+function leerEnSegundoPlano(file: File, alAvance: (fraccion: number) => void, referencias: Promise<ReferenciasPlantas | null>): Promise<LecturaFormato> {
   return new Promise((resolver, rechazar) => {
     const trabajador = new Worker('/js/inventario-worker.js', { type: 'module' });
+    const mandar = (m: PedidoWorkerInventario) => trabajador.postMessage(m);
+    void referencias.catch(() => null).then(r => mandar({ referencias: r }));
     trabajador.onmessage = (e: MessageEvent<MensajeWorkerInventario>) => {
       if (e.data.avance !== undefined) { alAvance(e.data.avance); return; }
       trabajador.terminate();
       if (e.data.lectura) resolver(e.data.lectura); else rechazar(new Error(e.data.error || 'No se pudo leer el archivo.'));
     };
     trabajador.onerror = () => { trabajador.terminate(); rechazar(new Error('No se pudo leer el archivo. Verifica que sea uno de los formatos de la lista y vuelve a intentar.')); };
-    trabajador.postMessage({ file });
+    mandar({ file, pedido });
   });
 }
 
@@ -297,7 +305,7 @@ function revisar(nombre: string, lectura: LecturaExcelInventario, guardadosTodos
 
 // ---------- Ventana para el archivo de plantas ----------
 
-function revisarPlantas(nombre: string, lectura: LecturaInventario, guardados: ReadonlySet<number>, aviso: string): Promise<Eleccion | null> {
+function revisarPlantas(nombre: string, lectura: LecturaInventario, guardados: ReadonlySet<number>, aviso: string, conversion?: ConversionPlantas): Promise<Eleccion | null> {
   const todos = [...new Set(lectura.columnas.fecha)].sort((a, b) => a - b);
   const cds = [...new Set(lectura.columnas.cds)].sort(porTexto);
   const v = { soloNuevos: guardados.size > 0 };
@@ -323,13 +331,47 @@ function revisarPlantas(nombre: string, lectura: LecturaInventario, guardados: R
       seleccion.textContent = 'Con esta selección no se guarda nada: todos esos días ya tienen datos. Desmarca «Solo días que aún no tienen datos» para actualizarlos.';
     }
     zona.append(marca, delArchivo, seleccion);
-    cuerpoDialogo.replaceChildren(bloqueFormato(nombreFormato('plantas'), 'Se toma la hoja ZEXI del archivo (inventario de las plantas: PT Piso, Calidad, Bloqueado, FRC…). Alimenta la pestaña Plantas.', aviso), zona);
+    cuerpoDialogo.replaceChildren(bloqueFormato(nombreFormato('plantas'), conversion
+      ? 'El archivo llegó distinto al formato original del 2.1 y se convirtió: queda con sus 43 columnas (de Fecha a Semana), como si se hubiera pegado en la hoja ZEXI. Alimenta la pestaña Plantas.'
+      : 'Se toma la hoja ZEXI del archivo (inventario de las plantas: PT Piso, Calidad, Bloqueado, FRC…). Alimenta la pestaña Plantas.', aviso), zona);
+    if (conversion) cuerpoDialogo.append(notasConversion(conversion));
     botonGuardar.disabled = !dias.length;
     textoGuardar.textContent = dias.length ? `Guardar ${plural(dias.length, 'día de plantas', 'días de plantas')}` : 'No hay días para guardar';
   }
   elegirDias = () => ({ inventario: [], transitos: [], tablas: [], plantas: elegidos() });
   pintar();
   return abrirRevision();
+}
+
+/** Qué se hizo para dejar el archivo de Plantas en el formato original. */
+function notasConversion(c: ConversionPlantas): HTMLElement {
+  const lista = crear('ul', 'cd-rev-conversion');
+  const punto = (texto: string, aviso = false) => { const li = crear('li', undefined, texto); if (aviso) li.dataset.tipo = 'aviso'; lista.append(li); };
+  punto(c.conTitulos ? 'Las columnas se tomaron por sus títulos y se pusieron en el orden del formato original.' : 'El archivo no trae la fila de títulos: se le pusieron los del formato original (Fecha, Material, Descripción Material, Ce., Alm.…).');
+  if (c.limpiadas) punto(`Se limpiaron ${plural(c.limpiadas, 'celda', 'celdas')}: los «-» y los errores (#¡REF!) quedan en 0, y se quitaron los espacios de más.`);
+  if (c.descartadas) punto(`No se guardan ${plural(c.descartadas, 'fila', 'filas')} sin fecha, material o centro (vacías, totales u otros datos).`);
+  punto(`Se recalcularon Hl, PT Piso, Calidad, Bloqueado y Total HL con todos sus decimales (unidades ÷ Brr × CC ÷ 100.000), como las fórmulas del Excel${c.recalculadas ? `: en ${plural(c.recalculadas, 'fila venía redondeada', 'filas venían redondeadas')}` : ''}.`);
+  const completadas = Object.entries(c.completadas);
+  punto(completadas.length ? `Se completaron datos que faltaban (con el mismo archivo y con lo ya guardado): ${completadas.map(([dato, n]) => `${dato} en ${plural(n, 'fila', 'filas')}`).join(', ')}.` : 'No faltaba ningún factor (Factor, CC, CD, Canal, Categoría, Empaque).');
+  if (c.sinFactor) punto(`${plural(c.sinFactor, 'fila no tiene', 'filas no tienen')} CC ni en el archivo ni en lo guardado: quedan en 0 HL.`, true);
+  return lista;
+}
+
+/** Qué se hizo para pasar la hoja DATA de tránsitos al resumen por llave. */
+function notasConversionTransitos(c: NonNullable<LecturaComplemento['conversion']>): HTMLElement {
+  const lista = crear('ul', 'cd-rev-conversion');
+  const punto = (texto: string, aviso = false) => { const li = crear('li', undefined, texto); if (aviso) li.dataset.tipo = 'aviso'; lista.append(li); };
+  const dias = c.fechas.length > 3 ? ` con salida del ${fecha(c.fechas[0])} al ${fecha(c.fechas.at(-1)!)}` : c.fechas.length ? ` del ${c.fechas.map(fecha).join(', ')}` : '';
+  punto(`Se tomaron ${plural(c.filas, 'viaje', 'viajes')}${dias} y se sumaron por llave (Ce. destino + Material${c.origen === 'sap' ? ': DESTINO sin la «I», p. ej. IAV29 → AV29' : ''}).`);
+  punto(c.origen === 'sap'
+    ? 'El listado de SAP no trae HL: se calcula con el CC de cada producto, como el Excel (Cantidad × CC ÷ 100.000; en litros, Cantidad ÷ 30 × CC ÷ 100.000).'
+    : `El HL de cada viaje se recalculó con todos sus decimales (Cantidad × HL por unidad)${c.redondeadas ? `: en ${plural(c.redondeadas, 'fila', 'filas')} el archivo lo traía redondeado` : ''}.`);
+  if (c.limpiadas) punto(`Se limpiaron ${plural(c.limpiadas, 'celda', 'celdas')} con espacios de más o errores (#N/D).`);
+  if (c.descartadas) punto(`No se usan ${plural(c.descartadas, 'fila', 'filas')} sin el formato de viaje (encabezados de SAP, títulos, totales u otros datos).`);
+  const completadas = Object.entries(c.completadas);
+  if (completadas.length) punto(`Se completaron datos que faltaban: ${completadas.map(([dato, n]) => `${dato} en ${plural(n, 'fila', 'filas')}`).join(', ')}.`);
+  if (c.sinFactor) punto(`${plural(c.sinFactor, 'viaje no tiene', 'viajes no tienen')} CC (ni guardado ni en la descripción): cuentan 0 HL.`, true);
+  return lista;
 }
 
 // ---------- Ventana para los archivos que se guardan como foto ----------
@@ -341,7 +383,9 @@ function revisarPlantas(nombre: string, lectura: LecturaInventario, guardados: R
 function revisarComplemento(nombre: string, tipo: TipoComplemento, lectura: LecturaComplemento, inventario: ColumnasInventario | null, aviso: string): Promise<Eleccion | null> {
   const c = COMPLEMENTOS[tipo];
   const ultimoDia = carga?.hasta && carga.hasta >= '1900-01-01' ? diaDeIso(carga.hasta) : diaDeIso(new Date().toISOString().slice(0, 10));
-  const v = { dia: ultimoDia };
+  // Los tránsitos convertidos de la hoja DATA traen su fecha: valen desde ese día.
+  const diaArchivo = lectura.conversion && lectura.fechaArchivo !== null ? lectura.fechaArchivo : null;
+  const v = { dia: diaArchivo ?? ultimoDia };
   porId('cdRevisarDetalle').textContent = `${nombre} · nada se guarda hasta que confirmes.`;
   const cdsNorte = inventario ? [...new Set(inventario.cds)].sort(porTexto) : [];
   const plantas = new Set(CDS_PLANTA);
@@ -415,7 +459,7 @@ function revisarComplemento(nombre: string, tipo: TipoComplemento, lectura: Lect
     entrada.addEventListener('blur', aplicar);
     entrada.addEventListener('keydown', ev => { if (ev.key === 'Enter') { ev.preventDefault(); aplicar(); } });
     campo.append(crear('span', 't1-etiqueta', 'Vale desde el día'), entrada);
-    zona.append(campo, crear('p', 'wip-rev-nota', `Por defecto, el último día del inventario guardado (${fecha(ultimoDia)}). La app usa estos datos desde ese día hasta que subas otro archivo de este formato; los días anteriores se quedan con lo que tenían.`));
+    zona.append(campo, crear('p', 'wip-rev-nota', `Por defecto, ${diaArchivo !== null ? `la fecha de los viajes del archivo (${fecha(diaArchivo)})` : `el último día del inventario guardado (${fecha(ultimoDia)})`}. La app usa estos datos desde ese día hasta que subas otro archivo de este formato; los días anteriores se quedan con lo que tenían.`));
 
     const delArchivo = crear('p', 'wip-rev-rango');
     const enNorte = lectura.valores.filter(x => cdsNorte.some(cd => normal(cd) === normal(x.clave))).length;
@@ -428,10 +472,13 @@ function revisarComplemento(nombre: string, tipo: TipoComplemento, lectura: Lect
     seleccion.append(crear('b', undefined, 'Se guarda: '), `${c.que.replace(/ \(hoja [^)]+\)$/, '').toLowerCase()}, desde el ${fecha(v.dia)}. ${tipo === 'transitos_llave' ? 'Las llaves que no están en el archivo quedan en 0 (como en el Excel).' : 'Los CD que no están en el archivo se quedan con lo que tenían.'}`);
     zona.append(delArchivo, seleccion);
     cuerpoDialogo.replaceChildren(
-      bloqueFormato(c.archivo, `Se toma la hoja «${c.hoja}», columnas ${c.columnas}${lectura.titulo ? ` («${lectura.titulo}»)` : ''}: lo mismo que el reporte 3.1 buscaba con BUSCARV. Alimenta: ${c.que}.`, aviso),
+      bloqueFormato(c.archivo, lectura.conversion
+        ? `${lectura.conversion.origen === 'sap' ? 'El archivo es el listado de SAP «Listado de tránsitos intercompañías»' : 'El archivo llegó como la hoja DATA (un viaje por fila)'} y se convirtió al resumen que leía el reporte 3.1 (hoja «${c.hoja}»: llave → total HL). Alimenta: ${c.que}.`
+        : `Se toma la hoja «${c.hoja}», columnas ${c.columnas}${lectura.titulo ? ` («${lectura.titulo}»)` : ''}: lo mismo que el reporte 3.1 buscaba con BUSCARV. Alimenta: ${c.que}.`, aviso),
       zona,
-      tipo === 'transitos_llave' ? tablaTransitos() : tablaPorCd(),
     );
+    if (lectura.conversion) cuerpoDialogo.append(notasConversionTransitos(lectura.conversion));
+    cuerpoDialogo.append(tipo === 'transitos_llave' ? tablaTransitos() : tablaPorCd());
     botonGuardar.disabled = false;
     textoGuardar.textContent = `Guardar desde el ${fecha(v.dia)}`;
   }
@@ -498,15 +545,17 @@ async function subir(archivo: File | undefined) {
   const guardadas: string[] = [];
   try {
     avance(`Leyendo ${archivo.name}… 0 %`, '', 0);
+    const guardadosP = diasGuardados();
+    const referencias = guardadosP.then(g => referenciasPlantas(g.columnasPlantas, g.columnas));
     const [lectura, guardados] = await Promise.all([
-      leerEnSegundoPlano(archivo, f => avance(`Leyendo ${archivo.name}… ${Math.round(f * 100)} %`, '', f)),
-      diasGuardados(),
+      leerEnSegundoPlano(archivo, f => avance(`Leyendo ${archivo.name}… ${Math.round(f * 100)} %`, '', f), referencias),
+      guardadosP,
     ]);
     const formato = lectura.formato;
     const aviso = pedido && pedido !== formato ? `Lo subiste con el botón de «${nombreFormato(pedido)}», pero este archivo es «${nombreFormato(formato)}»: se guarda como «${nombreFormato(formato)}». Si no es lo que querías, cancela.` : '';
     avance(`Revisa lo que se va a guardar de ${archivo.name} (${nombreFormato(formato)})…`);
     const dias = 'complemento' in lectura ? await revisarComplemento(archivo.name, lectura.formato, lectura.complemento, guardados.columnas, aviso)
-      : lectura.formato === 'plantas' ? await revisarPlantas(archivo.name, lectura.lectura, guardados.plantas, aviso)
+      : lectura.formato === 'plantas' ? await revisarPlantas(archivo.name, lectura.lectura, guardados.plantas, aviso, lectura.conversion)
         : await revisar(archivo.name, lectura.lectura, guardados, aviso);
     if (!dias) cancelado = true;
     else {
