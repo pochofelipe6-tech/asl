@@ -7,7 +7,7 @@ import { entradasZip, recorrerTexto, textoEntrada } from './zip.ts';
 import type { EntradaZip } from './zip.ts';
 import { LectorRegistrosCache, armadorInventario, capacidadesDeHoja, esCacheInventario, leerDefinicionCache, tablaCapacidades } from './inventario.ts';
 import type { DefinicionCache, LecturaInventario } from './inventario.ts';
-import { LectorHoja, textosCompartidos } from './hoja-xml.ts';
+import { LectorHoja, formatosLibro, textosCompartidos } from './hoja-xml.ts';
 import type { ValorCelda as ValorCeldaHoja } from './hoja-xml.ts';
 import { armadorTransitos } from './transitos.ts';
 import type { LecturaTransitos } from './transitos.ts';
@@ -91,13 +91,62 @@ async function leerDatosZexi(archivo: Blob, partes: Map<string, EntradaZip>, hoj
   let lecturaTransitos: LecturaTransitos | null = null, lecturaTablas: LecturaTablas | null = null;
   if (transitos) {
     const arm = armadorTransitos(cdDeCentro, descripciones);
-    const tablas = armadorTablasTransitos();
-    const lectorT = new LectorHoja(textos, (fila, v) => { arm.agregar(fila, v); tablas.agregar(fila, v); }, 100);
+    // El fondo y la negrita de las celdas (para los bloques sin fecha, como Focos y Focos SAI).
+    const estilosXml = partes.get('xl/styles.xml');
+    const tablas = armadorTablasTransitos(estilosXml ? formatosLibro(await textoEntrada(archivo, estilosXml)) : undefined);
+    const lectorT = new LectorHoja(textos, (fila, v, estilos) => { arm.agregar(fila, v); tablas.agregar(fila, v, estilos); }, 100, true);
     await recorrerTexto(archivo, transitos, (trozo, leidos) => { lectorT.agregar(trozo); avisar(pesoZexi + (leidos / Math.max(1, transitos.tamano)) * (1 - pesoZexi)); });
     lecturaTransitos = arm.terminar();
     lecturaTablas = tablas.terminar();
   }
+  // TD Unidades: la tabla dinámica usa su propia copia de la hoja ZEXI (la de la última vez que se actualizó en el
+  // Excel), no la hoja de hoy. Se guarda esa copia resumida (por fecha, mes y CD) como una tabla más, para que la app
+  // muestre lo mismo que el Excel con cualquier filtro.
+  const unidades = await unidadesDeTabla(archivo, partes, hojas.get('td unidades'));
+  if (unidades?.length && lecturaTablas) agregarTablaUnidades(lecturaTablas, unidades);
   return { ...inventario, origen: 'zexi', actualizado: null, transitos: lecturaTransitos, tablas: lecturaTablas, plantas: null };
+}
+
+/** Nombre de la tabla con la copia de TD Unidades entre las tablas de la hoja Tránsitos. */
+export const TABLA_TD_UNIDADES = 'TD Unidades';
+interface UnidadesTabla { fecha: number; mes: string; cd: string; unidades: number; hl: number }
+/** La copia de datos de la tabla dinámica de TD Unidades, sumada por fecha, mes (el de la copia) y CD. */
+async function unidadesDeTabla(archivo: Blob, partes: Map<string, EntradaZip>, hoja: EntradaZip | undefined): Promise<UnidadesTabla[] | null> {
+  const cache = await cacheDeHoja(archivo, partes, hoja);
+  if (!cache) return null;
+  const col = (n: string) => cache.def.campos.findIndex(c => normal(c.nombre) === n);
+  const [iFecha, iMes, iCd, iUnidades, iHl] = ['fecha', 'mes', 'cd', 'total general', 'total hl'].map(col);
+  if (iFecha < 0 || iCd < 0 || iUnidades < 0 || iHl < 0) return null;
+  const dia = (v: unknown) => (typeof v === 'number' && v > 0 ? Math.floor(v) : typeof v === 'string' && /^\d{4}-\d{2}-\d{2}/.test(v) ? Math.round(Date.parse(`${v.slice(0, 10)}T00:00:00Z`) / 86_400_000) + 25_569 : null);
+  const cifra = (v: unknown) => (typeof v === 'number' && Number.isFinite(v) ? v : 0);
+  const suma = new Map<string, UnidadesTabla>();
+  const lector = new LectorRegistrosCache(cache.def, v => {
+    const fecha = dia(v[iFecha]);
+    if (fecha === null) return;
+    const mes = iMes >= 0 ? normal(v[iMes]) : '', cd = String(v[iCd] ?? '').trim();
+    const k = `${fecha}|${mes}|${cd}`;
+    const x = suma.get(k) ?? { fecha, mes, cd, unidades: 0, hl: 0 };
+    x.unidades += cifra(v[iUnidades]);
+    x.hl += cifra(v[iHl]);
+    suma.set(k, x);
+  });
+  await recorrerTexto(archivo, cache.registros, t => lector.agregar(t));
+  return [...suma.values()].sort((a, b) => a.fecha - b.fecha || a.cd.localeCompare(b.cd));
+}
+/** La copia de TD Unidades como una tabla sin fecha (se reemplaza entera con cada carga): Fecha, Mes, CD, General, Total HL. */
+function agregarTablaUnidades(l: LecturaTablas, filas: readonly UnidadesTabla[]) {
+  const c = l.columnas;
+  c.bloques.push(JSON.stringify({ titulo: TABLA_TD_UNIDADES, columnas: ['Fecha', 'Mes', 'CD', 'General', 'Total HL'], orden: 1e6 }));
+  const bloque = c.bloques.length - 1;
+  const r = c as unknown as Record<string, (string | number | null)[]>;
+  for (const f of filas) {
+    c.fecha.push(0);
+    c.bloque.push(bloque);
+    [f.fecha, f.mes, f.cd, Math.round(f.unidades * 1e6) / 1e6, Math.round(f.hl * 1e6) / 1e6, null, null, null].forEach((x, k) => r[`c${k}`].push(x));
+    c.estilo?.push(null);
+  }
+  l.filas = c.fecha.length;
+  l.tablas.push({ nombre: TABLA_TD_UNIDADES, filas: filas.length, desde: null, hasta: null });
 }
 
 // ---------- Reporte "Inventario Regional Norte" (tabla dinámica) ----------

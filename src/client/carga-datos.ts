@@ -234,7 +234,7 @@ function revisar(nombre: string, lectura: LecturaExcelInventario, guardadosTodos
     if (lectura.origen === 'zexi') nota(`Capacidad de cada CD: hoja «Capacidades» del Excel${deCampo.length ? ` (${deCampo.join(', ')}: del campo «Capacidad» del ZEXI)` : ''}.`);
     else if (deCampo.length) nota(`Capacidad tomada del campo «Capacidad» del ZEXI (no está en la hoja «Ocupación»): ${deCampo.join(', ')}.`);
     if (lectura.origen === 'zexi' && !tr) nota('El Excel no trae la hoja «Tránsitos» (bloque ZLTIC): no se guardan tránsitos.');
-    if (tr?.otrasRegionales) nota(`Tránsitos: no se guardan ${plural(tr.otrasRegionales, 'registro de centros de otras regionales', 'registros de centros de otras regionales')} (${tr.sinCentro.join(', ')}).`);
+    if (tr?.otrasRegionales) nota(`Tránsitos: ${plural(tr.otrasRegionales, 'registro es', 'registros son')} de centros de otras regionales (${tr.sinCentro.join(', ')}): se guardan como en el Excel, sin CD.`);
     if (lectura.vacios || lectura.otrasRegionales) nota(`No se guardan ${[lectura.vacios ? plural(lectura.vacios, 'fila vacía', 'filas vacías') : '', lectura.otrasRegionales ? plural(lectura.otrasRegionales, 'registro de otras regionales', 'registros de otras regionales') : ''].filter(Boolean).join(' ni ')} de la ${lectura.origen === 'zexi' ? 'hoja ZEXI' : 'tabla dinámica'}.`);
     cuerpoDialogo.append(notas);
 

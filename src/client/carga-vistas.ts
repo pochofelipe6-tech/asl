@@ -11,6 +11,7 @@ import type { FilaInventario } from '../shared/inventario';
 import { filasTransitos } from '../shared/transitos';
 import type { FilaTransito } from '../shared/transitos';
 import { tablasTransitos } from '../shared/transitos-tablas';
+import { TABLA_TD_UNIDADES } from '../shared/inventario-excel';
 import type { TablaTransitos } from '../shared/transitos-tablas';
 import { COLUMNAS_ZEXI, textoZexi, valoresZexi } from '../shared/zexi';
 import type { ColorEncabezado, FormatoZexi, ValorZexi } from '../shared/zexi';
@@ -85,7 +86,13 @@ async function asegurar(v: Datos): Promise<boolean> {
       version.inventario = estados.inventario.creado_en;
     }
   }
-  if (v !== 'transitos') return !!estados.inventario;
+  if (v === 'zexi') return !!estados.inventario;
+  if (v === 'unidades') {
+    // TD Unidades sale de la copia de datos de la tabla dinámica, que viene con las tablas de la hoja Tránsitos.
+    if (!estados.tablas) { tablas = null; versionTablas = ''; }
+    else if (versionTablas !== estados.tablas.creado_en) { tablas = tablasTransitos(await pedirTablas(estados.tablas)); versionTablas = estados.tablas.creado_en; bloques.clear(); }
+    return !!estados.inventario || !!filasUnidadesExcel();
+  }
   if (!estados.transitos && !estados.tablas) return false;
   if (estados.transitos && (version.transitos !== estados.transitos.creado_en || !transitos)) {
     transitos = filasTransitos(await pedirTransitos(estados.transitos));
@@ -136,12 +143,15 @@ async function mostrar(v: Datos) {
 }
 
 type FilaFiltro = { fecha: number; mes: string; cd: string };
-/** TD Unidades: el último mes (como la tabla dinámica); ZEXI y Tránsitos: el último día. */
+/**
+ * Como en el Excel: TD Unidades en el último mes (el filtro Mes de la tabla dinámica); ZEXI y Tránsitos con todas sus
+ * fechas (las hojas no tienen filtro: cada bloque de Tránsitos llega hasta su propia fecha, p. ej. TMS D+1 al 21/11).
+ */
 function ponerPorDefecto(v: Datos) {
   const filas = filasFiltro(v);
   if (!filas.length) return;
   const ultimo = filas.reduce((m, x) => Math.max(m, x.fecha), 0);
-  filtros[v] = v === 'unidades' ? { fechas: [], meses: [mesDeDia(ultimo)], cds: [] } : { fechas: ultimo ? [String(ultimo)] : [], meses: [], cds: [] };
+  filtros[v] = v === 'unidades' ? { fechas: [], meses: [mesDeDia(ultimo)], cds: [] } : vacioFiltro();
 }
 
 // ---------- Filtros ----------
@@ -162,8 +172,29 @@ porId('cdLimpiar').addEventListener('click', () => {
   pintar();
 });
 
+/**
+ * TD Unidades como en el Excel: la tabla dinámica no lee la hoja ZEXI de hoy sino su propia copia de datos (la de la
+ * última vez que se actualizó en el Excel). Esa copia viene resumida por fecha, mes y CD con las tablas de la hoja
+ * Tránsitos; si no está (cargas anteriores), se usa el inventario.
+ */
+type FilaUnidades = FilaFiltro & { unidades: number; total: number };
+let unidadesExcel: { version: string; filas: FilaUnidades[] | null } = { version: '', filas: null };
+function filasUnidadesExcel(): FilaUnidades[] | null {
+  if (unidadesExcel.version === versionTablas) return unidadesExcel.filas;
+  const t = tablas?.find(x => x.nombre === TABLA_TD_UNIDADES);
+  const filas = t ? t.filas.map(f => {
+    const [fecha, mesTexto, cd, unidades, hl] = f.valores;
+    const dia = Number(fecha);
+    const m = MESES.indexOf(normal(String(mesTexto ?? '')) as (typeof MESES)[number]);
+    return { fecha: dia, mes: m >= 0 ? `${fechaDeDia(dia).getUTCFullYear()}-${String(m + 1).padStart(2, '0')}` : '', cd: String(cd ?? ''), unidades: Number(unidades) || 0, total: Number(hl) || 0 };
+  }) : null;
+  unidadesExcel = { version: versionTablas, filas };
+  return filas;
+}
+
 /** Filas para las listas de los filtros: las del inventario o las de los bloques de la vista elegida de Tránsitos. */
 function filasFiltro(v: Datos): readonly FilaFiltro[] {
+  if (v === 'unidades') return filasUnidadesExcel() ?? inventario ?? [];
   if (v !== 'transitos') return inventario ?? [];
   return (grupoActual()?.bloques ?? []).flatMap(b => datosBloque(b)?.filas ?? []);
 }
@@ -253,14 +284,17 @@ porId('cdZexiBuscar').addEventListener('input', () => { clearTimeout(esperaZexi)
 /** Los bloques de la hoja Tránsitos de a 2 o 3 por vista, en el orden del Excel (en vez de un botón por bloque). */
 const GRUPOS: readonly { nombre: string; bloques: readonly string[] }[] = [
   { nombre: 'Tránsitos y TMS', bloques: [ZLTIC, 'TMS CD', 'TMS D+1'] },
-  { nombre: 'Otros datos operativos', bloques: ['FRC Semanal', 'TMS Plantas', 'Focos', 'Focos SAI', 'DOI (Min, Máx, TGT)'] },
-  { nombre: 'Cierres y portafolio', bloques: ['SO MTD', 'Bajas YTD', 'Portafolio por gerencia', 'Portafolio por CD'] },
+  { nombre: 'Otros datos operativos', bloques: ['FRC Semanal', 'TMS Plantas', 'DOI (Min, Máx, TGT)'] },
+  // Como en el Excel: las dos tablas de focos una al lado de la otra.
+  { nombre: 'Focos', bloques: ['Focos', 'Focos SAI'] },
+  // Arriba No Show MTD, SO MTD y Bajas YTD; debajo el detalle de portafolio (ancho, ocupa dos columnas) y su resumen.
+  { nombre: 'Cierres y portafolio', bloques: ['No Show MTD', 'SO MTD', 'Bajas YTD', 'Portafolio por gerencia', 'Portafolio por CD'] },
 ];
 function gruposDisponibles(): { nombre: string; bloques: string[] }[] {
   const hay = new Set([...(transitos ? [ZLTIC] : []), ...(tablas ?? []).map(t => t.nombre)]);
   const grupos = GRUPOS.map(g => ({ nombre: g.nombre, bloques: g.bloques.filter(b => hay.has(b)) })).filter(g => g.bloques.length);
   // Si el Excel trae otros bloques, van al final de a 3.
-  const conocidos = new Set([...GRUPOS.flatMap(g => g.bloques), 'Portafolio por CD', 'Venta', 'No Show', 'SO', 'No Show MTD']);
+  const conocidos = new Set([...GRUPOS.flatMap(g => g.bloques), 'Portafolio por CD', 'Venta', 'No Show', 'SO', TABLA_TD_UNIDADES]);
   const otros = [...hay].filter(b => !conocidos.has(b));
   for (let i = 0; i < otros.length; i += 3) { const b = otros.slice(i, i + 3); grupos.push({ nombre: b.join(', '), bloques: b }); }
   return grupos;
@@ -286,7 +320,7 @@ function pintarSelectorTablas() {
       if (grupoElegido === g.nombre) return;
       grupoElegido = g.nombre;
       porId<HTMLInputElement>('cdTrOtraBuscar').value = '';
-      // Cada vista tiene sus fechas: se vuelve a su último día (o a todo si sus bloques no tienen fecha).
+      // Cada vista vuelve a mostrar todas sus fechas, como el Excel.
       porDefecto.transitos = true;
       ponerPorDefecto('transitos');
       pintar();
@@ -340,7 +374,8 @@ function estiloEncabezado(bloque: string, titulo: string): EstiloCelda {
 }
 const anchoDe = (h: string) => (h === 'bps' ? 34 : h.startsWith('gerencia') ? 20 : h.startsWith('llave') ? 17 : h.startsWith('fecha') ? 12 : h === 'nombre cd' ? 14 : 11.5);
 
-interface FilaBloque extends FilaFiltro { valores: (string | number | null)[] }
+/** «estilos»: fondo y negrita de cada celda como en el Excel (en los bloques pequeños sin fecha: Focos, DOI…). */
+interface FilaBloque extends FilaFiltro { valores: (string | number | null)[]; estilos?: (string | null)[] | null }
 interface DatosBloque { nombre: string; columnas: string[]; filas: FilaBloque[] }
 /** Filas de cada bloque con su fecha, mes y CD (para los filtros); se rehacen al traer datos nuevos. */
 const bloques = new Map<string, DatosBloque>();
@@ -366,7 +401,7 @@ function datosBloque(nombre: string): DatosBloque | null {
       nombre, columnas: t.columnas,
       filas: t.filas.map(x => {
         const m = iMes >= 0 ? MESES.indexOf(normal(String(x.valores[iMes] ?? '')) as (typeof MESES)[number]) : -1;
-        return { fecha: x.fecha, mes: x.fecha > 0 ? mesDeDia(x.fecha) : m >= 0 ? `${m > mesReferencia ? anio - 1 : anio}-${String(m + 1).padStart(2, '0')}` : '', cd: decodificar(x.valores).cd, valores: x.valores };
+        return { fecha: x.fecha, mes: x.fecha > 0 ? mesDeDia(x.fecha) : m >= 0 ? `${m > mesReferencia ? anio - 1 : anio}-${String(m + 1).padStart(2, '0')}` : '', cd: decodificar(x.valores).cd, valores: x.valores, estilos: x.estilos };
       }),
     };
   }
@@ -396,7 +431,18 @@ function pintarGrupo() {
     for (const x of d.filas) if (x.fecha > 0) { if (x.fecha < desde) desde = x.fecha; if (x.fecha > hasta) hasta = x.fecha; }
     const iHl = n.indexOf('hl');
     const totalHl = iHl >= 0 ? lista.reduce((s, x) => s + (typeof x.valores[iHl] === 'number' ? x.valores[iHl] as number : 0), 0) : null;
-    const seccion = crear('section', 'cd-bloque');
+    // Cada columna tan ancha como lo que muestra (mirando hasta 3.000 filas) y el título en dos renglones si hace
+    // falta, para que las tablas de la vista quepan una al lado de la otra con todas sus columnas (p. ej. Fecha Plan en
+    // TMS D+1).
+    const muestra = d.filas.length > 3000 ? d.filas.slice(0, 1500).concat(d.filas.slice(-1500)) : d.filas;
+    const anchoColumna = (i: number) => {
+      // Los títulos y las fechas van en negrita (más anchos): se les deja más espacio por letra.
+      const negrita = n[i].startsWith('fecha') || n[i] === 'semana';
+      let largo = Math.max(4, ...d.columnas[i].split(/\s+/).map(p => p.length * 1.25));
+      for (const x of muestra) largo = Math.max(largo, texto(x.valores[i], i).length * (negrita ? 1.3 : 1.12));
+      return Math.min(anchoDe(n[i]) + 8, largo + 1.5);
+    };
+    const seccion = crear('section', nombre === 'Portafolio por gerencia' ? 'cd-bloque cd-bloque-ancho' : 'cd-bloque');
     const etiqueta = etiquetaBloque(nombre);
     seccion.setAttribute('aria-label', etiqueta);
     const cabeza = crear('div', 'cd-bloque-cabeza');
@@ -409,12 +455,23 @@ function pintarGrupo() {
       titulo: `${etiqueta} (hoja Tránsitos)`,
       tituloBloque: SIN_TITULO.has(nombre) ? undefined : { texto: nombre, fondo: TITULO_DORADO.has(nombre) ? '#ffc000' : '#ffff00' },
       columnas: d.columnas.map((titulo, i) => ({
-        titulo, ancho: anchoDe(n[i]), cabeza: estiloEncabezado(nombre, titulo),
+        titulo, ancho: anchoColumna(i), cabeza: estiloEncabezado(nombre, titulo),
         alinear: formatos[i] === 'general' && !d.filas.some(x => typeof x.valores[i] === 'number') ? 'izquierda' : 'derecha',
-        celda: n[i].startsWith('fecha') || n[i] === 'semana' ? { fondo: '#fff2cc', texto: '#0d0d0d', negrita: true } : n[i] === 'forecast semanal' ? { fondo: '#fff2cc', texto: '#0d0d0d' } : undefined,
+        celda: (x: FilaBloque): EstiloCelda | undefined => {
+          const base = n[i].startsWith('fecha') || n[i] === 'semana' ? { fondo: '#fff2cc', texto: '#0d0d0d', negrita: true } : n[i] === 'forecast semanal' ? { fondo: '#fff2cc', texto: '#0d0d0d' } : undefined;
+          // El fondo y la negrita de la celda en el Excel (p. ej. los SKU resaltados en amarillo en Focos SAI).
+          const codigo = x.estilos?.[i];
+          if (!codigo) return base;
+          const fondo = codigo.replace('*', '');
+          return { ...base, ...(fondo ? { fondo: `#${fondo}`, texto: '#0d0d0d' } : {}), ...(codigo.endsWith('*') ? { negrita: true } : {}) };
+        },
         valor: x => texto(x.valores[i], i),
       })),
-      filas: lista, clase: `xl-transitos${nombre.startsWith('Portafolio por') ? ' xl-portafolio-cd' : ''}`, letras: false,
+      // Las tablas pequeñas (Focos, Focos SAI…) se ven completas, sin páginas.
+      filas: lista, porPagina: d.filas.length <= 60 ? Math.max(1, lista.length) : undefined,
+      clase: `xl-transitos${nombre.startsWith('Portafolio por') ? ' xl-portafolio-cd' : ''}`, letras: false,
+      // Llena todo el ancho de su tarjeta (sin espacios en blanco al lado); si no cabe por poco, se achica entera.
+      encoger: () => seccion.clientWidth, estirar: true,
       vacia: conFecha && (f.fechas.length || f.meses.length) ? `Sin filas con estos filtros (este bloque va del ${fecha(desde)} al ${fecha(hasta)}).` : 'Sin filas con estos filtros.',
     }));
     return seccion;
@@ -433,12 +490,16 @@ porId('cdTrOtraBuscar').addEventListener('input', () => { clearTimeout(esperaOtr
 
 /** La tabla dinámica de la hoja «TD Unidades»: Fecha | General | Total HL, con Total general. */
 function pintarUnidades() {
-  if (!inventario) return;
+  const copia = filasUnidadesExcel();
+  const base = copia ?? inventario;
+  if (!base) return;
   const f = filtros.unidades;
-  const u = calcularUnidades(inventario, { fechas: f.fechas.map(Number), meses: f.meses, cds: f.cds });
+  // calcularUnidades solo usa fecha, mes, CD, unidades y total: la copia trae esos campos.
+  const u = calcularUnidades(base as unknown as readonly FilaInventario[], { fechas: f.fechas.map(Number), meses: f.meses, cds: f.cds });
   resumen.dataset.tipo = '';
   resumen.textContent = textoResumen(f, u.porDia.length, u.porCd.length);
-  porId('cdTUnS').textContent = 'General = suma de Total General (unidades) · Total HL = PT Piso + Calidad + Bloqueado';
+  const ultima = copia?.reduce((m, x) => Math.max(m, x.fecha), 0);
+  porId('cdTUnS').textContent = `General = suma de Total General (unidades) · Total HL = PT Piso + Calidad + Bloqueado${ultima ? ` · como la tabla dinámica del Excel: sus datos llegan al ${fecha(ultima)} (la última vez que se actualizó)` : ''}`;
   type Dia = (typeof u.porDia)[number];
   porId('cdTUn').replaceChildren(hojaExcel<Dia>({
     titulo: 'TD Unidades', clase: 'xl-pivote', letras: false,

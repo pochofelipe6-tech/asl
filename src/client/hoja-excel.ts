@@ -291,8 +291,11 @@ export function hojaExcel<T>(o: OpcionesHoja<T>): HTMLElement {
       t.classList.toggle('xl-sin-fijas', fijas === 0 && fijasPedidas > 0);
     }
     let escala = 1;
-    const disponible = o.encoger?.() ?? 0;
-    if (disponible > 0 && anchoTotal > disponible + 1 && disponible / anchoTotal >= 0.7) escala = Math.floor((disponible / anchoTotal) * 1000) / 1000;
+    // En una tarjeta (estirar) el espacio es el de la ventana de la tabla, que ocupa toda la tarjeta, y la tabla se achica
+    // lo que haga falta para verse completa (sin flechas de columnas); fuera de tarjetas, solo si le falta poco.
+    const disponible = o.estirar ? ventana.clientWidth : o.encoger?.() ?? 0;
+    const minimo = o.estirar ? 0.45 : 0.7;
+    if (disponible > 0 && anchoTotal > disponible + 1 && disponible / anchoTotal >= minimo) escala = Math.floor((disponible / anchoTotal) * 1000) / 1000;
     t.style.zoom = escala < 1 ? String(escala) : '';
     t.style.width = o.estirar && escala === 1 && anchoTotal <= ventana.clientWidth + 1 ? '100%' : `${anchoTotal}px`;
     const sobra = anchoTotal * escala > ventana.clientWidth + 1;

@@ -24,6 +24,23 @@ export function textosCompartidos(xml: string): string[] {
 }
 
 /**
+ * Color de fondo (RGB) y negrita de cada estilo del libro (xl/styles.xml), como código corto: «FFFF00», «FFFF00*» o «*»
+ * (negrita sin fondo); null si no tiene ninguno. Solo colores fijos (los de tema no se leen).
+ */
+export function formatosLibro(xml: string): (estilo: number) => string | null {
+  const fondos = [...(/<fills\b[^>]*>([\s\S]*?)<\/fills>/.exec(xml)?.[1] ?? '').matchAll(/<fill>([\s\S]*?)<\/fill>/g)]
+    .map(m => (/patternType="solid"/.test(m[1]) ? /<fgColor rgb="[0-9A-Fa-f]{2}([0-9A-Fa-f]{6})"/.exec(m[1])?.[1]?.toUpperCase() ?? '' : ''));
+  const negritas = [...(/<fonts\b[^>]*>([\s\S]*?)<\/fonts>/.exec(xml)?.[1] ?? '').matchAll(/<font\b[^>]*?(?:\/>|>([\s\S]*?)<\/font>)/g)]
+    .map(m => /<b\/>|<b val="(1|true)"\/>/.test(m[1] ?? ''));
+  const xfs = [...(/<cellXfs\b[^>]*>([\s\S]*?)<\/cellXfs>/.exec(xml)?.[1] ?? '').matchAll(/<xf\b([^>]*?)(?:\/>|>)/g)].map(m => {
+    const fondo = fondos[Number(/fillId="(\d+)"/.exec(m[1])?.[1] ?? 0)] ?? '';
+    const negrita = negritas[Number(/fontId="(\d+)"/.exec(m[1])?.[1] ?? 0)] ?? false;
+    return fondo || negrita ? `${fondo}${negrita ? '*' : ''}` : null;
+  });
+  return estilo => xfs[estilo] ?? null;
+}
+
+/**
  * Recorre las filas de una hoja. alFila recibe el número de fila (desde 1) y los valores por columna (hasta "columnas");
  * el arreglo se reutiliza: hay que copiar lo que se necesite.
  */
@@ -31,13 +48,16 @@ export class LectorHoja {
   private resto = '';
   private readonly valores: ValorCelda[];
   private readonly compartidos: readonly string[];
-  private readonly alFila: (fila: number, valores: readonly ValorCelda[]) => void;
+  private readonly alFila: (fila: number, valores: readonly ValorCelda[], estilos: readonly number[]) => void;
   private readonly columnas: number;
-  constructor(compartidos: readonly string[], alFila: (fila: number, valores: readonly ValorCelda[]) => void, columnas = 80) {
+  /** Con conEstilos, también el estilo (atributo s) de cada celda, para leer colores y negritas. */
+  private readonly estilos: number[] | null;
+  constructor(compartidos: readonly string[], alFila: (fila: number, valores: readonly ValorCelda[], estilos: readonly number[]) => void, columnas = 80, conEstilos = false) {
     this.compartidos = compartidos;
     this.alFila = alFila;
     this.columnas = columnas;
     this.valores = new Array(columnas).fill(null);
+    this.estilos = conEstilos ? new Array(columnas).fill(0) : null;
   }
 
   agregar(trozo: string) {
@@ -62,6 +82,7 @@ export class LectorHoja {
     const numero = r > 0 && r < finEtiqueta ? Number(t.slice(r + 4, t.indexOf('"', r + 4))) : 0;
     const v = this.valores;
     v.fill(null);
+    this.estilos?.fill(0);
     let p = finEtiqueta + 1;
     for (;;) {
       const c = t.indexOf('<c ', p);
@@ -70,6 +91,7 @@ export class LectorHoja {
       const atributos = t.slice(c + 3, finC);
       const ref = atributos.indexOf('r="');
       const col = ref >= 0 ? columnaDeRef(atributos.slice(ref + 3)) : -1;
+      if (this.estilos && col >= 0 && col < this.columnas) { const sp = atributos.indexOf(' s="'); this.estilos[col] = sp >= 0 ? Number(atributos.slice(sp + 4, atributos.indexOf('"', sp + 4))) : 0; }
       if (t.charCodeAt(finC - 1) === 47) { p = finC + 1; continue; } // <c …/> sin valor
       const cierre = t.indexOf('</c>', finC);
       p = cierre + 4;
@@ -90,6 +112,6 @@ export class LectorHoja {
             : tipo === 'e' ? null
               : Number(crudo);
     }
-    this.alFila(numero, v);
+    this.alFila(numero, v, this.estilos ?? []);
   }
 }

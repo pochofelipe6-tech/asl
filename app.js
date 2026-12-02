@@ -1629,7 +1629,7 @@ var orden5 = new Intl.Collator("es").compare;
 var MAX_COLUMNAS_TABLA = 8;
 var MAX_FILAS_TABLAS = 6e5;
 var COLUMNAS2 = Array.from({ length: MAX_COLUMNAS_TABLA }, (_, i) => `c${i}`);
-var ESQUEMA_TABLAS_TRANSITOS = { filas: ["fecha", ...COLUMNAS2], indices: { bloque: "bloques" } };
+var ESQUEMA_TABLAS_TRANSITOS = { filas: ["fecha", ...COLUMNAS2, "estilo"], indices: { bloque: "bloques" } };
 function validarColumnasTablas(datos) {
   const d = datos;
   if (!d || d.tipo !== "transitos_tablas" || d.version !== 1) return "El tipo de archivo no coincide.";
@@ -1638,6 +1638,7 @@ function validarColumnasTablas(datos) {
   if (!Array.isArray(d.fecha) || !d.fecha.every((x) => Number.isInteger(x) && x >= 0)) return "Las fechas no son v\xE1lidas.";
   if (!Array.isArray(d.bloques) || !d.bloques.every((b) => typeof b === "string" && b.length <= 2e3)) return "La lista de tablas no es v\xE1lida.";
   if (!Array.isArray(d.bloque) || d.bloque.length !== n || !d.bloque.every((i) => Number.isInteger(i) && i >= 0 && i < d.bloques.length)) return "La columna de tablas no es v\xE1lida.";
+  if (d.estilo !== void 0 && (!Array.isArray(d.estilo) || d.estilo.length !== n || !d.estilo.every((x) => x === null || typeof x === "string" && x.length <= 400))) return "La columna de formato no es v\xE1lida.";
   for (const k of COLUMNAS2) {
     const col = d[k];
     if (!Array.isArray(col) || col.length !== n || !col.every((x) => x === null || typeof x === "number" && Number.isFinite(x) || typeof x === "string" && x.length <= 200)) return `La columna ${k} no es v\xE1lida.`;

@@ -37,7 +37,7 @@ console.log(`  ${((Date.now() - inicio) / 1000).toFixed(1)} s · inventario: ${l
   + (lectura.transitos ? ` · tránsitos: ${lectura.transitos.filas} registros del ${isoDeDia(lectura.transitos.desde!)} al ${isoDeDia(lectura.transitos.hasta!)}` : ' · sin tránsitos')
   + (lectura.tablas ? ` · tablas de la hoja Tránsitos: ${lectura.tablas.tablas.map(t => `${t.nombre} (${t.filas})`).join(', ')}` : ''));
 
-const pool = new pg.Pool({ connectionString: process.env.SUPABASE_DB_URL, connectionTimeoutMillis: 15000, max: 2 });
+const pool = new pg.Pool({ connectionString: process.env.SUPABASE_DB_URL, connectionTimeoutMillis: 60000, max: 4 });
 /** Días que ya tienen datos de un tipo (leyendo sus cargas guardadas). */
 async function diasGuardados(tipo: string): Promise<Set<number>> {
   const { rows } = await pool.query("select encode(datos, 'base64') as d from public.t1_cargas where tipo = $1", [tipo]);

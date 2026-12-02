@@ -11,9 +11,16 @@ export const MAX_FILAS_TABLAS = 600_000;
 const COLUMNAS = Array.from({ length: MAX_COLUMNAS_TABLA }, (_, i) => `c${i}` as const);
 type Col = (typeof COLUMNAS)[number];
 
-/** Filas de todas las tablas juntas; "bloques" guarda, por tabla, su título y sus encabezados (JSON). */
-export type ColumnasTablasTransitos = { tipo: 'transitos_tablas'; version: 1; fecha: number[]; bloque: number[]; bloques: string[] } & Record<Col, (string | number | null)[]>;
-export const ESQUEMA_TABLAS_TRANSITOS = { filas: ['fecha', ...COLUMNAS], indices: { bloque: 'bloques' } };
+/**
+ * Filas de todas las tablas juntas; "bloques" guarda, por tabla, su título y sus encabezados (JSON). "estilo": en los
+ * bloques sin fecha (Focos, Focos SAI, DOI, portafolio), el fondo y la negrita de cada celda como en el Excel (JSON con
+ * un código por columna: «FFFF00», «FFFF00*» o «*»), o null.
+ */
+export type ColumnasTablasTransitos = { tipo: 'transitos_tablas'; version: 1; fecha: number[]; bloque: number[]; bloques: string[]; estilo?: (string | null)[] } & Record<Col, (string | number | null)[]>;
+export const ESQUEMA_TABLAS_TRANSITOS = { filas: ['fecha', ...COLUMNAS, 'estilo'], indices: { bloque: 'bloques' } };
+
+/** Bloques pequeños sin fecha a los que se les guarda el fondo y la negrita de cada celda (como se ven en el Excel). */
+const BLOQUES_CON_FORMATO = new Set(['Focos', 'Focos SAI', 'DOI (Min, Máx, TGT)', 'Portafolio por gerencia', 'Portafolio por CD']);
 
 export interface DefinicionBloque { titulo: string; columnas: string[]; orden?: number }
 const texto = (v: unknown) => String(v ?? '').normalize('NFD').replace(/[̀-ͯ]/g, '').trim().toLowerCase();
@@ -33,13 +40,17 @@ function nombreBloque(titulo: string, columnas: readonly string[]): string {
 
 export interface LecturaTablas { columnas: ColumnasTablasTransitos; filas: number; tablas: { nombre: string; filas: number; desde: number | null; hasta: number | null }[] }
 
-/** Arma las tablas con las filas de la hoja (las entrega LectorHoja): fila 1 = títulos, fila 3 = encabezados. */
-export function armadorTablasTransitos() {
+/**
+ * Arma las tablas con las filas de la hoja (las entrega LectorHoja): fila 1 = títulos, fila 3 = encabezados. Con
+ * formato (el de formatosLibro) guarda también el fondo y la negrita de las celdas de los bloques sin fecha.
+ */
+export function armadorTablasTransitos(formato?: (estilo: number) => string | null) {
   const c = { tipo: 'transitos_tablas', version: 1, fecha: [], bloque: [], bloques: [], ...Object.fromEntries(COLUMNAS.map(k => [k, []])) } as unknown as ColumnasTablasTransitos;
   let titulos: readonly ValorCelda[] = [];
   let bloques: { desde: number; hasta: number; colFecha: number; indice: number; nombre: string; filas: number; min: number | null; max: number | null }[] | null = null;
 
-  function agregar(fila: number, v: readonly ValorCelda[]) {
+  const estilos: (string | null)[] = [];
+  function agregar(fila: number, v: readonly ValorCelda[], estilosFila: readonly number[] = []) {
     if (fila === 1) { titulos = [...v]; return; }
     if (!bloques) {
       if (fila !== 3) return;
@@ -71,6 +82,8 @@ export function armadorTablasTransitos() {
       const dia = typeof f === 'number' && Number.isFinite(f) && f > 0 ? Math.floor(f) : 0;
       c.fecha.push(dia);
       c.bloque.push(b.indice);
+      const codigos = formato && BLOQUES_CON_FORMATO.has(b.nombre) ? valores.map((_, i) => formato(estilosFila[b.desde + i] ?? 0)) : [];
+      estilos.push(codigos.some(x => x) ? JSON.stringify(codigos) : null);
       COLUMNAS.forEach((k, i) => {
         const x = valores[i];
         c[k].push(x === undefined || x === null || x === '' ? null : typeof x === 'number' ? (Math.round(x * 1e6) / 1e6 || 0) : typeof x === 'boolean' ? String(x) : limpio(x).slice(0, 200));
@@ -81,6 +94,7 @@ export function armadorTablasTransitos() {
   }
   function terminar(): LecturaTablas | null {
     if (!bloques || !c.fecha.length) return null;
+    if (estilos.some(x => x)) c.estilo = estilos;
     return { columnas: c, filas: c.fecha.length, tablas: bloques.map(b => ({ nombre: b.nombre, filas: b.filas, desde: b.min, hasta: b.max })) };
   }
   return { agregar, terminar };
@@ -94,6 +108,7 @@ export function validarColumnasTablas(datos: unknown): string | null {
   if (!Array.isArray(d.fecha) || !d.fecha.every(x => Number.isInteger(x) && x >= 0)) return 'Las fechas no son válidas.';
   if (!Array.isArray(d.bloques) || !d.bloques.every(b => typeof b === 'string' && b.length <= 2000)) return 'La lista de tablas no es válida.';
   if (!Array.isArray(d.bloque) || d.bloque.length !== n || !d.bloque.every(i => Number.isInteger(i) && i >= 0 && i < d.bloques!.length)) return 'La columna de tablas no es válida.';
+  if (d.estilo !== undefined && (!Array.isArray(d.estilo) || d.estilo.length !== n || !d.estilo.every(x => x === null || (typeof x === 'string' && x.length <= 400)))) return 'La columna de formato no es válida.';
   for (const k of COLUMNAS) {
     const col = d[k];
     if (!Array.isArray(col) || col.length !== n || !col.every(x => x === null || (typeof x === 'number' && Number.isFinite(x)) || (typeof x === 'string' && x.length <= 200))) return `La columna ${k} no es válida.`;
@@ -111,11 +126,12 @@ export function tablasDeDias(c: ColumnasTablasTransitos, dias: ReadonlySet<numbe
     tipo: 'transitos_tablas', version: 1, fecha: filas.map(i => c.fecha[i]),
     bloque: filas.map(i => { const b = c.bloque[i]; let p = pos.get(b); if (p === undefined) { p = bloques.length; bloques.push(c.bloques[b]); pos.set(b, p); } return p; }),
     bloques, ...Object.fromEntries(COLUMNAS.map(k => [k, filas.map(i => c[k][i])])),
+    ...(c.estilo ? { estilo: filas.map(i => c.estilo![i] ?? null) } : {}),
   } as unknown as ColumnasTablasTransitos;
   return r;
 }
 
-export interface TablaTransitos { nombre: string; columnas: string[]; filas: { fecha: number; valores: (string | number | null)[] }[] }
+export interface TablaTransitos { nombre: string; columnas: string[]; filas: { fecha: number; valores: (string | number | null)[]; estilos: (string | null)[] | null }[] }
 /** Las tablas guardadas, cada una con sus filas (en el orden en que se guardaron, por fecha). */
 export function tablasTransitos(c: ColumnasTablasTransitos): TablaTransitos[] {
   const tablas = new Map<string, TablaTransitos & { orden: number }>();
@@ -124,7 +140,8 @@ export function tablasTransitos(c: ColumnasTablasTransitos): TablaTransitos[] {
     const def = definiciones[c.bloque[i]];
     let t = tablas.get(def.titulo);
     if (!t) { t = { nombre: def.titulo, columnas: def.columnas, filas: [], orden: def.orden ?? Infinity }; tablas.set(def.titulo, t); }
-    t.filas.push({ fecha, valores: def.columnas.map((_, k) => c[COLUMNAS[k]][i]) });
+    const e = c.estilo?.[i];
+    t.filas.push({ fecha, valores: def.columnas.map((_, k) => c[COLUMNAS[k]][i]), estilos: e ? JSON.parse(e) as (string | null)[] : null });
   });
   // En el orden de la hoja (de izquierda a derecha), aunque al juntar cargas las tablas sin fecha queden primero.
   return [...tablas.values()].sort((a, b) => a.orden - b.orden).map(({ orden: _, ...t }) => t);

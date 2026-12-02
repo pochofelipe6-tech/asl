@@ -44,15 +44,19 @@ test('tránsitos del bloque ZLTIC: CD por centro, descripción del ZEXI, días y
   a.agregar(7, ['BA33123446356', d('2026-11-30'), 'BA331234', 7]);
   a.agregar(8, [null, null, null, null]);
   const l = a.terminar()!;
-  assert.equal(l.filas, 3);
+  // La fila de un centro de otra regional (BA33) también se guarda, sin CD, como está en la hoja del Excel.
+  assert.equal(l.filas, 4);
   assert.deepEqual([l.otrasRegionales, l.sinCentro], [1, ['BA33']]);
+  assert.equal(filasTransitos(l.columnas)[3].cd, '');
   assert.equal(validarColumnasTransitos(l.columnas), null);
   assert.match(validarColumnasTransitos({ ...l.columnas, hl: [1] })!, /HL/);
   const filas = filasTransitos(l.columnas);
   assert.deepEqual(filas[0], { fecha: d('2026-11-30'), mes: '2026-11', cd: 'Santa Marta', centro: 'AV11', codigo: '2511', descripcion: 'Aguila RN 330', hl: 9 });
   const r = calcularTransitos(filas, { fechas: [d('2026-11-30')] });
-  assert.deepEqual([r.total, r.materiales, r.cds, r.registros], [3960, 2, 2, 2]);
-  assert.deepEqual(r.porCd.map(c => [c.cd, c.hl]), [['Cúcuta', 3951], ['Santa Marta', 9]]);
+  const rNorte = calcularTransitos(filas, { fechas: [d('2026-11-30')], cds: ['Cúcuta', 'Santa Marta'] });
+  assert.deepEqual([rNorte.total, rNorte.materiales, rNorte.cds, rNorte.registros], [3960, 2, 2, 2]);
+  assert.deepEqual(rNorte.porCd.map(c => [c.cd, c.hl]), [['Cúcuta', 3951], ['Santa Marta', 9]]);
+  assert.equal(r.total, 3967, 'sin filtro de CD suma también la del otro centro, como el Excel');
   assert.deepEqual(calcularTransitos(filas, { cds: ['Cúcuta'] }).porDia, [{ fecha: d('2026-11-29'), hl: 100 }, { fecha: d('2026-11-30'), hl: 3951 }]);
   assert.equal(transitosDeDias(l.columnas, new Set([d('2026-11-29')])).fecha.length, 1);
   assert.equal(armadorTransitos(new Map(), new Map()).terminar(), null, 'sin el bloque ZLTIC no hay tránsitos');
@@ -109,7 +113,7 @@ test('tablas de la hoja Tránsitos: bloques con su título, fecha por fila y las
   assert.equal(validarColumnasTablas(l1.columnas), null);
   assert.deepEqual(l1.columnas.fecha, [d('2026-11-29'), 0, d('2026-11-30'), 0], 'fecha de la columna Fecha; 0 si el bloque no tiene');
   const tablas = tablasTransitos(l1.columnas);
-  assert.deepEqual(tablas[1], { nombre: 'DOI (Min, Máx, TGT)', columnas: ['Llave', 'MIN DOI', 'Max DOI'], filas: [{ fecha: 0, valores: ['AG0113631', 3.5, 11.678809] }, { fecha: 0, valores: ['AV209909', 2, 9] }] });
+  assert.deepEqual(tablas[1], { nombre: 'DOI (Min, Máx, TGT)', columnas: ['Llave', 'MIN DOI', 'Max DOI'], filas: [{ fecha: 0, valores: ['AG0113631', 3.5, 11.678809], estilos: null }, { fecha: 0, valores: ['AV209909', 2, 9], estilos: null }] });
   assert.equal(tablasDeDias(l1.columnas, new Set([0])).fecha.length, 2);
   // Una carga nueva: trae otro DOI (reemplaza al anterior) y solo el 30/11 de TMS CD (el 29/11 se conserva).
   const l2 = leer([['AG0113631', 4, 12]], [[d('2026-11-30'), 170]]);

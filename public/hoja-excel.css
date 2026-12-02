@@ -21,10 +21,6 @@
 .xl-ventana:has(.xl-zexi)::-webkit-scrollbar{height:10px}
 .xl-ventana:has(.xl-zexi)::-webkit-scrollbar-track{background:#1c1c1c}
 .xl-ventana:has(.xl-zexi)::-webkit-scrollbar-thumb{border-radius:8px;background:#858585}
-.xl-ventana:has(.xl-portafolio-cd){overflow-x:auto;overflow-y:hidden;scrollbar-color:#858585 #1c1c1c;scrollbar-width:thin}
-.xl-ventana:has(.xl-portafolio-cd)::-webkit-scrollbar{height:10px}
-.xl-ventana:has(.xl-portafolio-cd)::-webkit-scrollbar-track{background:#1c1c1c}
-.xl-ventana:has(.xl-portafolio-cd)::-webkit-scrollbar-thumb{border-radius:8px;background:#858585}
 .xl-ventana:focus-visible{outline:3px solid var(--cc-foco,#ffba48);outline-offset:2px}
 .xl-tabla{table-layout:fixed;border-collapse:separate;border-spacing:0;background:#fff;color:#0d0d0d;font:13.3px/1.2 Calibri,Carlito,'Segoe UI',system-ui,sans-serif;font-variant-numeric:tabular-nums}
 .xl-tabla :is(th,td){height:19px;padding:1px 5px;overflow:hidden;white-space:nowrap;text-overflow:ellipsis;font-weight:400;border:0;background-clip:padding-box}
@@ -56,3 +52,8 @@
 /* Pantalla angosta: las columnas fijas se sueltan para que se vean las demás. */
 .xl-tabla.xl-sin-fijas .xl-fija{position:static}
 .xl-tabla.xl-sin-fijas .xl-fija-ultima{box-shadow:none}
+/* Tablas de la hoja Tránsitos: títulos de columna en dos renglones si hace falta (para que quepan todas las columnas). */
+.xl-transitos .xl-encabezado th{height:auto;padding-top:3px;padding-bottom:3px;white-space:normal;text-overflow:clip;line-height:1.15;vertical-align:bottom}
+/* El detalle de portafolio (tabla ancha) ocupa dos columnas de la vista. */
+.cd-grupo>.cd-bloque-ancho{grid-column:span 2}
+@media(max-width:800px){.cd-grupo>.cd-bloque-ancho{grid-column:auto}}

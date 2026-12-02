@@ -55,8 +55,9 @@ export function armadorTransitos(cdDeCentro: ReadonlyMap<string, string>, descri
     const clave = String(llave ?? '').trim();
     if (clave.length < 5) return;
     const centro = clave.slice(0, 4), codigo = clave.slice(4);
-    const cd = cdDeCentro.get(centro);
-    if (!cd) { otras++; sinCentro.add(centro); return; }
+    // Las de centros que no son de la regional también se guardan (sin CD), como están en la hoja del Excel.
+    const cd = cdDeCentro.get(centro) ?? '';
+    if (!cd) { otras++; sinCentro.add(centro); }
     if (c.fecha.length >= MAX_FILAS_TRANSITOS) throw new Error('La hoja de tránsitos tiene demasiadas filas.');
     const d = Math.floor(dia);
     c.fecha.push(d);
