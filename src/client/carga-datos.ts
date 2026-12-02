@@ -14,7 +14,7 @@ import type { ColumnasTablasTransitos } from '../shared/transitos-tablas';
 import type { LecturaExcelInventario } from '../shared/inventario-excel';
 import type { MensajeWorkerInventario } from './inventario-worker';
 import {
-  SIN_CONEXION, consultarEstados, crear, fecha, fechaLarga, formatoMomento, hl, mesDeDia, nombreMes, pct, pedirDatos, pedirTablas, pedirTransitos, plural, porTexto,
+  SIN_CONEXION, consultarEstados, crear, fecha, fechaLarga, formatoMomento, hl, mesDeDia, nombreMes, pct, pedirDatos, pedirPlantas, pedirTablas, pedirTransitos, plural, porTexto,
 } from './inventario-comun';
 import { recargarVistas } from './carga-vistas';
 import type { CargaInventario } from './inventario-comun';
@@ -25,6 +25,7 @@ const MAX_PARTE = 3.5 * 1024 * 1024;
 let carga: CargaInventario | null = null;
 let cargaTransitos: CargaInventario | null = null;
 let cargaTablas: CargaInventario | null = null;
+let cargaPlantas: CargaInventario | null = null;
 let subiendo = false;
 
 const estadoTexto = porId('cdEstado');
@@ -46,7 +47,7 @@ function avance(texto: string, tipo: '' | 'ok' | 'error' = '', fraccion?: number
 
 async function refrescar() {
   try {
-    ({ inventario: carga, transitos: cargaTransitos, tablas: cargaTablas } = await consultarEstados());
+    ({ inventario: carga, transitos: cargaTransitos, tablas: cargaTablas, plantas: cargaPlantas } = await consultarEstados());
     const ultimaFecha = [carga, cargaTransitos, cargaTablas]
       .map(c => c?.hasta)
       .filter((dia): dia is string => Boolean(dia && dia >= '1900-01-01'))
@@ -63,9 +64,9 @@ async function refrescar() {
 }
 
 /** Días que ya tienen datos (para "solo días nuevos"), del inventario y de los tránsitos. */
-async function diasGuardados(): Promise<{ inventario: Set<number>; transitos: Set<number>; tablas: Set<number> }> {
-  const [inv, tr, tb] = await Promise.all([carga ? pedirDatos(carga) : null, cargaTransitos ? pedirTransitos(cargaTransitos) : null, cargaTablas ? pedirTablas(cargaTablas) : null]);
-  return { inventario: new Set(inv?.fecha ?? []), transitos: new Set(tr?.fecha ?? []), tablas: new Set(tb?.fecha ?? []) };
+async function diasGuardados(): Promise<{ inventario: Set<number>; transitos: Set<number>; tablas: Set<number>; plantas: Set<number> }> {
+  const [inv, tr, tb, pl] = await Promise.all([carga ? pedirDatos(carga) : null, cargaTransitos ? pedirTransitos(cargaTransitos) : null, cargaTablas ? pedirTablas(cargaTablas) : null, cargaPlantas ? pedirPlantas(cargaPlantas) : null]);
+  return { inventario: new Set(inv?.fecha ?? []), transitos: new Set(tr?.fecha ?? []), tablas: new Set(tb?.fecha ?? []), plantas: new Set(pl?.fecha ?? []) };
 }
 
 // ---------- Lectura del Excel ----------
@@ -90,7 +91,7 @@ const cuerpoDialogo = porId('cdRevisarCuerpo');
 const botonGuardar = porId<HTMLButtonElement>('cdRevisarGuardar');
 const textoGuardar = porId('cdRevisarGuardarTexto');
 /** Días que se guardan de cada tipo. */
-interface Eleccion { inventario: number[]; transitos: number[]; tablas: number[] }
+interface Eleccion { inventario: number[]; transitos: number[]; tablas: number[]; plantas: number[] }
 let terminar: ((dias: Eleccion | null) => void) | null = null;
 let elegirDias: (() => Eleccion) | null = null;
 function cerrarRevision(dias: Eleccion | null) {
@@ -103,7 +104,7 @@ function cerrarRevision(dias: Eleccion | null) {
 porId('cdRevisarX').addEventListener('click', () => cerrarRevision(null));
 porId('cdRevisarCancelar').addEventListener('click', () => cerrarRevision(null));
 dialogo.addEventListener('close', () => cerrarRevision(null));
-botonGuardar.addEventListener('click', () => { const d = elegirDias?.(); if (d && (d.inventario.length || d.transitos.length || d.tablas.length)) cerrarRevision(d); });
+botonGuardar.addEventListener('click', () => { const d = elegirDias?.(); if (d && (d.inventario.length || d.transitos.length || d.tablas.length || d.plantas.length)) cerrarRevision(d); });
 
 /** Ocupación por CD de un día (como la hoja "Ocupación" del Excel), para comparar antes de guardar. */
 function tablaOcupacion(filas: readonly FilaInventario[], dia: number, cds: readonly string[]): HTMLElement {
@@ -132,7 +133,7 @@ function tablaOcupacion(filas: readonly FilaInventario[], dia: number, cds: read
   return caja;
 }
 
-function revisar(nombre: string, lectura: LecturaExcelInventario, guardadosTodos: { inventario: ReadonlySet<number>; transitos: ReadonlySet<number>; tablas: ReadonlySet<number> }): Promise<Eleccion | null> {
+function revisar(nombre: string, lectura: LecturaExcelInventario, guardadosTodos: { inventario: ReadonlySet<number>; transitos: ReadonlySet<number>; tablas: ReadonlySet<number>; plantas: ReadonlySet<number> }): Promise<Eleccion | null> {
   const filas = filasInventario(lectura.columnas);
   const guardados = guardadosTodos.inventario;
   const todos = [...new Set(lectura.columnas.fecha)].sort((a, b) => b - a);
@@ -140,11 +141,16 @@ function revisar(nombre: string, lectura: LecturaExcelInventario, guardadosTodos
   const tb = lectura.tablas;
   const todosTb = tb ? [...new Set(tb.columnas.fecha)].sort((a, b) => b - a) : [];
   const todosTr = tr ? [...new Set(tr.columnas.fecha)].sort((a, b) => b - a) : [];
+  // El inventario de las plantas (hoja Plantas del reporte): sus días se guardan con el mismo rango de fechas.
+  const pl = lectura.plantas;
+  const todosPl = pl ? [...new Set(pl.columnas.fecha)].sort((a, b) => b - a) : [];
   const cdsArchivo = [...new Set(lectura.columnas.cds)].sort(porTexto);
-  const min = Math.min(todos.at(-1)!, todosTr.at(-1) ?? Infinity), max = Math.max(todos[0], todosTr[0] ?? -Infinity);
+  const min = Math.min(todos.at(-1)!, todosTr.at(-1) ?? Infinity, todosPl.at(-1) ?? Infinity), max = Math.max(todos[0], todosTr[0] ?? -Infinity, todosPl[0] ?? -Infinity);
   const v = { desde: min, hasta: max, soloNuevos: guardados.size > 0 || guardadosTodos.transitos.size > 0 || guardadosTodos.tablas.size > 0, ver: todos[0] };
   const elegidos = () => todos.filter(d => d >= v.desde && d <= v.hasta && (!v.soloNuevos || !guardados.has(d)));
   const elegidosTr = () => todosTr.filter(d => d >= v.desde && d <= v.hasta && (!v.soloNuevos || !guardadosTodos.transitos.has(d)));
+  const elegidosPl = () => todosPl.filter(d => d >= v.desde && d <= v.hasta && (!v.soloNuevos || !guardadosTodos.plantas.has(d)));
+  const registrosPlDe = (dias: readonly number[]) => { const s = new Set(dias); return pl ? pl.columnas.fecha.reduce((n, d) => n + (s.has(d) ? 1 : 0), 0) : 0; };
   const registrosDe = (dias: readonly number[]) => { const s = new Set(dias); return lectura.columnas.fecha.reduce((n, d) => n + (s.has(d) ? 1 : 0), 0); };
   // Las tablas sin fecha (día 0) se guardan siempre: cada archivo trae la versión más reciente.
   const elegidosTb = () => todosTb.filter(d => d === 0 || (d >= v.desde && d <= v.hasta && (!v.soloNuevos || !guardadosTodos.tablas.has(d))));
@@ -155,7 +161,7 @@ function revisar(nombre: string, lectura: LecturaExcelInventario, guardadosTodos
   porId('cdRevisarDetalle').textContent = `${nombre} · ${fuente} · solo se guarda la Regional Norte y nada se guarda hasta que confirmes.`;
 
   function pintar() {
-    const dias = elegidos(), diasTr = elegidosTr(), diasTb = elegidosTb();
+    const dias = elegidos(), diasTr = elegidosTr(), diasTb = elegidosTb(), diasPl = elegidosPl();
     if (dias.length && !dias.includes(v.ver)) v.ver = dias[0];
     cuerpoDialogo.replaceChildren();
     const zona = crear('div', 'wip-rev-fecha');
@@ -193,14 +199,15 @@ function revisar(nombre: string, lectura: LecturaExcelInventario, guardadosTodos
     const delArchivo = crear('p', 'wip-rev-rango');
     delArchivo.append(crear('b', undefined, 'En el archivo: '), `inventario del ${fecha(todos.at(-1)!)} al ${fecha(todos[0])} · ${plural(todos.length, 'día', 'días')} · ${plural(lectura.filas, 'registro', 'registros')} de la Regional Norte en ${plural(cdsArchivo.length, 'CD', 'CD')}`
       + (tr ? `; tránsitos del ${fecha(todosTr.at(-1)!)} al ${fecha(todosTr[0])} · ${plural(todosTr.length, 'día', 'días')} · ${plural(tr.filas, 'registro', 'registros')}` : '')
-      + (tb ? `; ${plural(tb.tablas.length, 'tabla', 'tablas')} más de la hoja Tránsitos (${tb.tablas.map(t => t.nombre).join(', ')}).` : '.'));
+      + (tb ? `; ${plural(tb.tablas.length, 'tabla', 'tablas')} más de la hoja Tránsitos (${tb.tablas.map(t => t.nombre).join(', ')})` : '')
+      + (pl ? `; plantas del ${fecha(todosPl.at(-1)!)} al ${fecha(todosPl[0])} · ${plural(pl.filas, 'registro', 'registros')} (${pl.columnas.cds.join(', ')})` : '') + '.');
     const seleccion = crear('p', 'wip-rev-rango wip-rev-seleccion');
     const parte = (que: string, lista: readonly number[], ya: ReadonlySet<number>, registros: number) => {
       const nuevos = lista.filter(d => !ya.has(d)).length, reemplazan = lista.length - nuevos;
       return `${que}: ${plural(lista.length, 'día', 'días')} (${plural(registros, 'registro', 'registros')}${lista.length ? `; ${[nuevos ? plural(nuevos, 'nuevo', 'nuevos') : '', reemplazan ? plural(reemplazan, 'reemplaza lo guardado', 'reemplazan lo guardado') : ''].filter(Boolean).join(', ')}` : ''})`;
     };
-    if (dias.length || diasTr.length || diasTb.length) {
-      seleccion.append(crear('b', undefined, 'Se guarda: '), [parte('inventario', dias, guardados, registrosDe(dias)), tr ? parte('tránsitos', diasTr, guardadosTodos.transitos, registrosTrDe(diasTr)) : '', tb ? `tablas de la hoja Tránsitos: ${plural(registrosTbDe(diasTb), 'fila', 'filas')}` : ''].filter(Boolean).join(' · ') + '. Los demás días no se tocan.');
+    if (dias.length || diasTr.length || diasTb.length || diasPl.length) {
+      seleccion.append(crear('b', undefined, 'Se guarda: '), [parte('inventario', dias, guardados, registrosDe(dias)), tr ? parte('tránsitos', diasTr, guardadosTodos.transitos, registrosTrDe(diasTr)) : '', tb ? `tablas de la hoja Tránsitos: ${plural(registrosTbDe(diasTb), 'fila', 'filas')}` : '', pl ? parte('plantas', diasPl, guardadosTodos.plantas, registrosPlDe(diasPl)) : ''].filter(Boolean).join(' · ') + '. Los demás días no se tocan.');
     } else {
       seleccion.dataset.tipo = 'aviso';
       seleccion.textContent = v.soloNuevos ? 'Con esta selección no se guarda nada: todos esos días ya tienen datos. Desmarca «Solo días que aún no tienen datos» para actualizarlos.' : 'Con esta selección no se guarda ningún día.';
@@ -231,13 +238,13 @@ function revisar(nombre: string, lectura: LecturaExcelInventario, guardadosTodos
     if (lectura.vacios || lectura.otrasRegionales) nota(`No se guardan ${[lectura.vacios ? plural(lectura.vacios, 'fila vacía', 'filas vacías') : '', lectura.otrasRegionales ? plural(lectura.otrasRegionales, 'registro de otras regionales', 'registros de otras regionales') : ''].filter(Boolean).join(' ni ')} de la ${lectura.origen === 'zexi' ? 'hoja ZEXI' : 'tabla dinámica'}.`);
     cuerpoDialogo.append(notas);
 
-    botonGuardar.disabled = !dias.length && !diasTr.length && !diasTb.length;
-    textoGuardar.textContent = !dias.length && !diasTr.length && !diasTb.length ? 'No hay días para guardar'
+    botonGuardar.disabled = !dias.length && !diasTr.length && !diasTb.length && !diasPl.length;
+    textoGuardar.textContent = !dias.length && !diasTr.length && !diasTb.length && !diasPl.length ? 'No hay días para guardar'
       : tr ? `Guardar ${[dias.length ? plural(dias.length, 'día de inventario', 'días de inventario') : '', diasTr.length ? plural(diasTr.length, 'día de tránsitos', 'días de tránsitos') : ''].filter(Boolean).join(' y ')}`
         : dias.length === 1 ? `Guardar el ${fecha(dias[0])}` : `Guardar ${plural(dias.length, 'día', 'días')}`;
   }
 
-  elegirDias = () => ({ inventario: elegidos(), transitos: elegidosTr(), tablas: elegidosTb() });
+  elegirDias = () => ({ inventario: elegidos(), transitos: elegidosTr(), tablas: elegidosTb(), plantas: elegidosPl() });
   pintar();
   return new Promise(resolver => {
     terminar = resolver;
@@ -252,7 +259,7 @@ async function comprimir(texto: string): Promise<ArrayBuffer> {
   return new Response(new Blob([texto]).stream().pipeThrough(new CompressionStream('gzip'))).arrayBuffer();
 }
 
-interface Parte { tipo: 'inventario' | 'transitos' | 'transitos_tablas'; nombre: string; gzip: ArrayBuffer; dias: number[] }
+interface Parte { tipo: 'inventario' | 'plantas' | 'transitos' | 'transitos_tablas'; nombre: string; gzip: ArrayBuffer; dias: number[] }
 /** Una parte por mes; si un mes pesa demasiado, se parte en dos (y así hasta que quepa). */
 async function armarPartes(tipo: Parte['tipo'], dias: readonly number[], deDias: (dias: Set<number>) => ColumnasInventario | ColumnasTransitos | ColumnasTablasTransitos): Promise<Parte[]> {
   const porMes = new Map<string, number[]>();
@@ -265,7 +272,7 @@ async function armarPartes(tipo: Parte['tipo'], dias: readonly number[], deDias:
     await armar(`${nombre} (1)`, lista.slice(0, mitad));
     await armar(`${nombre} (2)`, lista.slice(mitad));
   };
-  for (const [mes, lista] of porMes) await armar(`${tipo === 'transitos' ? 'Tránsitos ' : tipo === 'transitos_tablas' ? 'Tablas de Tránsitos ' : ''}${mes === 'sin fecha' ? 'sin fecha' : nombreMes(mes)}`, lista);
+  for (const [mes, lista] of porMes) await armar(`${tipo === 'transitos' ? 'Tránsitos ' : tipo === 'transitos_tablas' ? 'Tablas de Tránsitos ' : tipo === 'plantas' ? 'Plantas ' : ''}${mes === 'sin fecha' ? 'sin fecha' : nombreMes(mes)}`, lista);
   return partes;
 }
 
@@ -290,6 +297,7 @@ async function subir(archivo: File | undefined) {
         ...await armarPartes('inventario', dias.inventario, s => inventarioDeDias(lectura.columnas, s)),
         ...(lectura.transitos ? await armarPartes('transitos', dias.transitos, s => transitosDeDias(lectura.transitos!.columnas, s)) : []),
         ...(lectura.tablas ? await armarPartes('transitos_tablas', dias.tablas, s => tablasDeDias(lectura.tablas!.columnas, s)) : []),
+        ...(lectura.plantas ? await armarPartes('plantas', dias.plantas, s => inventarioDeDias(lectura.plantas!.columnas, s)) : []),
       ];
       for (const [i, p] of partes.entries()) {
         avance(`Subiendo ${p.nombre} (parte ${i + 1} de ${partes.length})…`, '', i / partes.length);

@@ -21,7 +21,7 @@ create table if not exists public.t1_cargas (
   creado_en timestamptz not null default now()
 );
 alter table public.t1_cargas drop constraint if exists t1_cargas_tipo_check;
-alter table public.t1_cargas add constraint t1_cargas_tipo_check check (tipo in ('atct', 'espera', 'wip', 'fms', 'bajas', 'inventario', 'transitos', 'transitos_tablas'));
+alter table public.t1_cargas add constraint t1_cargas_tipo_check check (tipo in ('atct', 'espera', 'wip', 'fms', 'bajas', 'inventario', 'plantas', 'transitos', 'transitos_tablas'));
 create index if not exists t1_cargas_tipo on public.t1_cargas(tipo, creado_en desc);
 alter table public.t1_cargas enable row level security;
 revoke all on public.t1_cargas from anon, authenticated;

@@ -34,6 +34,13 @@ export interface OpcionesHoja<T> {
   fijas?: number;
   /** Filas por página; sin esto, las que caben en la pantalla. */
   porPagina?: number;
+  /**
+   * Espacio disponible (px). Con esto, si la tabla no cabe pero le falta poco (hasta un 30 %), se achica entera para
+   * verla completa sin correr columnas, como el zoom del Excel; si le falta más, se recorre con las flechas.
+   */
+  encoger?: () => number;
+  /** Si cabe, la tabla llena todo el ancho de su lugar (las columnas se reparten lo que sobra). */
+  estirar?: boolean;
 }
 
 /** Letra de la columna de Excel (0 → A, 26 → AA). */
@@ -283,7 +290,12 @@ export function hojaExcel<T>(o: OpcionesHoja<T>): HTMLElement {
       moviles = calcularMoviles();
       t.classList.toggle('xl-sin-fijas', fijas === 0 && fijasPedidas > 0);
     }
-    const sobra = anchoTotal > ventana.clientWidth + 1;
+    let escala = 1;
+    const disponible = o.encoger?.() ?? 0;
+    if (disponible > 0 && anchoTotal > disponible + 1 && disponible / anchoTotal >= 0.7) escala = Math.floor((disponible / anchoTotal) * 1000) / 1000;
+    t.style.zoom = escala < 1 ? String(escala) : '';
+    t.style.width = o.estirar && escala === 1 && anchoTotal <= ventana.clientWidth + 1 ? '100%' : `${anchoTotal}px`;
+    const sobra = anchoTotal * escala > ventana.clientWidth + 1;
     navColumnas.hidden = !sobra;
     ventana.classList.toggle('xl-ventana-corre', sobra);
     ponerIzquierda(sobra ? izquierda : 0, false);

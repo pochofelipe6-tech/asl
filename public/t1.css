@@ -73,6 +73,9 @@ html[data-tema="claro"] .t1-page{
 .t1-multi-panel{position:absolute;top:calc(100% + 6px);left:0;z-index:30;display:flex;flex-direction:column;gap:6px;width:max-content;min-width:230px;max-width:min(460px,92vw);max-height:min(400px,70vh);overflow:auto;padding:8px;border:1px solid var(--t1-borde);border-radius:14px;background:var(--t1-card);box-shadow:0 22px 50px -18px #000c}
 .t1-multi-todos{align-self:stretch;min-height:34px;padding:0 10px;border:0;border-bottom:1px solid var(--t1-borde);border-radius:8px 8px 0 0;background:transparent;color:var(--t1-suave);font:inherit;font-size:12.5px;font-weight:700;text-align:left;cursor:pointer}
 .t1-multi-todos:hover{background:var(--t1-hover);color:var(--t1-texto)}
+.t1-multi-buscar{min-height:32px;padding:0 10px;border:1px solid var(--t1-borde);border-radius:8px;background:transparent;color:var(--t1-texto);font:inherit;font-size:12.5px}
+.t1-multi-buscar:focus-visible{outline:2px solid var(--t1-acento,#f5c400);outline-offset:1px}
+.t1-casilla[hidden]{display:none}
 .t1-multi-lista{display:grid;grid-template-columns:1fr;gap:2px}
 .t1-multi-lista-2{grid-template-columns:repeat(2,minmax(170px,1fr))}
 .t1-casilla{display:flex;align-items:center;gap:10px;min-height:36px;padding:4px 10px;border-radius:8px;color:var(--t1-texto);font-size:13.5px;font-weight:600;cursor:pointer}

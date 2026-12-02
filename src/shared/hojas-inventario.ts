@@ -3,6 +3,7 @@
 // filtros fijos e ítems ocultos, diseño, colores y formato condicional) y sus segmentadores. Los datos son los del
 // inventario guardado (src/shared/inventario.ts) y el cálculo es el de src/shared/pivote.ts.
 import type { ConfigPivote, Dato, ValorPivote } from './pivote.ts';
+import { CALCULADOS_EXCEL, ORDEN_EXCEL } from './hojas-inventario-definiciones.ts';
 
 /** Campos calculados de la caché principal del Excel (se calculan con las sumas, como en la tabla dinámica). */
 export const CALCULADOS: Readonly<Record<string, string>> = {
@@ -46,7 +47,8 @@ export interface TablaHoja {
   /** Solo estos ítems (filtros de la tabla y del Excel que no se cambian aquí). */
   filtrosFijos?: Readonly<Record<string, readonly Dato[]>>;
   ocultos?: Readonly<Record<string, readonly Dato[]>>;
-  orden?: ConfigPivote['orden'];
+  /** Orden de cada campo: 'asc', 'desc', una lista fija o «excel:campo#n» (una lista de ORDEN_EXCEL, el orden manual del Excel). */
+  orden?: Readonly<Record<string, 'asc' | 'desc' | `excel:${string}` | readonly Dato[]>>;
   /** Orden de cada campo por un valor (p. ej. Material de mayor a menor DC Piso), en vez de por el ítem. */
   ordenPorValor?: Readonly<Record<string, { valor: string; sentido: 'asc' | 'desc' }>>;
   /** Filtros de valor del Excel, en su orden: Top N o comparación con un número. */
@@ -56,7 +58,7 @@ export interface TablaHoja {
   /** Rótulo de la fila de total (por defecto «Total general»; en varias hojas «Total Norte»). */
   totalTitulo?: string;
   /** Columnas de fórmula al lado de la tabla: capacidad y ocupación del CD; variación de PT Piso contra la fila de arriba. */
-  extras?: readonly ('capacidad' | 'ocupacion' | 'variacionPiso')[];
+  extras?: readonly ExtraTabla[];
   diseno: 'tabular' | 'compacto' | 'esquema';
   repetirEtiquetas?: boolean;
   /** Subtotal «Total …» al final de cada grupo: en todos los campos (true) o solo en los de la lista (p. ej. CD). */
@@ -71,13 +73,53 @@ export interface TablaHoja {
   /** Ancho de cada columna (caracteres de Excel), en el orden: campos de filas y luego valores. */
   anchos?: readonly number[];
 }
+/**
+ * Columna de fórmula al lado de una tabla dinámica (como en el Excel): capacidad y ocupación del CD, variación del PT
+ * Piso, copia de otra columna, BUSCARV a otra tabla del libro por una etiqueta de la fila, tránsitos de la llave (del
+ * archivo de tránsitos que trae el reporte), una cuenta con columnas de la misma fila o valores escritos a mano.
+ * «col» es la letra de la columna en el Excel (para compararla).
+ */
+export type ExtraTabla =
+  | 'capacidad' | 'ocupacion' | 'variacionPiso' | `copia:${string}`
+  | ({ titulo: string; col: string; formato?: string } & (
+    | { buscar: { hoja: string; tabla: string; valor: string; llave: string; clave: string } }
+    | { transitos: string }
+    | { formula: string }
+    /** Una fórmula por fila (la de cada celda de la hoja; null = vacía), cuando no todas las filas tienen la misma. */
+    | { formulas: readonly (string | null)[] }
+    | { fijos: readonly (string | number | null)[] }));
+
+/** Una tabla copiada tal como se ve en la hoja: los filtros de arriba (campo y valor), títulos y filas en texto. */
+export interface TablaFija {
+  nombre: string;
+  /** El archivo del que sale (p. ej. «13. Datos ZEXI H2 2025.xlsx»). */
+  origen: string;
+  filtros: readonly (readonly string[])[];
+  encabezados: readonly string[];
+  filas: readonly (readonly string[])[];
+  /** Columnas alineadas a la derecha (las de cifras). */
+  derecha: readonly boolean[];
+}
+/** Lo elegido al abrir la hoja: ítems fijos, las últimas N fechas o los últimos N meses (así sigue al día con datos nuevos). */
+export type InicialSegmentador = { items: readonly Dato[] } | { ultimas: number } | { ultimosMeses: number };
+/** Segmentador de la hoja: el campo, las tablas a las que está conectado (todas si no dice) y lo elegido al abrir. */
+export interface SegmentadorHoja { campo: string; tablas?: readonly string[]; inicial?: InicialSegmentador }
 export interface HojaInventario {
   nombre: string;
   /** Color de la pestaña en el Excel. */
   color?: string;
   descripcion: string;
-  /** Campos de los segmentadores de la hoja (se muestran como filtros). */
-  segmentadores: readonly string[];
+  /**
+   * Tablas que salen de otro archivo que el Excel no guarda (el Excel tampoco las puede actualizar): se muestran tal
+   * como están en la hoja, con sus filtros, sin cambiar con los segmentadores.
+   */
+  fijas?: readonly TablaFija[];
+  /** Varias tablas acomodadas en dos columnas parejas que se llenan de arriba abajo (sin huecos). */
+  enColumnas?: boolean;
+  /** De qué datos salen sus tablas: el inventario (por defecto) o el de las plantas (la hoja Plantas). */
+  datos?: 'plantas';
+  /** Segmentadores de la hoja (se muestran como filtros). */
+  segmentadores: readonly SegmentadorHoja[];
   tablas: readonly TablaHoja[];
   /** Datos que la hoja usa y que la app no tiene. */
   faltan?: readonly string[];
@@ -94,5 +136,7 @@ export function configTabla(t: TablaHoja, filtros: Readonly<Record<string, reado
   const indice = (valor: string) => t.valores.findIndex(v => v.titulo.trim() === valor.trim() || v.campo === valor);
   const ordenValor = Object.fromEntries(Object.entries(t.ordenPorValor ?? {}).map(([campo, o]) => [campo, { indice: indice(o.valor), sentido: o.sentido }]).filter(([, o]) => (o as { indice: number }).indice >= 0));
   const filtrosValor = (t.filtrosValor ?? []).map(f => ({ ...f, indice: indice(f.valor) })).filter(f => f.indice >= 0);
-  return { filas: t.filas, columna: t.columna, valores: t.valores, calculados: CALCULADOS, filtros: todos, ocultos: t.ocultos, orden: t.orden, ordenValor, filtrosValor };
+  const orden: Record<string, 'asc' | 'desc' | readonly Dato[]> = {};
+  for (const [campo, o] of Object.entries(t.orden ?? {})) orden[campo] = o === 'asc' || o === 'desc' || Array.isArray(o) ? o as 'asc' | 'desc' | readonly Dato[] : ORDEN_EXCEL[String(o).slice(6)] ?? 'asc';
+  return { filas: t.filas, columna: t.columna, valores: t.valores, calculados: { ...CALCULADOS, ...CALCULADOS_EXCEL }, filtros: todos, ocultos: t.ocultos, orden, ordenValor, filtrosValor };
 }

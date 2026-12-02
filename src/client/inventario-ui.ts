@@ -195,6 +195,7 @@ export function tabla<T>(columnas: Columna<T>[], lista: readonly T[], o: { titul
 // ---------- Listas desplegables con casillas (segmentadores) ----------
 
 export interface Multi { llenar(opciones: readonly { valor: string; texto: string; detalle?: string }[], elegidos: readonly string[], todos: string): void }
+
 /** Al cambiar, avisa la lista elegida (vacía = todos). */
 export function crearMulti(id: string, etiquetaId: string, todosTexto: string, alCambiar: (elegidos: string[]) => void): Multi {
   const raiz = porId(id);
@@ -212,7 +213,15 @@ export function crearMulti(id: string, etiquetaId: string, todosTexto: string, a
   const todos = crear('button', 't1-multi-todos', todosTexto);
   todos.type = 'button';
   const lista = crear('div', 't1-multi-lista');
-  panel.append(todos, lista);
+  // En las listas largas (materiales, descripciones…), un buscador arriba.
+  const buscador = crear('input', 't1-multi-buscar');
+  buscador.type = 'search';
+  buscador.placeholder = 'Buscar…';
+  buscador.setAttribute('aria-label', 'Buscar en la lista');
+  buscador.hidden = true;
+  const filtrar = () => { const q = buscador.value.trim().toLowerCase(); for (const et of lista.children) (et as HTMLElement).hidden = !!q && !(et.textContent ?? '').toLowerCase().includes(q); };
+  buscador.addEventListener('input', filtrar);
+  panel.append(buscador, todos, lista);
   raiz.append(boton, panel);
   let elegidos: string[] = [];
   let textos = new Map<string, string>();
@@ -248,6 +257,8 @@ export function crearMulti(id: string, etiquetaId: string, todosTexto: string, a
         et.append(c, t);
         return et;
       }));
+      buscador.hidden = opciones.length <= 12;
+      filtrar();
       if (enfocada !== null) ([...lista.querySelectorAll('input')].find(i => i.value === enfocada) ?? todos).focus();
       valor.textContent = !elegidos.length ? todosTextoBoton : elegidos.length === 1 ? textos.get(elegidos[0]) ?? elegidos[0] : `${elegidos.length} elegidos`;
       boton.classList.toggle('t1-con-valor', elegidos.length > 0);

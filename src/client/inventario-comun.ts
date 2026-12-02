@@ -34,12 +34,12 @@ export function crear<K extends keyof HTMLElementTagNameMap>(etiqueta: K, clase?
 /** Lo que dice el servidor de lo guardado: todas las cargas juntas y la última. */
 export interface CargaInventario { archivo: string; filas: number; desde: string; hasta: string; usuario_nombre: string | null; creado_en: string; cargas?: number }
 
-export async function consultarEstados(): Promise<{ inventario: CargaInventario | null; transitos: CargaInventario | null; tablas: CargaInventario | null }> {
+export async function consultarEstados(): Promise<{ inventario: CargaInventario | null; transitos: CargaInventario | null; tablas: CargaInventario | null; plantas: CargaInventario | null }> {
   const respuesta = await fetch('/api/inventario/estado');
   if (respuesta.status === 401) { location.replace('/'); throw new Error('La sesión terminó.'); }
   const cuerpo = await respuesta.json().catch(() => ({}));
   if (!respuesta.ok) throw new Error(cuerpo.error || 'No se pudo consultar el inventario.');
-  return { inventario: cuerpo.inventario ?? null, transitos: cuerpo.transitos ?? null, tablas: cuerpo.transitos_tablas ?? null };
+  return { inventario: cuerpo.inventario ?? null, transitos: cuerpo.transitos ?? null, tablas: cuerpo.transitos_tablas ?? null, plantas: cuerpo.plantas ?? null };
 }
 export async function consultarEstado(): Promise<CargaInventario | null> {
   return (await consultarEstados()).inventario;
@@ -54,7 +54,8 @@ const ALMACEN = 'inventario-datos';
 export const pedirDatos = (carga: CargaInventario) => pedirColumnas<ColumnasInventario>('inventario', carga);
 export const pedirTransitos = (carga: CargaInventario) => pedirColumnas<ColumnasTransitos>('transitos', carga);
 export const pedirTablas = (carga: CargaInventario) => pedirColumnas<ColumnasTablasTransitos>('transitos_tablas', carga);
-async function pedirColumnas<T>(tipo: 'inventario' | 'transitos' | 'transitos_tablas', carga: CargaInventario): Promise<T> {
+export const pedirPlantas = (carga: CargaInventario) => pedirColumnas<ColumnasInventario>('plantas', carga);
+async function pedirColumnas<T>(tipo: 'inventario' | 'plantas' | 'transitos' | 'transitos_tablas', carga: CargaInventario): Promise<T> {
   const ruta = `/api/inventario/datos/${tipo}`;
   const url = `${ruta}?v=${encodeURIComponent(carga.creado_en)}`;
   const almacen = 'caches' in window ? await caches.open(ALMACEN).catch(() => null) : null;

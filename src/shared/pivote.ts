@@ -34,7 +34,8 @@ export function dimension(f: FilaInventario, campo: string): Dato {
     case 'llave': return `${f.centro}${f.codigo}${f.fecha}`;
     case 'llave 3': return `${f.centro}${f.codigo}${semanaDeDia(f.fecha)}`;
     case 'llave mes': return `${MESES[Number(f.mes.slice(5, 7)) - 1]}${f.centro}${f.codigo}`;
-    default: throw new Error(`Campo desconocido para filas o filtros: ${campo}`);
+    // Las cifras también se filtran por su valor (los segmentadores de SO, Bloqueado… del Excel); vacía es «».
+    default: { const v = medida(f, campo); return v === null ? '' : v; }
   }
 }
 
@@ -129,7 +130,7 @@ export function leerFormula(texto: string): Nodo {
     }
     const num = /^\d+(\.\d+)?/.exec(s.slice(i));
     if (num) { i += num[0].length; return { t: 'num', v: Number(num[0]) }; }
-    const id = /^[A-Za-zÀ-ÿ_][A-Za-zÀ-ÿ0-9_.%+]*/.exec(s.slice(i));
+    const id = /^[A-Za-zÀ-ÿ_][A-Za-zÀ-ÿ0-9_.%]*/.exec(s.slice(i));
     if (!id) throw new Error(`No entiendo la fórmula ${texto} (posición ${i})`);
     i += id[0].length;
     if (ver('(')) {
@@ -224,7 +225,12 @@ export interface FilaPivote {
 }
 export interface ResultadoPivote { columnas: Dato[]; filas: FilaPivote[]; total: FilaPivote }
 
-const comparar = (a: Dato, b: Dato) => (typeof a === 'number' && typeof b === 'number' ? a - b : typeof a === 'number' ? -1 : typeof b === 'number' ? 1 : a.localeCompare(b, 'es', { numeric: true }));
+/** Clave de un ítem para filtrar: las cifras con 9 decimales (el Excel guarda 0.7142299999999999 y los datos 0,71423). */
+export const claveItem = (d: Dato) => (typeof d === 'number' ? String(Math.round(d * 1e9) / 1e9) : String(d));
+const textos = new Intl.Collator('es', { sensitivity: 'accent' });
+/** Orden de los ítems como el de Excel: primero los números (de menor a mayor) y luego los textos, letra por letra sin distinguir mayúsculas. */
+export const compararItems = (a: Dato, b: Dato) => (typeof a === 'number' && typeof b === 'number' ? a - b : typeof a === 'number' ? -1 : typeof b === 'number' ? 1 : textos.compare(a, b));
+const comparar = compararItems;
 
 /**
  * Calcula la tabla dinámica: agrupa por los campos de filas (árbol) y, si hay, por el campo de columnas. Cada grupo
@@ -274,8 +280,8 @@ function calcularUnaVez(datos: readonly FilaInventario[], c: ConfigPivote): Resu
   };
   for (const v of c.valores) anotar(v.campo);
   const campos = [...base];
-  const filtros = Object.entries(c.filtros ?? {}).map(([k, v]) => [k, new Set(v.map(String))] as const);
-  const ocultos = Object.entries(c.ocultos ?? {}).map(([k, v]) => [k, new Set(v.map(String))] as const);
+  const filtros = Object.entries(c.filtros ?? {}).map(([k, v]) => [k, new Set(v.map(claveItem))] as const);
+  const ocultos = Object.entries(c.ocultos ?? {}).map(([k, v]) => [k, new Set(v.map(claveItem))] as const);
 
   interface Grupo { claves: Dato[]; nivel: number; hijos: Map<string, Grupo>; acum: Map<string, Acumulado> }
   interface Acumulado { suma: number[]; cuenta: number; n: number[]; min: number[]; max: number[] }
@@ -299,9 +305,9 @@ function calcularUnaVez(datos: readonly FilaInventario[], c: ConfigPivote): Resu
   };
   for (const f of datos) {
     let pasa = true;
-    for (const [campo, permitidos] of filtros) if (!permitidos.has(String(dimension(f, campo)))) { pasa = false; break; }
+    for (const [campo, permitidos] of filtros) if (!permitidos.has(claveItem(dimension(f, campo)))) { pasa = false; break; }
     if (!pasa) continue;
-    for (const [campo, fuera] of ocultos) if (fuera.has(String(dimension(f, campo)))) { pasa = false; break; }
+    for (const [campo, fuera] of ocultos) if (fuera.has(claveItem(dimension(f, campo)))) { pasa = false; break; }
     if (!pasa) continue;
     const v = campos.map(k => medida(f, k));
     const col = c.columna ? dimension(f, c.columna) : '';

@@ -63,8 +63,8 @@ export function formatoExcel(v: ValorCelda, codigo = 'General'): string {
   const decimalesDe = (sec: string) => (limpiar(sec).replace(/"[^"]*"/g, '').split('.')[1]?.match(/[0#?]/g) ?? []).length;
   const pct = limpiar(s[0]).includes('%');
   const redondeado = Math.round(Math.abs(pct ? v * 100 : v) * 10 ** decimalesDe(s[0])) / 10 ** decimalesDe(s[0]);
-  // Cero: la tercera sección (por ejemplo «-»), si la hay.
-  if (redondeado === 0 && s.length >= 3) {
+  // Cero: la tercera sección (por ejemplo «-»), si la hay. Como en Excel, solo para el cero exacto: 0,11 se ve «0».
+  if (v === 0 && s.length >= 3) {
     const cero = limpiar(s[2]);
     if (!/[#0]/.test(cero.replace(/"[^"]*"/g, ''))) return cero.replace(/"([^"]*)"/g, '$1').replace(/\?/g, '').trim();
   }

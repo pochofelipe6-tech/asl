@@ -64,6 +64,8 @@ export const rutasBajas = (pool: pg.Pool | null, sesion: Sesion) => rutasCargas(
 export const rutasInventario = (pool: pg.Pool | null, sesion: Sesion) => {
   const router = rutasCargas(pool, sesion, 'Inventario Regional Norte', {
     inventario: { validar: validarColumnasInventario, dias: (d: ColumnasInventario) => d.fecha, esquema: ESQUEMA_INVENTARIO },
+    // El inventario de las plantas (la hoja Plantas del reporte): mismas columnas, guardado aparte.
+    plantas: { validar: validarColumnasInventario, dias: (d: ColumnasInventario) => d.fecha, esquema: ESQUEMA_INVENTARIO },
     transitos: { validar: validarColumnasTransitos, dias: (d: ColumnasTransitos) => d.fecha, esquema: ESQUEMA_TRANSITOS },
     // Las demás tablas de la hoja Tránsitos; las que no tienen fecha van en el día 0 (se reemplazan con la más reciente).
     transitos_tablas: { validar: validarColumnasTablas, dias: (d: ColumnasTablasTransitos) => d.fecha, esquema: ESQUEMA_TABLAS_TRANSITOS },
@@ -73,7 +75,7 @@ export const rutasInventario = (pool: pg.Pool | null, sesion: Sesion) => {
     try {
       const { rows } = await pool.query(
         `select tipo, archivo, filas, to_char(desde, 'YYYY-MM-DD') as desde, to_char(hasta, 'YYYY-MM-DD') as hasta, usuario_nombre, creado_en
-           from public.t1_cargas where tipo in ('inventario', 'transitos', 'transitos_tablas') order by creado_en desc, id desc limit 200`);
+           from public.t1_cargas where tipo in ('inventario', 'plantas', 'transitos', 'transitos_tablas') order by creado_en desc, id desc limit 200`);
       res.json({ cargas: rows });
     } catch (error) {
       if ((error as { code?: string }).code === '42P01') { res.json({ cargas: [] }); return; }

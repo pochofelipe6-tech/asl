@@ -8,6 +8,7 @@ import type { EntradaZip } from './zip.ts';
 import { LectorRegistrosCache, armadorInventario, capacidadesDeHoja, esCacheInventario, leerDefinicionCache, tablaCapacidades } from './inventario.ts';
 import type { DefinicionCache, LecturaInventario } from './inventario.ts';
 import { LectorHoja, textosCompartidos } from './hoja-xml.ts';
+import type { ValorCelda as ValorCeldaHoja } from './hoja-xml.ts';
 import { armadorTransitos } from './transitos.ts';
 import type { LecturaTransitos } from './transitos.ts';
 import { armadorTablasTransitos } from './transitos-tablas.ts';
@@ -22,6 +23,8 @@ export interface LecturaExcelInventario extends LecturaInventario {
   transitos: LecturaTransitos | null;
   /** Las demás tablas de la hoja Tránsitos (TMS CD, TMS D+1, FRC Semanal, DOI…), tal como vienen. */
   tablas: LecturaTablas | null;
+  /** El inventario de las plantas (la caché de la hoja «Plantas» del reporte, que sale de otro archivo). */
+  plantas: LecturaInventario | null;
 }
 
 const normal = (s: unknown) => String(s ?? '').normalize('NFD').replace(/[̀-ͯ]/g, '').trim().toLowerCase();
@@ -94,7 +97,7 @@ async function leerDatosZexi(archivo: Blob, partes: Map<string, EntradaZip>, hoj
     lecturaTransitos = arm.terminar();
     lecturaTablas = tablas.terminar();
   }
-  return { ...inventario, origen: 'zexi', actualizado: null, transitos: lecturaTransitos, tablas: lecturaTablas };
+  return { ...inventario, origen: 'zexi', actualizado: null, transitos: lecturaTransitos, tablas: lecturaTablas, plantas: null };
 }
 
 // ---------- Reporte "Inventario Regional Norte" (tabla dinámica) ----------
@@ -125,46 +128,141 @@ async function cacheInventario(archivo: Blob, partes: Map<string, EntradaZip>): 
   return candidatas.sort((a, b) => b.usos - a.usos || (b.def.actualizado ?? 0) - (a.def.actualizado ?? 0))[0];
 }
 
-/** Valores que la tabla de Ocupación trae de otros archivos y deja guardados en el libro. */
-function datosOcupacionReporte(xml: string, compartidos: readonly string[]) {
-  const porCd = new Map<string, { inventario: number | null; preventa: number | null }>();
-  const lector = new LectorHoja(compartidos, (fila, v) => {
-    if (fila < 14 || fila > 29 || typeof v[0] !== 'string') return;
-    const cd = normal(v[0]);
-    if (!cd) return;
-    porCd.set(cd, {
-      inventario: typeof v[13] === 'number' && Number.isFinite(v[13]) ? Math.floor(v[13]) : null,
-      preventa: typeof v[14] === 'number' && Number.isFinite(v[14]) ? v[14] : null,
-    });
-  }, 16);
+/**
+ * Tránsitos por llave (Ce.+Material) del archivo «Tránsitos Regional Norte» enlazado al reporte: la hoja Llave TSO los
+ * busca con BUSCARV en su hoja «Tránsitos» (columna A la llave, B el total) y el Excel guarda una copia de esos valores.
+ */
+async function transitosEnlazados(archivo: Blob, partes: Map<string, EntradaZip>): Promise<Map<string, number>> {
+  for (const [nombre, entrada] of partes) {
+    if (!/^xl\/externalLinks\/externalLink\d+\.xml$/.test(nombre)) continue;
+    const xml = await textoEntrada(archivo, entrada);
+    const hojas = [...xml.matchAll(/<sheetName val="([^"]*)"/g)].map(m => normal(m[1]));
+    const i = hojas.indexOf('transitos');
+    if (i < 0) continue;
+    const datos = new RegExp(`<sheetData sheetId="${i}"[^>/]*>([\\s\\S]*?)</sheetData>`).exec(xml)?.[1];
+    if (!datos) continue;
+    const r = new Map<string, number>();
+    let conTitulo = false;
+    for (const fila of datos.matchAll(/<row\b[^>]*>([\s\S]*?)<\/row>/g)) {
+      const celdas = new Map([...fila[1].matchAll(/<cell r="([A-Z]+)\d+"[^>]*>\s*<v>([^<]*)<\/v>/g)].map(m => [m[1], m[2]]));
+      const a = celdas.get('A'), b = celdas.get('B');
+      if (normal(a) === 'llave') { conTitulo = true; continue; }
+      if (conTitulo && a && b !== undefined && Number.isFinite(Number(b))) r.set(a.trim(), Number(b));
+    }
+    if (r.size) return r;
+  }
+  return new Map();
+}
+
+/** La caché de las tablas dinámicas de una hoja (p. ej. «Plantas»), con sus registros, si los trae guardados. */
+async function cacheDeHoja(archivo: Blob, partes: Map<string, EntradaZip>, hoja: EntradaZip | undefined): Promise<{ def: DefinicionCache; registros: EntradaZip } | null> {
+  if (!hoja) return null;
+  const rels = partes.get(hoja.nombre.replace(/([^/]+)$/, '_rels/$1.rels'));
+  const tabla = rels && (await textoEntrada(archivo, rels)).match(/pivotTables\/(pivotTable\d+\.xml)/)?.[1];
+  const relsTabla = tabla && partes.get(`xl/pivotTables/_rels/${tabla}.rels`);
+  const n = relsTabla && (await textoEntrada(archivo, relsTabla)).match(/pivotCacheDefinition(\d+)\.xml/)?.[1];
+  const parteDef = n && partes.get(`xl/pivotCache/pivotCacheDefinition${n}.xml`);
+  if (!parteDef) return null;
+  const def = leerDefinicionCache(await textoEntrada(archivo, parteDef));
+  if (!esCacheInventario(def)) return null;
+  const relsDef = partes.get(`xl/pivotCache/_rels/pivotCacheDefinition${n}.xml.rels`);
+  const destino = relsDef && (await textoEntrada(archivo, relsDef)).match(/Target="(?:\/xl\/pivotCache\/)?([^"]*pivotCacheRecords\d+\.xml)"/)?.[1];
+  const registros = destino && partes.get(`xl/pivotCache/${destino}`);
+  return registros ? { def, registros } : null;
+}
+
+/** Lo que la hoja Ocupación del reporte tiene escrito o traído de otros archivos (no sale de la tabla dinámica). */
+interface DatosOcupacionHoja {
+  /** Primera tabla: fecha del último inventario (Inventarios) y Preventa de cada CD. */
+  tabla1: Map<string, { inventario: number | null; preventa: number | null }>;
+  /** Segunda tabla (PT Piso con las descargas del día): lo que se pega o se escribe a mano en el Excel. */
+  tabla2: Map<string, { piso: number | null; descargaT1: number | null; descargaT1D1: number | null; noShow: number | null; noShowD1: number | null; inventario: number | null }>;
+}
+/**
+ * Las tablas de la hoja empiezan con «CD» en la columna A: la fila de títulos dice dónde está cada dato, y las filas de
+ * abajo (hasta «Regional») son los CD. La primera tiene «Inventarios» y «Preventa»; la segunda «Descarga T1».
+ */
+function datosOcupacionReporte(xml: string, compartidos: readonly string[]): DatosOcupacionHoja {
+  const filas: ValorCeldaHoja[][] = [];
+  const lector = new LectorHoja(compartidos, (fila, v) => { if (fila <= 120) filas[fila] = [...v]; }, 30);
   lector.agregar(xml);
-  return porCd;
+  const r: DatosOcupacionHoja = { tabla1: new Map(), tabla2: new Map() };
+  const cifra = (v: ValorCeldaHoja | undefined) => (typeof v === 'number' && Number.isFinite(v) ? v : null);
+  for (let f = 1; f < filas.length; f++) {
+    const titulos = filas[f];
+    if (!titulos || normal(titulos[0]) !== 'cd') continue;
+    const col = (nombre: string) => titulos.findIndex(x => normal(x) === nombre);
+    const esSegunda = col('descarga t1') >= 0;
+    const esPrimera = !esSegunda && col('inventarios') >= 0;
+    if (!esPrimera && !esSegunda) continue;
+    const [cInv, cPre] = [col('inventarios'), titulos.map(normal).lastIndexOf('preventa')];
+    const [cPiso, cD1, cD2, cNs, cNsd] = ['pt piso', 'descarga t1', 'descarga t1 d+1', 'no show', 'no show tms d+1'].map(col);
+    const en = (v: readonly ValorCeldaHoja[], c: number) => (c >= 0 ? cifra(v[c]) : null);
+    for (let g = f + 1; g < filas.length; g++) {
+      const v = filas[g];
+      const cd = typeof v?.[0] === 'string' ? normal(v[0]) : '';
+      if (!cd || cd === 'regional' || cd === 'cd') break;
+      if (esPrimera) { const inv = en(v, cInv); r.tabla1.set(cd, { inventario: inv === null ? null : Math.floor(inv), preventa: en(v, cPre) }); }
+      if (esSegunda) {
+        // La fecha del último inventario va en la columna de al lado de No Show TMS D+1 (en el Excel, sin título).
+        const inv = cNsd >= 0 ? en(v, cNsd + 1) : null;
+        r.tabla2.set(cd, { piso: en(v, cPiso), descargaT1: en(v, cD1), descargaT1D1: en(v, cD2), noShow: en(v, cNs), noShowD1: en(v, cNsd), inventario: inv === null || inv < 1 ? null : Math.floor(inv) });
+      }
+    }
+  }
+  return r;
 }
 
 async function leerReporte(archivo: Blob, partes: Map<string, EntradaZip>, hojas: Map<string, EntradaZip>, alAvance?: (f: number) => void): Promise<LecturaExcelInventario> {
   const ocupacion = hojas.get('ocupacion');
-  const [{ def, registros }, textos, xml] = await Promise.all([
+  const [{ def, registros }, textos, xml, cachePlantas] = await Promise.all([
     cacheInventario(archivo, partes),
     compartidos(archivo, partes),
     ocupacion ? textoEntrada(archivo, ocupacion) : Promise.resolve(null),
+    cacheDeHoja(archivo, partes, hojas.get('plantas')),
   ]);
+  // La hoja Plantas usa otra caché (la de las plantas); si es la misma del inventario no hay nada más que leer.
+  const plantas = cachePlantas && cachePlantas.registros.nombre !== registros.nombre ? cachePlantas : null;
+  const total = registros.tamano + (plantas?.registros.tamano ?? 0);
   const caps = xml ? capacidadesDeHoja(xml, textos) : new Map<string, number>();
   const datosHoja = xml ? datosOcupacionReporte(xml, textos) : null;
   const armador = armadorInventario(def, caps);
   const lector = new LectorRegistrosCache(def, armador.agregar);
   let ultimo = 0;
-  await recorrerTexto(archivo, registros, (trozo, leidos) => {
-    lector.agregar(trozo);
-    const fraccion = registros.tamano ? leidos / registros.tamano : 0;
-    if (alAvance && fraccion - ultimo >= 0.01) { ultimo = fraccion; alAvance(Math.min(1, fraccion)); }
-  });
+  const avisar = (leidos: number) => { const fraccion = total ? leidos / total : 0; if (alAvance && fraccion - ultimo >= 0.01) { ultimo = fraccion; alAvance(Math.min(1, fraccion)); } };
+  await recorrerTexto(archivo, registros, (trozo, leidos) => { lector.agregar(trozo); avisar(leidos); });
   const lectura = armador.terminar();
+  let lecturaPlantas: LecturaInventario | null = null;
+  if (plantas) {
+    const armadorPlantas = armadorInventario(plantas.def, new Map(), false);
+    const lectorPlantas = new LectorRegistrosCache(plantas.def, armadorPlantas.agregar);
+    await recorrerTexto(archivo, plantas.registros, (trozo, leidos) => { lectorPlantas.agregar(trozo); avisar(registros.tamano + leidos); });
+    try { lecturaPlantas = armadorPlantas.terminar(); } catch { lecturaPlantas = null; }
+  }
   if (datosHoja) {
     const { columnas } = lectura;
-    columnas.inventarioFiscal = columnas.cd.map(i => datosHoja.get(normal(columnas.cds[i]))?.inventario ?? null);
-    columnas.preventaRegional = columnas.cd.map(i => datosHoja.get(normal(columnas.cds[i]))?.preventa ?? null);
+    columnas.inventarioFiscal = columnas.cd.map(i => datosHoja.tabla1.get(normal(columnas.cds[i]))?.inventario ?? null);
+    columnas.preventaRegional = columnas.cd.map(i => datosHoja.tabla1.get(normal(columnas.cds[i]))?.preventa ?? null);
+    // La segunda tabla es la del día del reporte: va en las filas del último día del archivo.
+    if (datosHoja.tabla2.size) {
+      const de = (i: number) => (columnas.fecha[i] === lectura.hasta ? datosHoja.tabla2.get(normal(columnas.cds[columnas.cd[i]])) ?? null : null);
+      columnas.hojaPiso = columnas.fecha.map((_, i) => de(i)?.piso ?? null);
+      columnas.hojaDescargaT1 = columnas.fecha.map((_, i) => de(i)?.descargaT1 ?? null);
+      columnas.hojaDescargaT1D1 = columnas.fecha.map((_, i) => de(i)?.descargaT1D1 ?? null);
+      columnas.hojaNoShow = columnas.fecha.map((_, i) => de(i)?.noShow ?? null);
+      columnas.hojaNoShowD1 = columnas.fecha.map((_, i) => de(i)?.noShowD1 ?? null);
+      columnas.hojaInventario = columnas.fecha.map((_, i) => de(i)?.inventario ?? null);
+    }
   }
-  return { ...lectura, origen: 'reporte', actualizado: def.actualizado, transitos: null, tablas: null };
+  // Tránsitos por llave del archivo enlazado (hoja Llave TSO): en las filas del último día; la llave que no está, 0
+  // (como el SI.ERROR(BUSCARV(…),0) del Excel).
+  const transitosLlave = await transitosEnlazados(archivo, partes);
+  if (transitosLlave.size) {
+    const { columnas } = lectura;
+    const materiales = columnas.materiales.map(m => m.slice(0, m.indexOf('|')));
+    columnas.hojaTransitos = columnas.fecha.map((d, i) => (d === lectura.hasta ? transitosLlave.get(`${columnas.centros[columnas.centro[i]]}${materiales[columnas.material[i]]}`) ?? 0 : null));
+  }
+  return { ...lectura, origen: 'reporte', actualizado: def.actualizado, transitos: null, tablas: null, plantas: lecturaPlantas };
 }
 
 /** Lee el inventario del Excel. alAvance recibe la fracción leída (0 a 1). */

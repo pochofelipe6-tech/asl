@@ -2,8 +2,9 @@
 // la página Carga de datos. Sirve el Excel «Datos ZEXI» (inventario con unidades + tránsitos) o el reporte «Inventario
 // Regional Norte». Guarda una carga por mes y tipo (como la página), solo de los días que aún no tienen datos; con
 // --todo guarda todos los días del archivo (los que ya estaban se reemplazan, nunca se duplican). Si algo falla no se
-// guarda nada. Uso:
-//   node --env-file=.env.local scripts/cargar-inventario.ts "1.1. Datos ZEXI H2 2026.xlsx" [--todo]
+// guarda nada. Del reporte también guarda el inventario de las plantas (hoja Plantas). Uso:
+//   node --env-file=.env.local scripts/cargar-inventario.ts "1.1. Datos ZEXI H2 2026.xlsx" [--todo] [--solo=tipo] [--desde=aaaa-mm-dd]
+// --solo deja un tipo (inventario, plantas, transitos, transitos_tablas) y --desde solo los días desde esa fecha.
 import pg from 'pg';
 import { readFileSync } from 'node:fs';
 import { basename } from 'node:path';
@@ -20,6 +21,7 @@ import { leerExcelInventario } from '../src/shared/inventario-excel.ts';
 const argumentos = process.argv.slice(2);
 const todo = argumentos.includes('--todo');
 const solo = argumentos.find(a => a.startsWith('--solo='))?.slice(7);
+const desde = argumentos.find(a => a.startsWith('--desde='))?.slice(8);
 const ruta = argumentos.find(a => !a.startsWith('--'));
 if (!ruta) throw new Error('Indica el Excel, por ejemplo "1.1. Datos ZEXI H2 2026.xlsx".');
 if (!process.env.SUPABASE_DB_URL) throw new Error('Falta SUPABASE_DB_URL.');
@@ -43,24 +45,26 @@ async function diasGuardados(tipo: string): Promise<Set<number>> {
   for (const r of rows) for (const d of (JSON.parse(gunzipSync(Buffer.from(String(r.d).replace(/\s/g, ''), 'base64')).toString('utf8')) as { fecha: number[] }).fecha) dias.add(d);
   return dias;
 }
-interface Parte { tipo: 'inventario' | 'transitos' | 'transitos_tablas'; nombre: string; columnas: ColumnasInventario | ColumnasTransitos | ColumnasTablasTransitos; dias: number[] }
+interface Parte { tipo: 'inventario' | 'plantas' | 'transitos' | 'transitos_tablas'; nombre: string; columnas: ColumnasInventario | ColumnasTransitos | ColumnasTablasTransitos; dias: number[] }
 function partes(tipo: Parte['tipo'], fechas: readonly number[], ya: ReadonlySet<number>, deDias: (s: Set<number>) => Parte['columnas']): Parte[] {
   const porMes = new Map<string, number[]>();
   for (const d of [...new Set(fechas)].sort((a, b) => a - b)) {
     // Las tablas sin fecha (día 0) se guardan siempre: el archivo trae su versión más reciente.
     if (!todo && ya.has(d) && d !== 0) continue;
+    if (desde && d && isoDeDia(d) < desde) continue;
     const mes = d ? isoDeDia(d).slice(0, 7) : 'sin fecha';
     porMes.set(mes, [...(porMes.get(mes) ?? []), d]);
   }
-  const prefijo = tipo === 'transitos' ? 'Tránsitos ' : tipo === 'transitos_tablas' ? 'Tablas de Tránsitos ' : '';
+  const prefijo = tipo === 'transitos' ? 'Tránsitos ' : tipo === 'transitos_tablas' ? 'Tablas de Tránsitos ' : tipo === 'plantas' ? 'Plantas ' : '';
   return [...porMes].map(([mes, dias]) => ({ tipo, nombre: `${archivo} · ${prefijo}${mes === 'sin fecha' ? 'sin fecha' : nombreMes(mes)}`, columnas: deDias(new Set(dias)), dias }));
 }
 
 try {
   await pool.query(readFileSync('supabase/t1_schema.sql', 'utf8'));
-  const [yaInv, yaTr, yaTb] = await Promise.all([diasGuardados('inventario'), diasGuardados('transitos'), diasGuardados('transitos_tablas')]);
+  const [yaInv, yaTr, yaTb, yaPl] = await Promise.all([diasGuardados('inventario'), diasGuardados('transitos'), diasGuardados('transitos_tablas'), diasGuardados('plantas')]);
   const lista = [
     ...partes('inventario', lectura.columnas.fecha, yaInv, s => inventarioDeDias(lectura.columnas, s)),
+    ...(lectura.plantas ? partes('plantas', lectura.plantas.columnas.fecha, yaPl, s => inventarioDeDias(lectura.plantas!.columnas, s)) : []),
     ...(lectura.transitos ? partes('transitos', lectura.transitos.columnas.fecha, yaTr, s => transitosDeDias(lectura.transitos!.columnas, s)) : []),
     ...(lectura.tablas ? partes('transitos_tablas', lectura.tablas.columnas.fecha, yaTb, s => tablasDeDias(lectura.tablas!.columnas, s)) : []),
   ];
@@ -84,5 +88,5 @@ try {
     await cliente.query('rollback');
     throw error;
   } finally { cliente.release(); }
-  console.log(`Guardado: ${lista.length} cargas (${lista.filter(p => p.tipo === 'inventario').length} de inventario, ${lista.filter(p => p.tipo === 'transitos').length} de tránsitos, ${lista.filter(p => p.tipo === 'transitos_tablas').length} de tablas de la hoja Tránsitos).`);
+  console.log(`Guardado: ${lista.length} cargas (${lista.filter(p => p.tipo === 'inventario').length} de inventario, ${lista.filter(p => p.tipo === 'plantas').length} de plantas, ${lista.filter(p => p.tipo === 'transitos').length} de tránsitos, ${lista.filter(p => p.tipo === 'transitos_tablas').length} de tablas de la hoja Tránsitos).`);
 } finally { await pool.end(); }

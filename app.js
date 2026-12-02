@@ -1571,12 +1571,14 @@ var MAX_FILAS_INVENTARIO = 8e5;
 var NUMEROS = ["piso", "calidad", "bloqueado", "transitos", "frc", "tms", "tmsD1", "so", "noShow", "soMtd", "noShowMtd", "unidades", "capacidad"];
 var OPCIONALES = ["safety", "maximo"];
 var DATOS_OCUPACION = ["inventarioFiscal", "preventaRegional"];
+var DATOS_PISO = ["hojaPiso", "hojaDescargaT1", "hojaDescargaT1D1", "hojaNoShow", "hojaNoShowD1", "hojaInventario"];
+var DATOS_DIA = [...DATOS_PISO, "hojaTransitos"];
 var INDICES = { cd: "cds", centro: "centros", material: "materiales", canal: "canales", categoria: "categorias", empaque: "empaques", portafolio: "portafolios" };
 var ZEXI_NUMEROS = ["libre", "inControl", "bloqueado1", "brr", "factor", "cc", "capacidadZexi", "preventa", "frcW", "bajasYtd"];
 var ZEXI_INDICES = { alm: "alms", um: "ums", produccion: "producciones", focosSai: "focosSais" };
 var TODOS_INDICES = { ...INDICES, ...ZEXI_INDICES };
 var ESQUEMA_INVENTARIO = {
-  filas: ["fecha", ...NUMEROS, ...OPCIONALES, ...ZEXI_NUMEROS, ...DATOS_OCUPACION],
+  filas: ["fecha", ...NUMEROS, ...OPCIONALES, ...ZEXI_NUMEROS, ...DATOS_OCUPACION, ...DATOS_DIA],
   indices: TODOS_INDICES,
   conservarSiFalta: Object.fromEntries(DATOS_OCUPACION.map((campo) => [campo, { indice: "cd", lista: "cds" }]))
 };
@@ -1590,7 +1592,7 @@ function validarColumnasInventario(datos) {
   for (const k of NUMEROS) if (!numeros(d[k])) return `La columna ${k} no es v\xE1lida.`;
   for (const k of OPCIONALES) if (!numeros(d[k], true)) return `La columna ${k} no es v\xE1lida.`;
   for (const k of ZEXI_NUMEROS) if (d[k] !== void 0 && !numeros(d[k], true)) return `La columna ${k} no es v\xE1lida.`;
-  for (const k of DATOS_OCUPACION) if (d[k] !== void 0 && !numeros(d[k], true)) return `La columna ${k} no es v\xE1lida.`;
+  for (const k of [...DATOS_OCUPACION, ...DATOS_DIA]) if (d[k] !== void 0 && !numeros(d[k], true)) return `La columna ${k} no es v\xE1lida.`;
   const indices = Object.entries(INDICES).concat(Object.entries(ZEXI_INDICES).filter(([col, lista]) => d[col] !== void 0 || d[lista] !== void 0));
   for (const [col, lista] of indices) {
     const valores = d[lista];
@@ -1674,6 +1676,8 @@ var rutasBajas = (pool, sesion) => rutasCargas(pool, sesion, "Bajas", {
 var rutasInventario = (pool, sesion) => {
   const router = rutasCargas(pool, sesion, "Inventario Regional Norte", {
     inventario: { validar: validarColumnasInventario, dias: (d) => d.fecha, esquema: ESQUEMA_INVENTARIO },
+    // El inventario de las plantas (la hoja Plantas del reporte): mismas columnas, guardado aparte.
+    plantas: { validar: validarColumnasInventario, dias: (d) => d.fecha, esquema: ESQUEMA_INVENTARIO },
     transitos: { validar: validarColumnasTransitos, dias: (d) => d.fecha, esquema: ESQUEMA_TRANSITOS },
     // Las demás tablas de la hoja Tránsitos; las que no tienen fecha van en el día 0 (se reemplazan con la más reciente).
     transitos_tablas: { validar: validarColumnasTablas, dias: (d) => d.fecha, esquema: ESQUEMA_TABLAS_TRANSITOS }
@@ -1686,7 +1690,7 @@ var rutasInventario = (pool, sesion) => {
     try {
       const { rows } = await pool.query(
         `select tipo, archivo, filas, to_char(desde, 'YYYY-MM-DD') as desde, to_char(hasta, 'YYYY-MM-DD') as hasta, usuario_nombre, creado_en
-           from public.t1_cargas where tipo in ('inventario', 'transitos', 'transitos_tablas') order by creado_en desc, id desc limit 200`
+           from public.t1_cargas where tipo in ('inventario', 'plantas', 'transitos', 'transitos_tablas') order by creado_en desc, id desc limit 200`
       );
       res.json({ cargas: rows });
     } catch (error) {

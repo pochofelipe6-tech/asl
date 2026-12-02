@@ -202,6 +202,13 @@ export interface ColumnasInventario {
   safety: (number | null)[]; maximo: (number | null)[];
   /** Datos visibles en la hoja «Ocupación» del reporte, traídos de los archivos enlazados. */
   inventarioFiscal?: (number | null)[]; preventaRegional?: (number | null)[];
+  /**
+   * La segunda tabla de la hoja «Ocupación» del reporte (PT Piso con las descargas del día), que en el Excel se pega o
+   * se escribe a mano: solo en las filas del último día del archivo (las demás en null).
+   */
+  /** Tránsitos de la llave (Ce.+Material) según el archivo de tránsitos enlazado al reporte (hoja Llave TSO); último día. */
+  hojaTransitos?: (number | null)[];
+  hojaPiso?: (number | null)[]; hojaDescargaT1?: (number | null)[]; hojaDescargaT1D1?: (number | null)[]; hojaNoShow?: (number | null)[]; hojaNoShowD1?: (number | null)[]; hojaInventario?: (number | null)[];
   // Columnas de la hoja ZEXI que solo se muestran tal cual (Carga de datos → ZEXI). Las cargas anteriores no las traen.
   libre?: (number | null)[]; inControl?: (number | null)[]; bloqueado1?: (number | null)[]; brr?: (number | null)[]; factor?: (number | null)[]; cc?: (number | null)[];
   /** Capacidad de la celda de la hoja ZEXI (la del Ce. en la hoja Capacidades, 0 si no está); «capacidad» es la del CD. */
@@ -213,6 +220,10 @@ export interface ColumnasInventario {
 const NUMEROS = ['piso', 'calidad', 'bloqueado', 'transitos', 'frc', 'tms', 'tmsD1', 'so', 'noShow', 'soMtd', 'noShowMtd', 'unidades', 'capacidad'] as const;
 const OPCIONALES = ['safety', 'maximo'] as const;
 const DATOS_OCUPACION = ['inventarioFiscal', 'preventaRegional'] as const;
+/** La segunda tabla de la hoja Ocupación (ver ColumnasInventario): es del día, no se copia a otros días. */
+export const DATOS_PISO = ['hojaPiso', 'hojaDescargaT1', 'hojaDescargaT1D1', 'hojaNoShow', 'hojaNoShowD1', 'hojaInventario'] as const;
+/** Lo del día que trae el reporte de otros archivos: la segunda tabla de Ocupación y los tránsitos por llave. */
+const DATOS_DIA = [...DATOS_PISO, 'hojaTransitos'] as const;
 const INDICES = { cd: 'cds', centro: 'centros', material: 'materiales', canal: 'canales', categoria: 'categorias', empaque: 'empaques', portafolio: 'portafolios' } as const;
 /** Columnas de la hoja ZEXI que solo se muestran: Libre Util, In control-cal, Bloqueado 1 (en la unidad de SAP), Factor, CC, Preventa, FRC W y Bajas YTD. */
 export const ZEXI_NUMEROS = ['libre', 'inControl', 'bloqueado1', 'brr', 'factor', 'cc', 'capacidadZexi', 'preventa', 'frcW', 'bajasYtd'] as const;
@@ -221,7 +232,7 @@ export const ZEXI_INDICES = { alm: 'alms', um: 'ums', produccion: 'producciones'
 const TODOS_INDICES = { ...INDICES, ...ZEXI_INDICES } as const;
 /** Cómo se juntan las cargas día por día (src/server/cargas.ts). */
 export const ESQUEMA_INVENTARIO = {
-  filas: ['fecha', ...NUMEROS, ...OPCIONALES, ...ZEXI_NUMEROS, ...DATOS_OCUPACION], indices: TODOS_INDICES,
+  filas: ['fecha', ...NUMEROS, ...OPCIONALES, ...ZEXI_NUMEROS, ...DATOS_OCUPACION, ...DATOS_DIA], indices: TODOS_INDICES,
   conservarSiFalta: Object.fromEntries(DATOS_OCUPACION.map(campo => [campo, { indice: 'cd', lista: 'cds' }])) as Record<typeof DATOS_OCUPACION[number], { indice: 'cd'; lista: 'cds' }>,
 };
 
@@ -272,8 +283,11 @@ function diaDe(v: ValorCache): number | null {
   return null;
 }
 
-/** Arma las columnas a partir de los registros de la caché (los entrega LectorRegistrosCache). */
-export function armadorInventario(def: DefinicionCache, capacidadesHoja: ReadonlyMap<string, number> = new Map()) {
+/**
+ * Arma las columnas a partir de los registros de la caché (los entrega LectorRegistrosCache). Con soloNorte (lo normal)
+ * deja solo la Regional Norte; la caché de las plantas no trae regional y se guarda entera.
+ */
+export function armadorInventario(def: DefinicionCache, capacidadesHoja: ReadonlyMap<string, number> = new Map(), soloNorte = true) {
   const posicion = Object.fromEntries((Object.keys(CAMPOS) as Campo[]).map(k => {
     const nombres = [CAMPOS[k][0], ...(ALIAS[k] ?? [])].map(texto);
     return [k, def.campos.findIndex(c => nombres.includes(texto(c.nombre)))];
@@ -306,7 +320,7 @@ export function armadorInventario(def: DefinicionCache, capacidadesHoja: Readonl
     const cd = textoDe(v, 'cd');
     const regional = textoDe(v, 'regional');
     if (dia === null || !cd) { vacios++; return; }
-    if (texto(regional) !== 'norte') { otrasRegionales++; return; }
+    if (soloNorte && texto(regional) !== 'norte') { otrasRegionales++; return; }
     if (c.fecha.length >= MAX_FILAS_INVENTARIO) throw new Error('El archivo tiene demasiados registros.');
     const capCampo = numero(valor(v, 'capacidad'));
     if (capCampo > (capacidadCampo.get(cd) ?? 0)) capacidadCampo.set(cd, capCampo);
@@ -364,7 +378,7 @@ export function validarColumnasInventario(datos: unknown): string | null {
   for (const k of OPCIONALES) if (!numeros(d[k], true)) return `La columna ${k} no es válida.`;
   // Las columnas que solo muestra la hoja ZEXI pueden faltar (cargas anteriores); si vienen, deben estar completas.
   for (const k of ZEXI_NUMEROS) if (d[k] !== undefined && !numeros(d[k], true)) return `La columna ${k} no es válida.`;
-  for (const k of DATOS_OCUPACION) if (d[k] !== undefined && !numeros(d[k], true)) return `La columna ${k} no es válida.`;
+  for (const k of [...DATOS_OCUPACION, ...DATOS_DIA]) if (d[k] !== undefined && !numeros(d[k], true)) return `La columna ${k} no es válida.`;
   const indices = (Object.entries(INDICES) as [string, string][]).concat(Object.entries(ZEXI_INDICES).filter(([col, lista]) => d[col as keyof typeof ZEXI_INDICES] !== undefined || d[lista as (typeof ZEXI_INDICES)[keyof typeof ZEXI_INDICES]] !== undefined));
   for (const [col, lista] of indices as [keyof typeof TODOS_INDICES, (typeof TODOS_INDICES)[keyof typeof TODOS_INDICES]][]) {
     const valores = d[lista];
@@ -384,7 +398,7 @@ export function inventarioDeDias(c: ColumnasInventario, dias: ReadonlySet<number
   for (const k of NUMEROS) r[k] = filas.map(i => c[k][i]);
   for (const k of OPCIONALES) r[k] = filas.map(i => c[k][i]);
   for (const k of ZEXI_NUMEROS) { const col = c[k]; if (col) r[k] = filas.map(i => col[i]); }
-  for (const k of DATOS_OCUPACION) { const col = c[k]; if (col) r[k] = filas.map(i => col[i]); }
+  for (const k of [...DATOS_OCUPACION, ...DATOS_DIA]) { const col = c[k]; if (col) r[k] = filas.map(i => col[i]); }
   for (const [col, lista] of Object.entries(TODOS_INDICES) as [keyof typeof TODOS_INDICES, (typeof TODOS_INDICES)[keyof typeof TODOS_INDICES]][]) {
     const idx = c[col], valores = c[lista];
     if (!idx || !valores) continue;
@@ -405,6 +419,10 @@ export interface FilaInventario {
   frc: number; tms: number; tmsD1: number; so: number; noShow: number; soMtd: number; noShowMtd: number;
   unidades: number; capacidad: number; safety: number | null; maximo: number | null;
   inventarioFiscal: number | null; preventaRegional: number | null;
+  /** La segunda tabla de la hoja Ocupación del Excel para el CD (solo en el último día que trajo el reporte). */
+  /** Tránsitos de su llave en el archivo de tránsitos que usa la hoja Llave TSO (solo el último día del reporte). */
+  transitosLlave: number | null;
+  hojaPiso: { piso: number | null; descargaT1: number | null; descargaT1D1: number | null; noShow: number | null; noShowD1: number | null; inventario: number | null } | null;
   /** Columnas que solo muestra la hoja ZEXI (null o '' si la carga es anterior y no las trae). */
   zexi: {
     alm: string; um: string; produccion: string; focosSai: string;
@@ -419,6 +437,10 @@ export function filasInventario(c: ColumnasInventario): FilaInventario[] {
   const [alm, um, produccion, focosSai] = (['alm', 'um', 'produccion', 'focosSai'] as const).map(lista);
   const cifra = (k: (typeof ZEXI_NUMEROS)[number]) => { const col = c[k]; return (i: number) => col?.[i] ?? null; };
   const [libre, inControl, bloqueado1, brr, factor, cc, capacidadZexi, preventa, frcW, bajasYtd] = ZEXI_NUMEROS.map(cifra);
+  const hojaPiso = (i: number): FilaInventario['hojaPiso'] => {
+    const v = DATOS_PISO.map(k => c[k]?.[i] ?? null);
+    return v.every(x => x === null) ? null : { piso: v[0], descargaT1: v[1], descargaT1D1: v[2], noShow: v[3], noShowD1: v[4], inventario: v[5] };
+  };
   return c.fecha.map((fecha, i) => {
     const [codigo, descripcion] = materiales[c.material[i]];
     const piso = c.piso[i], calidad = c.calidad[i], bloqueado = c.bloqueado[i];
@@ -429,6 +451,7 @@ export function filasInventario(c: ColumnasInventario): FilaInventario[] {
       frc: c.frc[i], tms: c.tms[i], tmsD1: c.tmsD1[i], so: c.so[i], noShow: c.noShow[i], soMtd: c.soMtd[i], noShowMtd: c.noShowMtd[i],
       unidades: c.unidades[i], capacidad: c.capacidad[i], safety: c.safety[i], maximo: c.maximo[i],
       inventarioFiscal: c.inventarioFiscal?.[i] ?? null, preventaRegional: c.preventaRegional?.[i] ?? null,
+      hojaPiso: hojaPiso(i), transitosLlave: c.hojaTransitos?.[i] ?? null,
       zexi: {
         alm: alm(i), um: um(i), produccion: produccion(i), focosSai: focosSai(i),
         libre: libre(i), inControl: inControl(i), bloqueado1: bloqueado1(i), brr: brr(i), factor: factor(i), cc: cc(i), capacidadZexi: capacidadZexi(i), preventa: preventa(i), frcW: frcW(i), bajasYtd: bajasYtd(i),

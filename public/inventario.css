@@ -88,11 +88,12 @@ html:not([data-tema="claro"]) .in-mapa td{text-shadow:0 1px 2px #0009}
 html:not([data-tema="claro"]) .in-page{--oc-gris:#2a2f38;--oc-borde:#596273;--oc-fondo:#181c23;--oc-texto:#eef1f5}
 .oc-hoja{display:grid;gap:28px;padding:18px 20px}
 .oc-fila{display:flex;flex-wrap:wrap;gap:24px 48px;align-items:flex-start;justify-content:space-between}
-.oc-fila-piso{display:grid;grid-template-columns:minmax(0,1.55fr) minmax(0,1fr);gap:20px;align-items:start}
+/* La tabla de PT Piso y descargas con todo su ancho (sin barra para correrla); Reglas Reserva en lo que queda, o abajo. */
+.oc-fila-piso{display:grid;grid-template-columns:max-content minmax(280px,1fr);gap:20px;align-items:start}
 .oc-fila-piso>.oc-bloque{width:100%;min-width:0}
 .oc-fila-piso .oc-reglas{width:100%;max-width:none;table-layout:fixed}
 .oc-fila-piso .oc-reglas tbody td{white-space:normal}
-@media(max-width:1100px){.oc-fila-piso{grid-template-columns:minmax(0,1fr)}}
+@media(max-width:1500px){.oc-fila-piso{grid-template-columns:minmax(0,1fr)}.oc-fila-piso>.oc-bloque:first-child{width:max-content;max-width:100%}}
 .oc-bloque{display:grid;gap:6px;min-width:0;max-width:100%}
 .oc-scroll{max-width:100%;overflow-x:auto}
 .oc-fecha{margin:0;color:var(--t1-texto);font:700 13px/1.2 Calibri,'Segoe UI',system-ui,sans-serif}
@@ -366,3 +367,22 @@ html:not([data-tema="claro"]) .oc-tabla td.oc-inv:not(.oc-inv-pasado,.oc-inv-hoy
 @media(max-width:700px){.in-nativa-filtros{grid-template-columns:repeat(2,minmax(0,1fr))}}
 @media(max-width:480px){.in-nativa-filtros{grid-template-columns:minmax(0,1fr)}}
 @media(max-width:1100px){.in-panel#inPanelOcupacionCds{grid-template-columns:minmax(0,1fr)}}
+
+/* Hojas del Excel: cada tabla con el ancho que necesita (hasta el ancho de la página), una al lado de la otra si caben;
+   los títulos de las columnas en dos renglones si hace falta, para ver toda la tabla sin correrla. */
+.in-hoja-tablas{display:flex;flex-wrap:wrap;align-items:flex-start;gap:18px 26px}
+.in-hoja-tablas>.in-tabla-hoja{flex:0 1 auto;width:auto;max-width:100%;min-width:0}
+.xl-dinamica .xl-encabezado th{height:auto;padding-top:3px;padding-bottom:3px;white-space:normal;text-overflow:clip;line-height:1.15;vertical-align:bottom}
+
+/* El rótulo del total («Total general») se sale sobre las celdas vacías de al lado, como en el Excel. */
+.xl-dinamica tfoot td:first-child{overflow:visible;text-overflow:clip;position:relative;z-index:3}
+.xl-dinamica tfoot td.xl-fija:first-child{position:sticky}
+/* Tablas que salen de otro archivo (guardadas tal cual en el Excel): sus filtros arriba y una nota. */
+.in-fija-cabeza{display:flex;flex-wrap:wrap;align-items:center;gap:6px 10px}
+.in-fija-filtro{padding:3px 9px;border:1px solid #d0d7e2;border-radius:6px;background:#f6f8fb;color:#172033;font-size:12.5px;font-weight:700}
+.in-fija-nota{flex-basis:100%;margin:0;color:var(--t1-suave);font-size:12px;font-weight:600}
+/* Hojas con varias tablas (Bloqueados): dos columnas parejas que se llenan de arriba abajo, cada tabla con su título y
+   todo el ancho de su columna; en pantallas angostas, una sola columna. */
+.in-hoja-tablas.in-varias{display:block;columns:2 520px;column-gap:24px}
+.in-hoja-tablas.in-varias>.in-tabla-hoja{width:100%;margin:0 0 22px;break-inside:avoid}
+.in-tabla-hoja .cd-bloque-cabeza h4{margin:0;padding:0 2px;color:#172033;font-size:14.5px;font-weight:900}
