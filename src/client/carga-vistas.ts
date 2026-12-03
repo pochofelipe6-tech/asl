@@ -3,7 +3,8 @@
 // vista: ZLTIC, TMS CD y TMS D+1; Venta, No Show y SO…) y TD Unidades (la tabla dinámica: General = suma de Total
 // General, y Total HL, por día). Los tres tienen los filtros Fecha, Mes y CD (como los segmentadores del Excel; vacío
 // = todos). Las tablas no tienen barras de desplazamiento: se recorren con flechas (hoja-excel.ts). Los cálculos viven
-// en src/shared (zexi.ts, transitos.ts e inventario.ts). Lo que sube la jefa suelto (ZLTIC, TMS CD, TMS Plantas y FRC
+// en src/shared (zexi.ts, transitos.ts e inventario.ts). Base Datos (base-datos.ts): el libro de maestros que busca la
+// hoja ZEXI, con todas sus hojas tal cual (un botón por hoja, sin filtros). Lo que sube la jefa suelto (ZLTIC, TMS CD, TMS Plantas y FRC
 // Semanal) reemplaza en sus días las filas de su tabla en Tránsitos y se pone en la hoja ZEXI con sus fórmulas.
 import { porId } from './dom';
 import { MESES, fechaDeDia } from '../shared/t1';
@@ -18,19 +19,23 @@ import { COLUMNAS_ZEXI, textoZexi, valoresZexi } from '../shared/zexi';
 import { TABLAS_JEFA, TIPOS_TABLA_JEFA, aplicarComplementos, semanaDeDia } from '../shared/formatos-carga';
 import type { ComplementosGuardados, TipoTablaJefa } from '../shared/formatos-carga';
 import type { ColorEncabezado, FormatoZexi, ValorZexi } from '../shared/zexi';
-import { SIN_CONEXION, cifra, consultarEstados, crear, fecha, fechaLarga, mesDeDia, nombreMes, pedirComplementos, pedirDatos, pedirTablas, pedirTransitos, plural, porTexto } from './inventario-comun';
+import { SIN_CONEXION, cifra, consultarEstados, crear, fecha, fechaLarga, formatoMomento, mesDeDia, nombreMes, pedirBaseDatos, pedirComplementos, pedirDatos, pedirTablas, pedirTransitos, plural, porTexto } from './inventario-comun';
 import { crearMulti, ocultarTip, usarTip } from './inventario-ui';
 import { hojaExcel } from './hoja-excel';
 import type { ColumnaHoja, EstiloCelda } from './hoja-excel';
+import { letraColumna } from './hoja-excel';
+import { hojasBaseDatos } from '../shared/base-datos';
+import type { FilaBaseDatos, TablaBaseDatos } from '../shared/base-datos';
+import { formatoExcel } from '../shared/formato-excel';
 
-type Vista = 'zexi' | 'transitos' | 'unidades';
+type Vista = 'zexi' | 'transitos' | 'unidades' | 'base';
 type Datos = Vista;
 interface Filtro { fechas: string[]; meses: string[]; cds: string[] }
 
 usarTip('cdTip');
 const vacioFiltro = (): Filtro => ({ fechas: [], meses: [], cds: [] });
-const filtros: Record<Datos, Filtro> = { zexi: vacioFiltro(), transitos: vacioFiltro(), unidades: vacioFiltro() };
-const porDefecto: Record<Datos, boolean> = { zexi: true, transitos: true, unidades: true };
+const filtros: Record<Datos, Filtro> = { zexi: vacioFiltro(), transitos: vacioFiltro(), unidades: vacioFiltro(), base: vacioFiltro() };
+const porDefecto: Record<Datos, boolean> = { zexi: true, transitos: true, unidades: true, base: true };
 let vista: Vista = 'zexi';
 let inventario: FilaInventario[] | null = null, transitos: FilaTransito[] | null = null;
 const version = { inventario: '', transitos: '' };
@@ -50,9 +55,9 @@ const plantas = new Set(CDS_PLANTA);
 // ---------- Pestañas ----------
 
 const PESTANAS: Record<Vista, [string, string]> = {
-  zexi: ['cdTabZexi', 'cdPanelZexi'], transitos: ['cdTabTransitos', 'cdPanelTransitos'], unidades: ['cdTabUnidades', 'cdPanelUnidades'],
+  zexi: ['cdTabZexi', 'cdPanelZexi'], transitos: ['cdTabTransitos', 'cdPanelTransitos'], unidades: ['cdTabUnidades', 'cdPanelUnidades'], base: ['cdTabBase', 'cdPanelBase'],
 };
-const ORDEN: Vista[] = ['zexi', 'transitos', 'unidades'];
+const ORDEN: Vista[] = ['zexi', 'transitos', 'unidades', 'base'];
 const filtrosPanel = porId('cdFiltros');
 const filtrosAncla = porId('cdFiltrosAncla');
 const filtrosUnidades = porId('cdFiltrosUnidades');
@@ -60,6 +65,9 @@ function elegir(v: Vista, foco = false) {
   vista = v;
   if (v === 'unidades') filtrosUnidades.append(filtrosPanel);
   else filtrosAncla.after(filtrosPanel);
+  // ZEXI y Base Datos no tienen filtros (en ZEXI ni el recuadro: solo sale si hay un aviso).
+  filtrosPanel.classList.toggle('cd-sin-filtros', v === 'base' || v === 'zexi');
+  filtrosPanel.hidden = v === 'zexi';
   for (const k of ORDEN) {
     const [tab, panel] = PESTANAS[k];
     porId(tab).setAttribute('aria-selected', String(k === v));
@@ -86,6 +94,15 @@ for (const v of ORDEN) {
 /** Trae (o reutiliza) los datos de la vista. Devuelve false si aún no hay nada guardado. */
 async function asegurar(v: Datos): Promise<boolean> {
   const estados = await consultarEstados();
+  if (v === 'base') {
+    if (!estados.baseDatos) { base = null; versionBase = ''; return false; }
+    if (versionBase !== estados.baseDatos.creado_en || !base) {
+      base = hojasBaseDatos(await pedirBaseDatos(estados.baseDatos));
+      versionBase = estados.baseDatos.creado_en;
+      cargaBase = estados.baseDatos;
+    }
+    return true;
+  }
   const hayJefa = TIPOS_TABLA_JEFA.some(t => estados.complementos[t]);
   const firmaJefa = JSON.stringify(TIPOS_TABLA_JEFA.map(t => estados.complementos[t]?.creado_en ?? ''));
   if (versionJefa !== firmaJefa) {
@@ -123,10 +140,23 @@ async function asegurar(v: Datos): Promise<boolean> {
   return true;
 }
 
-/** Después de subir un archivo: lo visible se vuelve a cargar. */
-export function recargarVistas() {
-  version.inventario = version.transitos = versionTablas = versionJefa = '';
-  void mostrar(vista);
+/** Después de subir un archivo: lo visible se vuelve a cargar. Con dia (lo recién montado de SAP), se pasa a la pestaña ZEXI. */
+export function recargarVistas(dia: number | null = null) {
+  version.inventario = version.transitos = versionTablas = versionJefa = versionBase = '';
+  if (dia === null || vista === 'zexi') { void mostrar(vista); return; }
+  elegir('zexi');
+}
+
+/** Botón «Ver» de las tarjetas de «Formatos para cargar»: abre la pestaña (y la tabla) donde se ve ese formato. */
+export function verFormato(formato: string) {
+  const tabla = (TIPOS_TABLA_JEFA as readonly string[]).includes(formato) ? TABLAS_JEFA[formato as TipoTablaJefa].archivo : null;
+  if (tabla) {
+    const g = GRUPOS.find(x => x.bloques.includes(tabla));
+    if (g) grupoElegido = g.nombre;
+    porDefecto.transitos = true;
+  }
+  elegir(tabla ? 'transitos' : 'zexi');
+  porId(PESTANAS[vista][0]).scrollIntoView({ behavior: 'smooth', block: 'start' });
 }
 
 async function mostrar(v: Datos) {
@@ -138,10 +168,12 @@ async function mostrar(v: Datos) {
     if (vista !== v) return;
     const hojaZexi = porId('cdZexiT').closest('article') as HTMLElement;
     if (!hay) {
-      resumen.textContent = v === 'transitos'
+      resumen.textContent = v === 'base'
+        ? 'Aún no hay Base Datos guardada: súbela con cualquier botón de «Formatos para cargar» (pestaña ZEXI); la app la reconoce.'
+        : v === 'transitos'
         ? 'Aún no hay tránsitos guardados: sube el Excel «Datos ZEXI» (trae la hoja Tránsitos) con «Subir Excel» en la pestaña ZEXI.'
         : 'Aún no hay inventario guardado: súbelo con «Subir Excel» (arriba, en la pestaña ZEXI).';
-      if (v === 'zexi') hojaZexi.hidden = true;
+      if (v === 'zexi') { hojaZexi.hidden = true; filtrosPanel.hidden = false; }
       else porId(PESTANAS[v][1]).hidden = true;
       return;
     }
@@ -152,6 +184,7 @@ async function mostrar(v: Datos) {
   } catch (error) {
     resumen.dataset.tipo = 'error';
     resumen.textContent = error instanceof TypeError ? SIN_CONEXION : (error as Error).message;
+    filtrosPanel.hidden = false;
   } finally {
     document.body.classList.remove('t1-cargando');
   }
@@ -209,6 +242,7 @@ function filasUnidadesExcel(): FilaUnidades[] | null {
 
 /** Filas para las listas de los filtros: las del inventario o las de los bloques de la vista elegida de Tránsitos. */
 function filasFiltro(v: Datos): readonly FilaFiltro[] {
+  if (v === 'base') return [];
   if (v === 'unidades') return filasUnidadesExcel() ?? inventario ?? [];
   if (v !== 'transitos') return inventario ?? [];
   return (grupoActual()?.bloques ?? []).flatMap(b => datosBloque(b)?.filas ?? []);
@@ -246,6 +280,7 @@ function textoResumen(f: Filtro, dias: number, cds: number) {
 // ---------- Pintar ----------
 
 function pintar() {
+  if (vista === 'base') { ocultarTip(); pintarBase(); return; }
   if (vista === 'transitos') pintarSelectorTablas();
   pintarFiltros(vista);
   ocultarTip();
@@ -554,6 +589,77 @@ function pintarUnidades() {
   }));
 }
 
-// Pestaña inicial (la dirección puede traer #zexi, #transitos o #unidades).
+// ---------- Base Datos ----------
+
+let base: TablaBaseDatos[] | null = null;
+let versionBase = '';
+let cargaBase: { archivo: string; creado_en: string; usuario_nombre: string | null } | null = null;
+let hojaElegida = 'Fuente';
+/** Lo que la hoja ZEXI busca en cada hoja (con BUSCARV), para decirlo arriba de la tabla. */
+const USOS_BASE: Readonly<Record<string, string>> = {
+  fuente: 'La hoja ZEXI busca aquí cada Material (columna A): Categorías (C), Factor (E), CC (F), Empaque (G) y Canal (Q).',
+  cds: 'La hoja ZEXI busca aquí cada Ce. (columna B): Regional (D), CD (E) y Gerencia (F). Solo se guarda la Regional Norte.',
+  'produccion skus': 'La hoja ZEXI busca aquí cada Material (columna B): Producción (D); si no está, pone 0.',
+  semanas: 'La hoja ZEXI busca aquí cada Fecha (columna A): Semana (B), con la que arma la Llave 3 del FRC Semanal.',
+};
+const CABEZA_BASE: EstiloCelda = { fondo: '#ddebf7', texto: '#0d0d0d', negrita: true };
+
+function pintarBase() {
+  const hojas = base ?? [];
+  const h = hojas.find(x => x.nombre === hojaElegida) ?? hojas.find(x => normal(x.nombre) === 'fuente') ?? hojas[0];
+  if (!h) return;
+  hojaElegida = h.nombre;
+  const caja = porId('cdBdHojas');
+  const enfocado = caja.contains(document.activeElement) ? (document.activeElement as HTMLElement).dataset.hoja : null;
+  caja.replaceChildren(...hojas.map(x => {
+    const b = crear('button', 't1-chip', x.nombre);
+    b.type = 'button';
+    b.dataset.hoja = x.nombre;
+    if (x.oculta) { b.append(crear('small', undefined, 'oculta')); b.title = 'Hoja oculta en el Excel'; }
+    b.setAttribute('aria-pressed', String(x.nombre === hojaElegida));
+    b.addEventListener('click', () => {
+      if (hojaElegida === x.nombre) return;
+      hojaElegida = x.nombre;
+      porId<HTMLInputElement>('cdBdBuscar').value = '';
+      pintarBase();
+    });
+    return b;
+  }));
+  if (enfocado) [...caja.querySelectorAll<HTMLElement>('button')].find(b => b.dataset.hoja === enfocado)?.focus();
+
+  // La fila 1 son los títulos (como el encabezado de la hoja); las demás, los datos.
+  const titulos = h.filas[0]?.fila === 1 ? h.filas[0] : null;
+  const datos = titulos ? h.filas.slice(1) : h.filas;
+  const texto = (f: FilaBaseDatos, i: number) => { const v = f.valores[i]; return typeof v === 'number' ? formatoExcel(v, f.formatos[i] ?? 'General') : v ?? ''; };
+  const q = porId<HTMLInputElement>('cdBdBuscar').value.trim().toLowerCase();
+  const lista = q ? datos.filter(f => f.valores.some((_, i) => texto(f, i).toLowerCase().includes(q))) : datos;
+  const n = h.columnas;
+  const muestra = datos.length > 3000 ? datos.slice(0, 1500).concat(datos.slice(-1500)) : datos;
+  const columnas: ColumnaHoja<FilaBaseDatos>[] = Array.from({ length: n }, (_, i) => {
+    const titulo = titulos ? texto(titulos, i) : '';
+    let largo = Math.max(4, titulo.length * 1.15), numeros = 0, textos = 0;
+    for (const f of muestra) {
+      const v = f.valores[i];
+      if (typeof v === 'number') numeros++; else if (v) textos++;
+      largo = Math.max(largo, texto(f, i).length * 1.08);
+    }
+    return { titulo, ancho: Math.min(42, largo + 1.5), cabeza: CABEZA_BASE, alinear: numeros > textos ? 'derecha' : 'izquierda', valor: f => texto(f, i) };
+  });
+  porId('cdBdT').textContent = h.nombre;
+  const subida = cargaBase ? ` · subida el ${formatoMomento.format(new Date(cargaBase.creado_en))}${cargaBase.usuario_nombre ? ` por ${cargaBase.usuario_nombre}` : ''} (${cargaBase.archivo})` : '';
+  porId('cdBdS').textContent = `${USOS_BASE[normal(h.nombre)] ?? 'La hoja ZEXI no busca en esta hoja.'}${subida}`;
+  resumen.dataset.tipo = '';
+  resumen.textContent = `Base Datos · hoja «${h.nombre}»${h.oculta ? ' (oculta en el Excel)' : ''}: ${plural(lista.length, 'fila', 'filas')}${q ? ` de ${cifra(datos.length)}` : ''} · columnas A a ${letraColumna(n - 1)}`;
+  const destino = porId('cdBd');
+  destino.replaceChildren(hojaExcel<FilaBaseDatos>({
+    titulo: `Hoja ${h.nombre} de Base Datos`, columnas, filas: lista, clase: 'xl-transitos',
+    encoger: () => destino.clientWidth, estirar: true,
+    vacia: q ? 'Ninguna fila tiene ese texto.' : 'La hoja no tiene filas.',
+  }));
+}
+let esperaBase = 0;
+porId('cdBdBuscar').addEventListener('input', () => { clearTimeout(esperaBase); esperaBase = window.setTimeout(pintar, 180); });
+
+// Pestaña inicial (la dirección puede traer #zexi, #transitos, #unidades o #base).
 const inicial = location.hash.slice(1) as Vista;
 elegir(ORDEN.includes(inicial) ? inicial : 'zexi');

@@ -73,12 +73,38 @@ export function convertirFilasTransitos(crudas: readonly (readonly ValorCelda[])
 
 // ---------- Listado de SAP («Listado de tránsitos intercompañías») ----------
 
-/** Las filas de un archivo de texto con tabulaciones (SAP lo guarda en UTF-16 con extensión .XLS). */
+/**
+ * Las filas de un archivo de texto de SAP (lo guarda en UTF-16, UTF-8 o ANSI con extensión .XLS): separadas por
+ * tabulación (lo normal), por «|» (la lista de SAP sin convertir) o por «;» (CSV).
+ */
 export function filasDeTexto(datos: ArrayBuffer): string[][] {
   const b = new Uint8Array(datos);
   const utf16 = (b[0] === 0xff && b[1] === 0xfe) || (b.length > 3 && b[1] === 0 && b[3] === 0);
-  const textoArchivo = new TextDecoder(utf16 ? 'utf-16le' : 'utf-8').decode(b).replace(/^\uFEFF/, '');
-  return textoArchivo.split(/\r?\n/).map(l => l.split('\t'));
+  let textoArchivo = new TextDecoder(utf16 ? 'utf-16le' : 'utf-8').decode(b);
+  // En ANSI (Windows-1252) «Costeñita» no se lee como UTF-8.
+  if (!utf16 && textoArchivo.includes(String.fromCharCode(0xfffd))) textoArchivo = new TextDecoder('windows-1252').decode(b);
+  if (textoArchivo.charCodeAt(0) === 0xfeff) textoArchivo = textoArchivo.slice(1);
+  const lineas = textoArchivo.split(/\r?\n/);
+  const muestra = lineas.slice(0, 80).join('\n');
+  const cuantas = (c: string) => muestra.split(c).length - 1;
+  if (!cuantas('\t') && cuantas('|') >= 10) {
+    return lineas.map(l => { const p = l.split('|'); if (l.trim().startsWith('|')) p.shift(); if (l.trim().endsWith('|')) p.pop(); return p; });
+  }
+  if (!cuantas('\t') && cuantas(';') >= 10) return lineas.map(l => partirCsv(l, ';'));
+  return lineas.map(l => l.split('\t'));
+}
+/** Una línea de CSV con comillas («"Poker; Lta"» es una sola celda). */
+function partirCsv(linea: string, sep: string): string[] {
+  const celdas: string[] = [];
+  let actual = '', comillas = false;
+  for (let i = 0; i < linea.length; i++) {
+    const c = linea[i];
+    if (c === '"') { if (comillas && linea[i + 1] === '"') { actual += '"'; i++; } else comillas = !comillas; continue; }
+    if (c === sep && !comillas) { celdas.push(actual); actual = ''; continue; }
+    actual += c;
+  }
+  celdas.push(actual);
+  return celdas;
 }
 
 /** Posiciones de la fila de títulos del listado (MATERIAL, No ENTREGA, FECHA S.M., DESTINO, LOTE, CANTIDAD, UMB…). */
@@ -109,7 +135,7 @@ const cantidadSap = (x: unknown): number | null => {
   return /^-?[\d,]*\.?\d+$/.test(t) && /\d/.test(t) ? Number(t.replace(/,/g, '')) : null;
 };
 /** CC de la descripción («Poker Lta 330cc X 6» → 330; «Pony Malta Pet 1.5LX 6» → 1500; «Barril 30L» → 30000). */
-function ccDeDescripcion(d: string): number | null {
+export function ccDeDescripcion(d: string): number | null {
   const cc = d.match(/(\d+(?:[.,]\d+)?)\s*cc/i);
   if (cc) return Number(cc[1].replace(',', '.'));
   // «1.5LX 6»: después de la L puede venir la X de la presentación.

@@ -1,8 +1,10 @@
 // Carga de datos (Service level): aquí se suben los archivos que alimentan el módulo Inventario Regional Norte y los
-// submódulos Tránsitos y Unidades (carga-vistas.ts). La página pide, cada una con su botón, las tablas que carga la
-// jefa (formatos-carga.ts): ZLTIC, TMS CD y TMS Plantas a diario y FRC Semanal cada lunes. Los demás formatos (1.1.
-// Datos ZEXI, 2.1. Plantas, el reporte 3.1, 4. Tránsitos, Capacidades País, Inventario Fiscal y Preventa) no se piden,
-// pero se reconocen y se guardan si se suben con cualquier botón. El archivo se lee en el navegador (inventario-worker), que reconoce su formato;
+// submódulos Tránsitos y Unidades (carga-vistas.ts). La página pide, cada uno con su botón (formatos-carga.ts), el
+// inventario de SAP (columnas A a J de la hoja ZEXI: la app calcula las demás, formato-sap.ts) y las tablas que carga
+// la jefa: ZLTIC, TMS CD y TMS Plantas a diario y FRC Semanal cada lunes. Base Datos (los maestros que busca la hoja
+// ZEXI: base-datos.ts) ya está guardada y no se pide: si cambia, se sube con cualquier botón. Los demás formatos (1.1. Datos ZEXI, 2.1.
+// Plantas, el reporte 3.1, 4. Tránsitos, Capacidades País, Inventario Fiscal y Preventa) no se piden, pero se
+// reconocen y se guardan si se suben con cualquier botón. El archivo se lee en el navegador (inventario-worker), que reconoce su formato;
 // una ventana muestra qué formato es y qué información se guarda, y se sube (el inventario, por partes, una por mes,
 // para no pasar el límite de tamaño del servidor). Cada carga llena sus días; nada de lo guardado se borra.
 import { porId } from './dom';
@@ -22,12 +24,18 @@ import type { ActualizaInventario, ColumnasComplemento, ComplementosGuardados, F
 import type { LecturaFormato } from '../shared/formatos-lector';
 import { referenciasPlantas } from '../shared/formato-plantas';
 import type { ConversionPlantas, ReferenciasPlantas } from '../shared/formato-plantas';
+import { calcularZexiSap } from '../shared/formato-sap';
+import type { CalculoSap, FilaSap, LecturaSap } from '../shared/formato-sap';
+import { COLUMNAS_ZEXI, textoZexi } from '../shared/zexi';
+import type { ColumnasBaseDatos, LecturaBaseDatos } from '../shared/base-datos';
 import type { MensajeWorkerInventario, PedidoWorkerInventario } from './inventario-worker';
 import {
-  SIN_CONEXION, cifra, consultarEstados, crear, fecha, fechaLarga, formatoMomento, hl, mesDeDia, nombreMes, pct, pedirComplementos, pedirDatos, pedirPlantas, pedirTablas, pedirTransitos,
+  SIN_CONEXION, cifra, consultarEstados, crear, fecha, fechaLarga, formatoMomento, hl, mesDeDia, nombreMes, pct, pedirBaseDatos, pedirComplementos, pedirDatos, pedirPlantas, pedirTablas, pedirTransitos,
   plural, porTexto,
 } from './inventario-comun';
-import { recargarVistas } from './carga-vistas';
+import { recargarVistas, verFormato } from './carga-vistas';
+import { mostrarTip, ocultarTip } from './inventario-ui';
+import type { FilaTip } from './inventario-ui';
 import type { CargaInventario, EstadosInventario } from './inventario-comun';
 
 /** Cada parte que se sube debe quedar por debajo de esto (el servidor en línea acepta ~4,5 MB por envío). */
@@ -37,6 +45,7 @@ let carga: CargaInventario | null = null;
 let cargaTransitos: CargaInventario | null = null;
 let cargaTablas: CargaInventario | null = null;
 let cargaPlantas: CargaInventario | null = null;
+let cargaBase: CargaInventario | null = null;
 let estados: EstadosInventario | null = null;
 let subiendo = false;
 /** El formato del botón que se usó para subir (para avisar si el archivo es de otro). */
@@ -60,39 +69,114 @@ function avance(texto: string, tipo: '' | 'ok' | 'error' = '', fraccion?: number
 
 // ---------- Lo guardado ----------
 
-/** Los formatos que pide la página: los que carga la jefa. */
-const PEDIDOS = FORMATOS.filter(f => f.jefa);
+/** Los formatos que pide la página: el inventario de SAP y las tablas que carga la jefa. */
+const PEDIDOS = FORMATOS.filter(f => f.pedido);
 
-/** Cada formato de la jefa con su última carga (o «Falta») y su botón. */
+/** Dónde se ve cada formato pedido después de subirlo. */
+const SE_MONTA: Partial<Record<FormatoPedido, string>> = {
+  sap: 'Hoja ZEXI e Inventario',
+  zltic: 'Tránsitos · ZLTIC',
+  tms_cd: 'Tránsitos · TMS CD',
+  tms_plantas: 'Tránsitos · TMS Plantas',
+  frc_semanal: 'Tránsitos · FRC Semanal',
+};
+
+/** Ícono SVG decorativo. Los trazos son fijos del código, nunca datos de usuarios. */
+function icono(trazos: string, clase: string, caja = '0 0 24 24'): SVGSVGElement {
+  const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+  svg.setAttribute('viewBox', caja);
+  svg.setAttribute('aria-hidden', 'true');
+  svg.setAttribute('class', clase);
+  svg.innerHTML = trazos;
+  return svg;
+}
+/** La hoja (documento) de los íconos de archivo. */
+const HOJA = '<path d="M13 5h16l9 9v26a3 3 0 0 1-3 3H13a3 3 0 0 1-3-3V8a3 3 0 0 1 3-3z"/><path d="M29 5v9h9"/>';
+/** El dibujo de cada formato pedido (caja de 48). */
+const DIBUJOS: Partial<Record<FormatoPedido, string>> = {
+  sap: `${HOJA}<rect class="cd-ico-sap" x="5" y="20" width="38" height="14" rx="3"/><text x="24" y="30.6" text-anchor="middle">SAP</text>`,
+  zltic: `${HOJA}<circle cx="24" cy="27" r="8.5"/><path d="M20.5 23.5h7l-7 7h7"/>`,
+  tms_cd: `${HOJA}<path d="M16 21h12M16 27h7"/><circle class="cd-ico-tapa" cx="33" cy="35" r="9"/><circle cx="33" cy="35" r="2.6"/>`,
+  tms_plantas: `${HOJA}<path class="cd-ico-lleno" d="M16 36c0-10 6.5-16 17-16 0 10.5-6.5 16-17 16z"/><path class="cd-ico-vena" d="M17.5 34.5 27 25"/>`,
+  frc_semanal: '<rect x="5" y="9" width="31" height="29" rx="4"/><path d="M5 17h31M13 5v7M28 5v7M11 23h3M17.5 23h3M24 23h3M11 29h3M17.5 29h3"/><circle class="cd-ico-tapa" cx="35" cy="35" r="9"/><path d="M35 30.5V35l3 2"/>',
+};
+const ICO_HECHO = '<path d="M6.5 12.5l3.5 3.5 7.5-8"/>';
+const ICO_PENDIENTE = '<circle cx="12" cy="12" r="7"/><path d="M12 8.5V12l2.5 1.5"/>';
+const ICO_VER = '<path class="cd-ico-lleno" d="M1.5 12S5.3 5 12 5s10.5 7 10.5 7-3.8 7-10.5 7S1.5 12 1.5 12z"/><circle class="cd-ico-pupila" cx="12" cy="12" r="3.2"/>';
+const ICO_SUBIR = '<path class="cd-ico-lleno" d="M7 19a4.6 4.6 0 0 1-.6-9.2 6 6 0 0 1 11.6 1.4A3.9 3.9 0 0 1 17.6 19z"/><path class="cd-ico-flecha" d="M12 17v-5.5M9.4 14 12 11.4l2.6 2.6"/>';
+
+/**
+ * Cada formato pedido como tarjeta: su dibujo, su nombre, la marca (✓ verde si ya se montó el de hoy; en FRC Semanal, el
+ * de la semana, y la tarjeta queda en salmón toda la semana) y su botón (Ver o Subir). Al pasar el mouse por la marca
+ * sale si se montó o no.
+ */
 function pintarFormatos() {
-  const momento = (c: CargaInventario) => `${c.archivo} (${formatoMomento.format(new Date(c.creado_en))}${c.usuario_nombre ? `, ${c.usuario_nombre}` : ''})`;
-  listaFormatos.replaceChildren(...PEDIDOS.map((f, i) => {
-    const c = !estados ? null : f.formato === 'zexi' ? estados.inventario : f.formato === 'plantas' ? estados.plantas : estados.complementos[f.formato];
-    const li = crear('li', `cd-formato${f.jefa ? ' cd-formato-jefa' : ''}`);
-    li.dataset.estado = c ? 'ok' : 'falta';
-    const texto = crear('div', 'cd-formato-texto');
-    const estado = !estados ? 'Consultando…'
-      : !c ? 'Falta: aún no se ha subido.'
-        : f.formato === 'frc_semanal' ? `Guardado de la semana ${semanaDeDia(diaDeIso(c.desde))} a la ${semanaDeDia(diaDeIso(c.hasta))} · último: ${momento(c)}`
-        : f.formato === 'zexi' || f.formato === 'plantas' || esTablaJefa(f.formato) ? `Guardado del ${fecha(diaDeIso(c.desde))} al ${fecha(diaDeIso(c.hasta))} · último: ${momento(c)}`
-          : `Vale desde el ${fecha(diaDeIso(c.hasta))} · último: ${momento(c)}`;
-    texto.append(crear('strong', undefined, f.archivo), crear('span', undefined, f.que), crear('small', undefined, estado));
-    const boton = crear('button', 't1-boton-sec cd-formato-subir', 'Subir');
-    boton.type = 'button';
-    boton.disabled = subiendo;
-    boton.setAttribute('aria-label', `Subir el archivo «${f.archivo}»`);
-    boton.addEventListener('click', () => { pedido = f.formato; entradaArchivo.click(); });
-    li.append(crear('span', 'cd-formato-num', String(i + 1)), texto, boton);
-    li.title = resumenActualiza(ACTUALIZA[f.formato]);
+  const hoy = hoyLocal();
+  listaFormatos.replaceChildren(...PEDIDOS.map(f => {
+    const c = !estados ? null : f.formato === 'zexi' || f.formato === 'sap' ? estados.inventario : f.formato === 'plantas' ? estados.plantas : f.formato === 'base_datos' ? estados.baseDatos : estados.complementos[f.formato];
+    const semanal = f.formato === 'frc_semanal';
+    const hasta = c ? diaDeIso(c.hasta) : null;
+    const subidoHoy = c ? hoyLocalDe(new Date(c.creado_en)) === hoy : false;
+    // Diario: ya hay datos de hoy (o se subió hoy). Semanal: ya está el de esta semana.
+    const listo = hasta !== null && (semanal ? lunesDe(hasta) >= lunesDe(hoy) : hasta >= hoy || subidoHoy);
+    const li = crear('li', `cd-formato${semanal ? ' cd-formato-semanal' : ''}`);
+    li.dataset.estado = !estados ? 'consultando' : listo ? 'ok' : 'falta';
+    const monta = SE_MONTA[f.formato] ?? 'Inventario';
+    const nombre = f.archivo.replace(/ (ZEXI)$/, '');
+    const periodo = semanal ? `el de esta semana (semana ${semanaDeDia(hoy)})` : `el de hoy (${fecha(hoy)})`;
+    const estado = !estados ? 'Consultando…' : listo ? `Ya se montó ${periodo}` : `Falta montar ${periodo}`;
+    const filas: FilaTip[] = [
+      { nombre: 'Estado', valor: !estados ? 'Consultando…' : listo ? '✓ Montado' : 'Falta subir', color: listo ? '#16a34a' : '#9ca3af', fuerte: true },
+      { nombre: 'Guardado hasta', valor: hasta === null ? 'Nada aún' : semanal ? `Semana ${semanaDeDia(hasta)}` : fecha(hasta) },
+      ...(c ? [
+        { nombre: 'Último archivo', valor: c.archivo },
+        { nombre: 'Subido', valor: `${formatoMomento.format(new Date(c.creado_en))}${c.usuario_nombre ? ` · ${c.usuario_nombre}` : ''}` },
+      ] : []),
+      { nombre: 'Se monta en', valor: monta },
+    ];
+    const marca = crear('span', 'cd-formato-marca');
+    marca.append(icono(listo ? ICO_HECHO : ICO_PENDIENTE, 'cd-formato-marca-ico'));
+    marca.tabIndex = 0;
+    marca.setAttribute('role', 'img');
+    marca.setAttribute('aria-label', `${nombre}: ${estado}. ${filas.slice(1).map(x => `${x.nombre}: ${x.valor}`).join('. ')}.`);
+    const verTip = (x: number, y: number) => mostrarTip(`${nombre}: ${estado.charAt(0).toLowerCase()}${estado.slice(1)}`, filas, x, y);
+    marca.addEventListener('pointerenter', e => verTip(e.clientX, e.clientY));
+    marca.addEventListener('pointermove', e => verTip(e.clientX, e.clientY));
+    marca.addEventListener('pointerleave', ocultarTip);
+    marca.addEventListener('focus', () => { const r = marca.getBoundingClientRect(); verTip(r.left + r.width / 2, r.top); });
+    marca.addEventListener('blur', ocultarTip);
+    const subir = (clase: string, texto: string | null) => {
+      const b = crear('button', clase);
+      b.type = 'button';
+      b.disabled = subiendo;
+      b.append(icono(ICO_SUBIR, 'cd-formato-boton-ico'));
+      if (texto) b.append(texto);
+      b.setAttribute('aria-label', `${listo ? 'Subir otro archivo' : 'Subir el archivo'} «${nombre}»`);
+      b.title = listo ? 'Subir otro archivo (otro día, o el de la otra sociedad)' : `Subir «${nombre}»`;
+      b.addEventListener('click', () => { pedido = f.formato; entradaArchivo.click(); });
+      return b;
+    };
+    const botones = crear('div', 'cd-formato-botones');
+    if (listo) {
+      const ver = crear('button', 'cd-formato-boton cd-formato-ver');
+      ver.type = 'button';
+      ver.append(icono(ICO_VER, 'cd-formato-boton-ico'), 'Ver');
+      ver.title = `Ver en: ${monta}`;
+      ver.setAttribute('aria-label', `Ver «${nombre}» en ${monta}`);
+      ver.addEventListener('click', () => verFormato(f.formato));
+      botones.append(ver, subir('cd-formato-boton cd-formato-otro', null));
+    } else botones.append(subir('cd-formato-boton cd-formato-subir', 'Subir'));
+    li.append(marca, icono(DIBUJOS[f.formato] ?? HOJA, 'cd-formato-dibujo', '0 0 48 48'), crear('strong', 'cd-formato-nombre', nombre), botones);
     return li;
   }));
 }
-const resumenActualiza = (l: readonly ActualizaInventario[]) => `Actualiza en el inventario:\n${l.map(x => `• ${x.pestana}: ${x.datos}`).join('\n')}`;
+/** El día (de Excel) de una fecha y hora, en la hora del navegador. */
+const hoyLocalDe = (d: Date) => diaDeIso(`${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`);
 
 async function refrescar() {
   try {
     estados = await consultarEstados();
-    ({ inventario: carga, transitos: cargaTransitos, tablas: cargaTablas, plantas: cargaPlantas } = estados);
+    ({ inventario: carga, transitos: cargaTransitos, tablas: cargaTablas, plantas: cargaPlantas, baseDatos: cargaBase } = estados);
     pintarFormatos();
     const ultimaFecha = [carga, cargaTransitos, cargaTablas]
       .map(c => c?.hasta)
@@ -109,11 +193,20 @@ async function refrescar() {
   }
 }
 
-/** Días que ya tienen datos (para "solo días nuevos"), del inventario y de los tránsitos. */
-interface Guardados { inventario: Set<number>; transitos: Set<number>; tablas: Set<number>; plantas: Set<number>; columnas: ColumnasInventario | null; columnasPlantas: ColumnasInventario | null }
+/** Días que ya tienen datos (para "solo días nuevos"), del inventario y de los tránsitos, y lo guardado (para calcular lo de SAP). */
+interface Guardados {
+  inventario: Set<number>; transitos: Set<number>; tablas: Set<number>; plantas: Set<number>;
+  columnas: ColumnasInventario | null; columnasPlantas: ColumnasInventario | null; columnasTransitos: ColumnasTransitos | null; columnasTablas: ColumnasTablasTransitos | null;
+  /** Base Datos guardada (si falla al traerla, el inventario de SAP se calcula con lo último guardado). */
+  columnasBase: ColumnasBaseDatos | null;
+}
 async function diasGuardados(): Promise<Guardados> {
-  const [inv, tr, tb, pl] = await Promise.all([carga ? pedirDatos(carga) : null, cargaTransitos ? pedirTransitos(cargaTransitos) : null, cargaTablas ? pedirTablas(cargaTablas) : null, cargaPlantas ? pedirPlantas(cargaPlantas) : null]);
-  return { inventario: new Set(inv?.fecha ?? []), transitos: new Set(tr?.fecha ?? []), tablas: new Set(tb?.fecha ?? []), plantas: new Set(pl?.fecha ?? []), columnas: inv, columnasPlantas: pl };
+  const [inv, tr, tb, pl, bd] = await Promise.all([carga ? pedirDatos(carga) : null, cargaTransitos ? pedirTransitos(cargaTransitos) : null, cargaTablas ? pedirTablas(cargaTablas) : null, cargaPlantas ? pedirPlantas(cargaPlantas) : null,
+    cargaBase ? pedirBaseDatos(cargaBase).catch(() => null) : null]);
+  return {
+    inventario: new Set(inv?.fecha ?? []), transitos: new Set(tr?.fecha ?? []), tablas: new Set(tb?.fecha ?? []), plantas: new Set(pl?.fecha ?? []),
+    columnas: inv, columnasPlantas: pl, columnasTransitos: tr, columnasTablas: tb, columnasBase: bd,
+  };
 }
 
 // ---------- Lectura del Excel ----------
@@ -143,8 +236,15 @@ const dialogo = porId<HTMLDialogElement>('cdRevisar');
 const cuerpoDialogo = porId('cdRevisarCuerpo');
 const botonGuardar = porId<HTMLButtonElement>('cdRevisarGuardar');
 const textoGuardar = porId('cdRevisarGuardarTexto');
-/** Días que se guardan de cada tipo (jefa: de cada tabla de la jefa; FRC Semanal, los lunes de sus semanas). */
-interface Eleccion { inventario: number[]; transitos: number[]; tablas: number[]; plantas: number[]; foto?: number; jefa?: Partial<Record<TipoTablaJefa, number[]>> }
+/**
+ * Días que se guardan de cada tipo (jefa: de cada tabla de la jefa; FRC Semanal, los lunes de sus semanas). sap: el
+ * inventario calculado con lo de SAP (de él se guardan los días de «inventario»).
+ */
+interface Eleccion {
+  inventario: number[]; transitos: number[]; tablas: number[]; plantas: number[]; foto?: number; jefa?: Partial<Record<TipoTablaJefa, number[]>>; sap?: ColumnasInventario; base?: boolean;
+  /** El mensaje de confirmación al terminar de guardar (qué se montó y de qué día) y el día que se muestra después. */
+  confirmacion?: string; verDia?: number;
+}
 let terminar: ((dias: Eleccion | null) => void) | null = null;
 let elegirDias: (() => Eleccion) | null = null;
 function cerrarRevision(dias: Eleccion | null) {
@@ -157,7 +257,7 @@ function cerrarRevision(dias: Eleccion | null) {
 porId('cdRevisarX').addEventListener('click', () => cerrarRevision(null));
 porId('cdRevisarCancelar').addEventListener('click', () => cerrarRevision(null));
 dialogo.addEventListener('close', () => cerrarRevision(null));
-const hayQueGuardar = (d: Eleccion) => Boolean(d.inventario.length || d.transitos.length || d.tablas.length || d.plantas.length || d.foto !== undefined || Object.values(d.jefa ?? {}).some(x => x.length));
+const hayQueGuardar = (d: Eleccion) => Boolean(d.base || d.inventario.length || d.transitos.length || d.tablas.length || d.plantas.length || d.foto !== undefined || Object.values(d.jefa ?? {}).some(x => x.length));
 botonGuardar.addEventListener('click', () => { const d = elegirDias?.(); if (d && hayQueGuardar(d)) cerrarRevision(d); });
 
 /** El formato reconocido, qué se toma de él y, si se subió con el botón de otro formato, el aviso. */
@@ -670,6 +770,255 @@ async function revisarTablasJefa(nombre: string, tablas: readonly LecturaTablaJe
   return abrirRevision();
 }
 
+// ---------- Ventana para el inventario de SAP ----------
+
+/** Hoy en la hora de Colombia (la del navegador), como día de Excel. */
+function hoyLocal(): number {
+  return hoyLocalDe(new Date());
+}
+
+/**
+ * Lo de SAP (columnas A a J de la hoja ZEXI): la app arma las demás columnas con las fórmulas del Excel
+ * (formato-sap.ts) y muestra de dónde salió cada dato y la ocupación por CD del día, para compararla.
+ */
+async function revisarSap(nombre: string, sap: LecturaSap, guardados: Guardados, aviso: string): Promise<Eleccion | null> {
+  const jefa: ComplementosGuardados = estados ? await pedirComplementos(estados, TIPOS_TABLA_JEFA) : {};
+  const fuentes = { guardado: guardados.columnas, plantas: guardados.columnasPlantas, tablas: guardados.columnasTablas, zltic: guardados.columnasTransitos, jefa, baseDatos: guardados.columnasBase };
+  const ya = guardados.inventario;
+  // Si el archivo es de un solo día (o no trae fecha), la fecha se elige: por defecto la del archivo o, si no trae, hoy.
+  const fechasArchivo = [...new Set(sap.filas.map(f => f.fecha).filter((d): d is number => d !== null))].sort((a, b) => a - b);
+  const unDia = fechasArchivo.length <= 1;
+  const v = { dia: fechasArchivo[0] ?? hoyLocal(), soloNuevos: false, ver: 0 };
+  const filasDelDia = (): FilaSap[] => (unDia ? sap.filas.map(f => ({ ...f, fecha: v.dia })) : sap.filas);
+  let calculo: CalculoSap | null = null, calculadoPara = NaN, error = '';
+  const calcular = () => {
+    const para = unDia ? v.dia : 0;
+    if (calculo && calculadoPara === para) return;
+    try { calculo = calcularZexiSap({ ...sap, filas: filasDelDia() }, fuentes, v.dia); error = ''; } catch (e) { calculo = null; error = (e as Error).message; }
+    calculadoPara = para;
+  };
+  calcular();
+  const todos = () => (calculo ? calculo.dias.map(d => d.dia).sort((a, b) => b - a) : []);
+  // Si el archivo trae días ya guardados (p. ej. del 1.1), por defecto solo se guardan los nuevos.
+  v.soloNuevos = !unDia && todos().some(d => ya.has(d)) && todos().some(d => !ya.has(d));
+  const elegidos = () => todos().filter(d => !v.soloNuevos || !ya.has(d));
+  porId('cdRevisarDetalle').textContent = `${nombre} · solo se guarda la Regional Norte y nada se guarda hasta que confirmes.`;
+
+  function pintar() {
+    calcular();
+    const dias = elegidos();
+    if (!dias.includes(v.ver)) v.ver = dias[0] ?? todos()[0] ?? 0;
+    cuerpoDialogo.replaceChildren(bloqueFormato(nombreFormato('sap'),
+      `Se toman las columnas de SAP (A a J de la hoja ZEXI: Fecha, Material, Descripción Material, Ce., Alm., Libre Util, In control-cal, Bloqueado 1, Total General y UM)${sap.conTitulos ? ', por sus títulos' : ', en ese orden (el archivo no trae títulos)'}. La app calcula las demás columnas de la hoja ZEXI con las mismas fórmulas del Excel.`,
+      aviso, ACTUALIZA.sap));
+    const zona = crear('div', 'wip-rev-fecha');
+    if (unDia) {
+      const campo = crear('label', 't1-campo');
+      const entrada = crear('input');
+      entrada.type = 'date'; entrada.id = 'cdRevDiaSap'; entrada.value = isoDeDia(v.dia); entrada.required = true;
+      let aplicado = entrada.value;
+      const aplicar = () => {
+        if (entrada.value === aplicado || !entrada.value) return;
+        aplicado = entrada.value;
+        v.dia = diaDeIso(entrada.value);
+        pintar();
+        porId('cdRevDiaSap').focus();
+      };
+      entrada.addEventListener('blur', aplicar);
+      entrada.addEventListener('keydown', ev => { if (ev.key === 'Enter') { ev.preventDefault(); aplicar(); } });
+      campo.append(crear('span', 't1-etiqueta', 'Fecha para la que se montan los datos'), entrada);
+      const nota = fechasArchivo.length ? `El archivo dice que es del ${fecha(fechasArchivo[0])}; puedes cambiarla.` : 'El archivo no trae fecha: elige de qué día es (por defecto, hoy).';
+      zona.append(campo, crear('p', 'wip-rev-nota', `${nota}${ya.has(v.dia) ? ' Ese día ya tiene datos: no se borra nada; solo se actualizan los centros que trae este archivo y lo demás se conserva.' : ''}`));
+    }
+    if (error || !calculo) {
+      const p = crear('p', 'wip-rev-rango wip-rev-seleccion', error || 'No se pudo calcular el inventario.');
+      p.dataset.tipo = 'aviso';
+      zona.append(p);
+      cuerpoDialogo.append(zona);
+      botonGuardar.disabled = true;
+      textoGuardar.textContent = 'No hay días para guardar';
+      return;
+    }
+    const c = calculo;
+    const marca = crear('label', 'wip-rev-check');
+    const casilla = crear('input');
+    casilla.type = 'checkbox'; casilla.id = 'cdRevNuevos'; casilla.checked = v.soloNuevos;
+    casilla.addEventListener('change', () => { v.soloNuevos = casilla.checked; pintar(); porId('cdRevNuevos').focus(); });
+    marca.append(casilla, 'Solo días que aún no tienen datos (no reemplazar lo guardado)');
+    marca.hidden = unDia;
+    const cds = [...new Set(c.lectura.columnas.cds)].sort(porTexto);
+    const delArchivo = crear('p', 'wip-rev-rango');
+    delArchivo.append(crear('b', undefined, 'En el archivo: '), `${plural(sap.filas.length, 'fila', 'filas')} de SAP · ${textoDias(c.dias.map(d => d.dia))} · ${plural(c.lectura.filas, 'registro', 'registros')} de la Regional Norte en ${plural(cds.length, 'CD', 'CD')}.`);
+    const seleccion = crear('p', 'wip-rev-rango wip-rev-seleccion');
+    if (dias.length) {
+      const nuevos = dias.filter(d => !ya.has(d)).length, reemplazan = dias.length - nuevos;
+      const registros = c.dias.filter(d => dias.includes(d.dia)).reduce((t, d) => t + d.filas, 0);
+      seleccion.append(crear('b', undefined, 'Se guarda: '), `inventario, ${plural(dias.length, 'día', 'días')} (${plural(registros, 'registro', 'registros')}; ${[nuevos ? plural(nuevos, 'nuevo', 'nuevos') : '', reemplazan ? plural(reemplazan, 'reemplaza lo guardado', 'reemplazan lo guardado') : ''].filter(Boolean).join(', ')}). Los demás días no se tocan.`);
+    } else {
+      seleccion.dataset.tipo = 'aviso';
+      seleccion.textContent = 'Con esta selección no se guarda nada: todos esos días ya tienen datos. Desmarca «Solo días que aún no tienen datos» para actualizarlos.';
+    }
+    zona.append(marca, delArchivo, seleccion);
+    cuerpoDialogo.append(zona, vistaPrevia(filasDelDia()), notasConversionSap(sap, unDia ? v.dia : null));
+
+    // De dónde salió cada dato, como lo buscaba el Excel.
+    const lista = crear('ul', 'cd-rev-conversion');
+    lista.setAttribute('aria-label', 'De dónde sale cada columna');
+    const punto = (texto: string, avisar = false) => { const li = crear('li', undefined, texto); if (avisar) li.dataset.tipo = 'aviso'; lista.append(li); };
+    punto('Hl, PT Piso, Calidad, Bloqueado y Total HL: unidades ÷ Brr (30 en litros) × CC ÷ 100.000, como las fórmulas del Excel.');
+    punto(c.baseDatos
+      ? 'Factor, CC, Canal, Categoría y Empaque de cada producto (hoja Fuente), Producción (Producción SKUs), CD y Regional de cada centro (CDs) y la semana de cada día (Semanas): de «Base Datos» guardada, como las fórmulas del Excel. La capacidad de cada centro: la última guardada (el Excel la busca en su hoja Capacidades).'
+      : 'Factor, CC, Canal, Categoría, Empaque y Producción de cada producto, y el CD y la capacidad de cada centro: los últimos guardados (aún no se ha subido «Base Datos»; súbela para tomarlos de ahí, como el Excel).', !c.baseDatos);
+    const origen = (o: 'jefa' | 'hoja' | null, tabla: string) => (o === 'jefa' ? `la tabla ${tabla} que subió tu jefa` : o === 'hoja' ? `la tabla ${tabla} de la hoja Tránsitos guardada` : '');
+    for (const d of c.dias) {
+      const faltan = [d.zltic ? '' : 'ZLTIC', d.tms ? '' : 'TMS CD', d.frcW ? '' : 'FRC Semanal'].filter(Boolean);
+      const de = [d.zltic ? `Tránsitos de ${origen(d.zltic, 'ZLTIC')}` : '', d.tms ? `TMS de ${origen(d.tms, 'TMS CD')}` : '', d.frcW ? `FRC W de ${origen(d.frcW, 'FRC Semanal')}` : ''].filter(Boolean);
+      const frc = d.peso !== null ? `FRC = FRC W × ${pct(d.peso)} (el reparto por día de la semana de los días guardados, como el archivo «5. Forecast Diario»)` : 'FRC en 0: no hay días guardados con qué repartir el FRC W';
+      punto(`${fechaLarga(d.dia)}: ${[...de, frc].join('; ')}.${faltan.length ? ` Aún no hay ${faltan.join(', ')} de ese día: queda en 0 y se llena solo cuando se suba.` : ''}`, faltan.length > 0 || d.peso === null);
+    }
+    // KOPPS y Bavaria llegan en archivos distintos: cada uno reemplaza solo los centros de su sociedad.
+    for (const d of c.dias) {
+      if (!d.sociedades.length) continue;
+      const conservadas = d.conservadas.map(x => `${plural(x.filas, 'fila', 'filas')} de ${x.sociedad}`);
+      punto(`${fechaLarga(d.dia)}: este archivo trae ${d.sociedades.join(' y ')}${conservadas.length ? `; se conservan ${conservadas.join(' y ')} ya guardadas` : ''}.${d.faltan.length ? ` Aún falta el archivo de ${d.faltan.join(' y ')} de ese día: súbelo cuando lo tengas (no borra lo de este).` : ''}`, d.faltan.length > 0);
+    }
+    punto('TMS D+1, Safety Stock, Stock Máx, Preventa, No Show, SO, Bajas YTD, Portafolio y Focos SAI: de las tablas de la hoja Tránsitos guardada, con las mismas llaves del Excel.');
+    const nuevos = c.nuevos;
+    if (nuevos.length) {
+      const grupo = (de: 'guardado' | 'plantas' | 'descripcion' | null) => nuevos.filter(n => n.de === de).map(n => `${n.material}${n.descripcion ? ` (${n.descripcion})` : ''}`);
+      const [gu, pl, desc, sin] = [grupo('guardado'), grupo('plantas'), grupo('descripcion'), grupo(null)];
+      if (gu.length) punto(`Productos que no están en la hoja Fuente de Base Datos (en el Excel saldrían con #N/D): sus datos se tomaron de lo último guardado: ${gu.join(', ')}.`, true);
+      if (pl.length) punto(`Productos que aún no salen en el inventario: sus datos se tomaron del inventario de las plantas: ${pl.join(', ')}.`);
+      if (desc.length) punto(`Productos nuevos sin datos guardados: el CC se tomó de la descripción (Canal, Categoría y Empaque quedan vacíos): ${desc.join(', ')}.`, true);
+      if (sin.length) punto(`Productos nuevos sin CC (ni guardado ni en la descripción): quedan en 0 HL: ${sin.join(', ')}.`, true);
+    }
+    if (c.fuera.length) punto(`No se guardan ${plural(c.fuera.reduce((t, x) => t + x.filas, 0), 'fila', 'filas')} de centros que no son de la Regional Norte ${c.baseDatos ? '(según la hoja CDs de Base Datos)' : 'o que la app aún no conoce (no sabe de qué CD son)'}: ${c.fuera.map(x => `${x.centro} (${cifra(x.filas)})`).join(', ')}.`, c.fuera.some(x => x.filas > 0));
+    cuerpoDialogo.append(crear('p', 'cd-rev-subtitulo', 'De dónde sale cada columna de la hoja ZEXI'), lista);
+
+    if (dias.length) {
+      const campo = crear('label', 't1-campo');
+      const elegir = crear('select');
+      elegir.id = 'cdRevVer';
+      for (const d of dias) { const o = crear('option', undefined, `${fechaLarga(d)}${ya.has(d) ? ' · reemplaza' : ' · nuevo'}`); o.value = String(d); elegir.append(o); }
+      elegir.value = String(v.ver);
+      elegir.addEventListener('change', () => { v.ver = Number(elegir.value); pintar(); porId('cdRevVer').focus(); });
+      campo.append(crear('span', 't1-etiqueta', 'Ver la ocupación de un día'), elegir);
+      const fila = crear('div', 'wip-rev-fecha');
+      fila.append(campo, crear('p', 'wip-rev-nota', 'Así queda la hoja «Ocupación» con este inventario.'));
+      cuerpoDialogo.append(fila, tablaOcupacion(filasInventario(inventarioDeDias(c.lectura.columnas, new Set([v.ver]))), v.ver, cds));
+    }
+    botonGuardar.disabled = !dias.length;
+    textoGuardar.textContent = !dias.length ? 'No hay días para guardar' : dias.length === 1 ? `Guardar el ${fecha(dias[0])}` : `Guardar ${plural(dias.length, 'día', 'días')}`;
+  }
+  elegirDias = () => {
+    const dias = elegidos();
+    const c = calculo;
+    const sel = c ? c.dias.filter(d => dias.includes(d.dia)) : [];
+    const registros = sel.reduce((t, d) => t + d.filas, 0);
+    const sociedades = [...new Set(sel.flatMap(d => d.sociedades))];
+    const conservadas = sel.flatMap(d => d.conservadas);
+    const faltan = [...new Set(sel.flatMap(d => d.faltan))];
+    const confirmacion = `Listo: se montaron en la hoja ZEXI los datos de SAP${sociedades.length ? ` de ${sociedades.join(' y ')}` : ''} ${dias.length === 1 ? `del ${fechaLarga(dias[0])}` : textoDias(dias)}: ${plural(registros, 'registro', 'registros')} de la Regional Norte`
+      + `${conservadas.length ? ` (se conservaron ${conservadas.map(x => `${plural(x.filas, 'fila', 'filas')} de ${x.sociedad}`).join(' y ')} ya guardadas)` : ''}.`
+      + `${faltan.length ? ` Falta subir el archivo de ${faltan.join(' y ')} de ese día.` : ''} Ya se ve en la pestaña ZEXI y en el Inventario.`;
+    return { inventario: dias, transitos: [], tablas: [], plantas: [], sap: c?.lectura.columnas, confirmacion, verDia: dias.length === 1 ? dias[0] : undefined };
+  };
+  pintar();
+  return abrirRevision();
+}
+
+/** Las primeras filas del archivo ya convertidas a las columnas A a J de la hoja ZEXI, con sus colores. */
+function vistaPrevia(filas: readonly FilaSap[]): HTMLElement {
+  const MAX = 12;
+  const caja = crear('div', 'cd-rev-zexi');
+  caja.append(crear('p', 'cd-rev-subtitulo', 'Así queda en la hoja ZEXI (columnas A a J)'));
+  const tabla = crear('table', 't1-tabla wip-rev-tabla cd-rev-zexi-tabla');
+  tabla.createCaption().textContent = 'Vista previa de la hoja ZEXI';
+  tabla.caption!.className = 'cc-oculto';
+  const columnas = COLUMNAS_ZEXI.slice(0, 10);
+  const cab = tabla.createTHead().insertRow();
+  for (const c of columnas) {
+    const th = crear('th', undefined, c.titulo);
+    th.scope = 'col';
+    th.style.background = c.encabezado === 'amarillo' ? '#ffff00' : '#806000';
+    th.style.color = c.encabezado === 'amarillo' ? '#222a35' : '#ffffff';
+    cab.append(th);
+  }
+  const cuerpo = tabla.createTBody();
+  for (const f of filas.slice(0, MAX)) {
+    const tr = cuerpo.insertRow();
+    const valores = [f.fecha, f.material, f.descripcion, f.centro, f.alm, f.libre, f.inControl, f.bloqueado1, f.total, f.um];
+    valores.forEach((x, i) => {
+      const c = columnas[i];
+      const td = crear('td', c.formato === 'contable' ? 'num' : undefined, textoZexi(x, typeof x === 'string' ? 'texto' : c.formato));
+      if (c.crema) { td.style.background = '#ffff99'; td.style.color = '#0d0d0d'; }
+      if (c.centrado) td.style.textAlign = 'center';
+      tr.append(td);
+    });
+  }
+  const contenedor = crear('div', 't1-tabla-caja wip-rev-caja');
+  contenedor.append(tabla);
+  caja.append(contenedor);
+  if (filas.length > MAX) caja.append(crear('p', 'wip-rev-nota', `…y ${plural(filas.length - MAX, 'fila más', 'filas más')} (${plural(filas.length, 'fila', 'filas')} en total).`));
+  return caja;
+}
+
+/** Qué se le arregló al archivo de SAP para dejarlo como la hoja ZEXI (lo que la jefa hacía a mano). */
+function notasConversionSap(sap: LecturaSap, dia: number | null): HTMLElement {
+  const lista = crear('ul', 'cd-rev-conversion');
+  lista.setAttribute('aria-label', 'Cómo se convirtió el archivo');
+  const punto = (texto: string) => lista.append(crear('li', undefined, texto));
+  const c = sap.conversion;
+  if (!sap.conTitulos) punto('El archivo no trae títulos: se tomó el orden de la hoja ZEXI (A Fecha … J UM).');
+  else if (c) punto(`Títulos de SAP en la fila ${c.filaTitulos}${c.encabezado ? `: se quitaron ${plural(c.encabezado, 'fila', 'filas')} de encabezado del reporte` : ''}.`);
+  if (dia !== null) punto(`Fecha: ${fecha(dia)} en todas las filas (columna A).`);
+  if (sap.descartadas) punto(`Se quitaron ${plural(sap.descartadas, 'fila', 'filas')} que no son inventario: totales, líneas, títulos repetidos o filas sin material o centro.`);
+  if (c) {
+    const sep = c.separadorDecimal;
+    if (c.numerosTexto) punto(`${plural(c.numerosTexto, 'número venía', 'números venían')} como texto y se ${c.numerosTexto === 1 ? 'pasó' : 'pasaron'} a número${sep ? ` (decimales con ${sep === ',' ? 'coma' : 'punto'} y miles con ${sep === ',' ? 'punto' : 'coma'})` : ' (los puntos o comas eran de miles)'}.`);
+    if (c.guiones) punto(`${plural(c.guiones, 'celda', 'celdas')} con «-» o errores (#N/D) quedan en 0.`);
+    if (c.ceros) punto(`Se quitaron los ceros a la izquierda del Material en ${plural(c.ceros, 'fila', 'filas')} (000000000000001428 → 1428).`);
+    if (c.codigos) punto(`${plural(c.codigos, 'Ce. o Alm. venía', 'Ce. o Alm. venían')} con el nombre pegado: queda solo el código (AV10 CD Turbaco → AV10).`);
+    if (c.rellenadas) punto(`${plural(c.rellenadas, 'fila', 'filas')} sin Material o Ce. ${c.rellenadas === 1 ? 'tomó' : 'tomaron'} los de la fila de arriba (como una tabla dinámica).`);
+    if (c.sumadas) punto(`${plural(c.sumadas, 'fila repetida', 'filas repetidas')} (mismo Material, Ce. y Alm.) se ${c.sumadas === 1 ? 'sumó' : 'sumaron'} en una, como en la hoja ZEXI.`);
+    if (c.totalCalculado) punto(`Total General = Libre Util + In control-cal + Bloqueado 1 en ${plural(c.totalCalculado, 'fila', 'filas')} (el archivo no lo traía).`);
+    if (c.espacios) punto(`Se quitaron espacios de más en ${plural(c.espacios, 'texto', 'textos')}.`);
+  }
+  if (lista.children.length <= 1) punto('El archivo ya venía con el formato de la hoja ZEXI: no hubo que cambiar nada más.');
+  const caja = crear('div');
+  caja.append(crear('p', 'cd-rev-subtitulo', 'Cómo se convirtió el archivo (lo que antes se hacía a mano)'), lista);
+  return caja;
+}
+
+/** Base Datos: sus hojas y cuántas filas trae cada una; reemplaza entera la guardada. */
+function revisarBaseDatos(nombre: string, base: LecturaBaseDatos, aviso: string): Promise<Eleccion | null> {
+  porId('cdRevisarDetalle').textContent = `${nombre} · nada se guarda hasta que confirmes.`;
+  cuerpoDialogo.replaceChildren(bloqueFormato(nombreFormato('base_datos'),
+    'Se toman todas sus hojas tal cual (con sus nombres, también las ocultas). La hoja ZEXI del inventario de SAP busca aquí, como en el Excel: Fuente (Factor, CC, Canal, Categoría y Empaque de cada material), CDs (CD y Regional de cada centro), Producción SKUs y Semanas.',
+    aviso, ACTUALIZA.base_datos));
+  const zona = crear('div', 'wip-rev-fecha');
+  const seleccion = crear('p', 'wip-rev-rango wip-rev-seleccion');
+  seleccion.append(crear('b', undefined, 'Se guarda: '), `${plural(base.hojas.filter(h => h.filas).length, 'hoja', 'hojas')} (${plural(base.columnas.fecha.length, 'fila', 'filas')}).${cargaBase ? ` Reemplaza la Base Datos guardada (${cargaBase.archivo}, ${formatoMomento.format(new Date(cargaBase.creado_en))}).` : ''}`);
+  zona.append(seleccion);
+  const tabla = crear('table', 't1-tabla wip-rev-tabla cd-rev-actualiza');
+  tabla.createCaption().textContent = 'Hojas de Base Datos';
+  const cab = tabla.createTHead().insertRow();
+  for (const [t, clase] of [['Hoja', ''], ['Filas', 'num'], ['Columnas', 'num']] as const) { const th = crear('th', clase || undefined, t); th.scope = 'col'; cab.append(th); }
+  const cuerpo = tabla.createTBody();
+  for (const h of base.hojas) {
+    const tr = cuerpo.insertRow();
+    const th = crear('th', undefined, h.nombre);
+    th.scope = 'row';
+    if (h.oculta) th.append(crear('small', undefined, 'oculta en el Excel'));
+    tr.append(th, crear('td', 'num', cifra(h.filas)), crear('td', 'num', cifra(h.columnas)));
+  }
+  cuerpoDialogo.append(zona, tabla);
+  botonGuardar.disabled = false;
+  textoGuardar.textContent = 'Guardar Base Datos';
+  elegirDias = () => ({ inventario: [], transitos: [], tablas: [], plantas: [], base: true });
+  return abrirRevision();
+}
+
 function abrirRevision(): Promise<Eleccion | null> {
   return new Promise(resolver => {
     terminar = resolver;
@@ -684,7 +1033,7 @@ async function comprimir(texto: string): Promise<ArrayBuffer> {
   return new Response(new Blob([texto]).stream().pipeThrough(new CompressionStream('gzip'))).arrayBuffer();
 }
 
-interface Parte { tipo: 'inventario' | 'plantas' | 'transitos' | 'transitos_tablas' | TipoComplemento | TipoTablaJefa; nombre: string; gzip: ArrayBuffer; dias: number[] }
+interface Parte { tipo: 'inventario' | 'plantas' | 'transitos' | 'transitos_tablas' | 'base_datos' | TipoComplemento | TipoTablaJefa; nombre: string; gzip: ArrayBuffer; dias: number[] }
 /** Una parte por mes; si un mes pesa demasiado, se parte en dos (y así hasta que quepa). */
 async function armarPartes(tipo: Parte['tipo'], dias: readonly number[], deDias: (dias: Set<number>) => ColumnasInventario | ColumnasTransitos | ColumnasTablasTransitos | ColumnasComplemento): Promise<Parte[]> {
   const porMes = new Map<string, number[]>();
@@ -720,6 +1069,11 @@ async function partesDe(l: LecturaFormato, dias: Eleccion): Promise<Parte[]> {
     const plantas = l.lectura;
     return armarPartes('plantas', dias.plantas, s => inventarioDeDias(plantas.columnas, s));
   }
+  if (l.formato === 'base_datos') return dias.base ? [{ tipo: 'base_datos', nombre: 'Base Datos', gzip: await comprimir(JSON.stringify(l.base.columnas)), dias: [0] }] : [];
+  if (l.formato === 'sap') {
+    const calculado = dias.sap;
+    return calculado ? armarPartes('inventario', dias.inventario, s => inventarioDeDias(calculado, s)) : [];
+  }
   const lectura = l.lectura;
   return [
     ...await armarPartes('inventario', dias.inventario, s => inventarioDeDias(lectura.columnas, s)),
@@ -734,6 +1088,7 @@ async function subir(archivo: File | undefined) {
   subiendo = true;
   pintarFormatos();
   let problema = '', listo = '', cancelado = false;
+  let verDia: number | null = null;
   const guardadas: string[] = [];
   try {
     avance(`Leyendo ${archivo.name}… 0 %`, '', 0);
@@ -749,6 +1104,8 @@ async function subir(archivo: File | undefined) {
     avance(`Revisa lo que se va a guardar de ${archivo.name} (${nombreLeido})…`);
     const dias = 'complemento' in lectura ? await revisarComplemento(archivo.name, lectura.formato, lectura.complemento, guardados.columnas, aviso)
       : lectura.formato === 'tablas_jefa' ? await revisarTablasJefa(archivo.name, lectura.tablas, guardados, aviso)
+        : lectura.formato === 'sap' ? await revisarSap(archivo.name, lectura.sap, guardados, aviso)
+        : lectura.formato === 'base_datos' ? await revisarBaseDatos(archivo.name, lectura.base, aviso)
         : lectura.formato === 'plantas' ? await revisarPlantas(archivo.name, lectura.lectura, guardados.plantas, aviso, lectura.conversion)
           : await revisar(archivo.name, lectura.lectura, guardados, aviso);
     if (!dias) cancelado = true;
@@ -766,7 +1123,8 @@ async function subir(archivo: File | undefined) {
         if (!respuesta.ok) { problema = `${cuerpo.error || 'no se pudo guardar.'}${guardadas.length ? ` Sí quedaron guardados: ${guardadas.join(', ')}.` : ''}`; break; }
         guardadas.push(p.nombre);
       }
-      if (!problema) listo = `Se guardó ${archivo.name} como «${nombreLeido}».`;
+      if (!problema) listo = dias.confirmacion ?? `Se guardó ${archivo.name} como «${nombreLeido}».`;
+      verDia = dias.verDia ?? null;
     }
   } catch (error) {
     problema = error instanceof TypeError ? SIN_CONEXION : (error as Error).message;
@@ -776,7 +1134,7 @@ async function subir(archivo: File | undefined) {
     entradaArchivo.value = '';
   }
   await refrescar();
-  if (!cancelado) recargarVistas();
+  if (!cancelado) recargarVistas(problema ? null : verDia);
   if (problema) avance(`No se guardó ${archivo.name}: ${problema}`, 'error');
   else if (cancelado) avance(`No se guardó nada de ${archivo.name}: cancelaste la revisión.`, 'ok');
   else if (listo) avance(listo, 'ok');

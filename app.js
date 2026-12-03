@@ -1664,9 +1664,11 @@ var TIPOS_TABLA_JEFA = Object.keys(TABLAS_JEFA);
 var esTablaJefa = (tipo) => tipo in TABLAS_JEFA;
 var TIPOS_FOTO = [...TIPOS_COMPLEMENTO, ...TIPOS_TABLA_JEFA];
 var FORMATOS = [
+  { formato: "sap", archivo: "Inventario SAP (ZEXI)", que: "Inventario del d\xEDa de SAP: Fecha, Material, Descripci\xF3n Material, Ce., Alm., Libre Util, In control-cal, Bloqueado 1, Total General y UM. Viene en dos archivos (KOPPS y Bavaria): s\xFAbelos uno tras otro; ninguno borra lo del otro. La app calcula lo dem\xE1s", pedido: true },
+  ...TIPOS_TABLA_JEFA.map((t) => ({ formato: t, archivo: TABLAS_JEFA[t].archivo, que: TABLAS_JEFA[t].que, pedido: true, jefa: true })),
+  { formato: "base_datos", archivo: "Base Datos", que: "Maestros que busca la hoja ZEXI: Fuente (Factor, CC, Canal, Categor\xEDa, Empaque), CDs (CD y Regional), Producci\xF3n SKUs y Semanas. No se pide: si cambia, se sube con cualquier bot\xF3n y la app la reconoce" },
   { formato: "zexi", archivo: "1.1. Datos ZEXI", que: "Inventario de todas las pesta\xF1as, hoja Tr\xE1nsitos y TD Unidades" },
   { formato: "plantas", archivo: "2.1. Plantas", que: "Inventario de las plantas (pesta\xF1a Plantas)" },
-  ...TIPOS_TABLA_JEFA.map((t) => ({ formato: t, archivo: TABLAS_JEFA[t].archivo, que: TABLAS_JEFA[t].que, jefa: true })),
   { formato: "transitos_llave", archivo: COMPLEMENTOS.transitos_llave.archivo, que: COMPLEMENTOS.transitos_llave.que },
   { formato: "capacidades", archivo: COMPLEMENTOS.capacidades.archivo, que: COMPLEMENTOS.capacidades.que },
   { formato: "inventario_fiscal", archivo: COMPLEMENTOS.inventario_fiscal.archivo, que: COMPLEMENTOS.inventario_fiscal.que },
@@ -1687,6 +1689,23 @@ function validarColumnasComplemento(tipo) {
     if (!Array.isArray(d.valor) || d.valor.length !== n || !d.valor.every((x) => typeof x === "number" && Number.isFinite(x))) return "Los valores no son v\xE1lidos.";
     return null;
   };
+}
+
+// src/shared/base-datos.ts
+var MAX_FILAS_BASE_DATOS = 2e5;
+var ESQUEMA_BASE_DATOS = { filas: ["fecha", "fila", "valores", "formato"], indices: { hoja: "hojas" } };
+function validarColumnasBaseDatos(datos) {
+  const d = datos;
+  if (!d || d.tipo !== "base_datos" || d.version !== 1) return "El tipo de archivo no coincide.";
+  const n = d.fecha?.length ?? 0;
+  if (n < 1 || n > MAX_FILAS_BASE_DATOS) return "Las columnas no son v\xE1lidas.";
+  if (!Array.isArray(d.fecha) || !d.fecha.every((x) => x === 0)) return "Las fechas no son v\xE1lidas.";
+  if (!Array.isArray(d.fila) || d.fila.length !== n || !d.fila.every((x) => Number.isInteger(x) && x > 0)) return "Los n\xFAmeros de fila no son v\xE1lidos.";
+  if (!Array.isArray(d.hojas) || !d.hojas.length || !d.hojas.every((h) => typeof h === "string" && h.length <= 2e4)) return "La lista de hojas no es v\xE1lida.";
+  if (!Array.isArray(d.hoja) || d.hoja.length !== n || !d.hoja.every((i) => Number.isInteger(i) && i >= 0 && i < d.hojas.length)) return "La columna de hojas no es v\xE1lida.";
+  if (!Array.isArray(d.valores) || d.valores.length !== n || !d.valores.every((x) => typeof x === "string" && x.length <= 4e4)) return "Las celdas no son v\xE1lidas.";
+  if (!Array.isArray(d.formato) || d.formato.length !== n || !d.formato.every((x) => x === null || typeof x === "string" && x.length <= 2e3)) return "Los formatos no son v\xE1lidos.";
+  return null;
 }
 
 // src/server/t1.ts
@@ -1728,7 +1747,9 @@ var rutasInventario = (pool, sesion) => {
     // Lo que el reporte buscaba en otros archivos (Capacidades País, Inventario Fiscal, Preventa, 4. Tránsitos): una foto
     // por día, desde el que vale; y las tablas de la jefa (ZLTIC, TMS CD, TMS Plantas, FRC Semanal), con el día que
     // traen (src/shared/formatos-carga.ts).
-    ...Object.fromEntries(TIPOS_FOTO.map((t) => [t, { validar: validarColumnasComplemento(t), dias: (d) => d.fecha, esquema: ESQUEMA_COMPLEMENTO }]))
+    ...Object.fromEntries(TIPOS_FOTO.map((t) => [t, { validar: validarColumnasComplemento(t), dias: (d) => d.fecha, esquema: ESQUEMA_COMPLEMENTO }])),
+    // Base Datos (los maestros que busca la hoja ZEXI): todas sus hojas en el día 0; cada archivo reemplaza el anterior.
+    base_datos: { validar: validarColumnasBaseDatos, dias: (d) => d.fecha, esquema: ESQUEMA_BASE_DATOS }
   });
   router.get("/historial", async (_req, res) => {
     if (!pool) {
@@ -1739,7 +1760,7 @@ var rutasInventario = (pool, sesion) => {
       const { rows } = await pool.query(
         `select tipo, archivo, filas, to_char(desde, 'YYYY-MM-DD') as desde, to_char(hasta, 'YYYY-MM-DD') as hasta, usuario_nombre, creado_en
            from public.t1_cargas where tipo = any($1) order by creado_en desc, id desc limit 200`,
-        [["inventario", "plantas", "transitos", "transitos_tablas", ...TIPOS_FOTO]]
+        [["inventario", "plantas", "transitos", "transitos_tablas", "base_datos", ...TIPOS_FOTO]]
       );
       res.json({ cargas: rows });
     } catch (error) {

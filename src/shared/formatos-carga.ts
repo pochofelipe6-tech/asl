@@ -2,6 +2,8 @@
 // archivo, lo reconoce por sus hojas (y el de plantas también por el nombre) y dice qué información va a guardar.
 // - «1.1. Datos ZEXI»: inventario (hoja ZEXI), hoja Tránsitos y TD Unidades (inventario-excel.ts).
 // - «2.1. Plantas»: inventario de las plantas (su hoja ZEXI, sin regional) para la pestaña Plantas.
+// - «Base Datos»: los maestros que la hoja ZEXI busca con BUSCARV (Fuente, CDs, Producción SKUs, Semanas…). Se guarda
+//   entero (base-datos.ts) y con él se calcula el inventario de SAP.
 // - Los que el reporte «3.1. Inventario Regional Norte» buscaba con BUSCARV en otros archivos. Se lee lo mismo que
 //   busca el Excel, con la misma regla (la primera fila que coincide; la que no está da 0 o queda vacía):
 //   · «Capacidades País»: hoja Capacidades, CD (columna C) → Capacidad 2026 (columna F). Hoja Ocupación.
@@ -46,17 +48,25 @@ export type TipoFoto = TipoComplemento | TipoTablaJefa;
 export const TIPOS_FOTO: readonly TipoFoto[] = [...TIPOS_COMPLEMENTO, ...TIPOS_TABLA_JEFA];
 
 /** Los formatos que se pueden subir en Carga de datos. */
-export type FormatoPedido = 'zexi' | 'plantas' | TipoComplemento | TipoTablaJefa;
+export type FormatoPedido = 'zexi' | 'plantas' | 'sap' | 'base_datos' | TipoComplemento | TipoTablaJefa;
 /** Pestaña del inventario y los datos que cambian en ella. */
 export interface ActualizaInventario { pestana: string; datos: string }
 
 /** Las pestañas que muestran Tránsitos, TMS y FRC W (y los DC que salen de ellos), menos Ocupación y Plantas. */
 const PESTANAS_ZEXI = 'OS, Seg Día, Regional, Inventarios, Regional Res, Regional Norte, Portafolio P y Portafolio SAI';
 /**
- * Qué se actualiza en el inventario con cada formato (sale de qué campos usa cada tabla del Excel). Lo que sube la
- * jefa: ZLTIC, TMS CD y TMS Plantas a diario y FRC Semanal cada lunes.
+ * Qué se actualiza en el inventario con cada formato (sale de qué campos usa cada tabla del Excel). Lo que se sube a
+ * diario: el inventario de SAP, y las tablas de la jefa (ZLTIC, TMS CD y TMS Plantas a diario y FRC Semanal cada lunes).
  */
 export const ACTUALIZA: Readonly<Record<FormatoPedido | 'reporte', readonly ActualizaInventario[]>> = {
+  sap: [
+    { pestana: 'Todas las pestañas menos Plantas', datos: 'El inventario del día. La app calcula las demás columnas de la hoja ZEXI con sus fórmulas: Hl, PT Piso, Calidad, Bloqueado, CD, Canal, Categoría, Empaque, Capacidad, Tránsitos, TMS, FRC W, FRC, Safety Stock, Stock Máx, Portafolio, Focos SAI…' },
+    { pestana: 'Carga de datos', datos: 'Pestaña ZEXI (columnas A a AZ)' },
+  ],
+  base_datos: [
+    { pestana: 'Carga de datos', datos: 'Pestaña Base Datos (todas sus hojas)' },
+    { pestana: 'Todas las pestañas menos Plantas (al subir el inventario de SAP)', datos: 'Factor, CC, Canal, Categoría, Empaque y Producción de cada material; CD y Regional de cada centro; Semana de cada día' },
+  ],
   zexi: [
     { pestana: 'Todas las pestañas menos Plantas', datos: 'El inventario del día: HL, PT Piso, Calidad, Bloqueado, Tránsitos (ZLTIC), FRC, TMS, TMS D+1, DC, TSO, Safety Stock, Stock Máx, No Show, SO…' },
     { pestana: 'Carga de datos', datos: 'Pestañas ZEXI, Tránsitos (ZLTIC, TMS, FRC Semanal, Focos, DOI, Portafolio…) y TD Unidades' },
@@ -97,12 +107,20 @@ export const ACTUALIZA: Readonly<Record<FormatoPedido | 'reporte', readonly Actu
   ],
 };
 
-interface DefinicionFormato<F extends string> { formato: F; archivo: string; que: string; /** Lo sube la jefa: es lo que muestra Carga de datos (los demás se reconocen si se suben, pero no se piden). */ jefa?: boolean }
+interface DefinicionFormato<F extends string> {
+  formato: F; archivo: string; que: string;
+  /** Se pide en Carga de datos, con su botón (los demás se reconocen si se suben, pero no se piden). */
+  pedido?: boolean;
+  /** Lo sube la jefa. */
+  jefa?: boolean;
+}
 /** Los formatos que reconoce Carga de datos, en su orden. */
 export const FORMATOS: readonly DefinicionFormato<FormatoPedido>[] = [
+  { formato: 'sap', archivo: 'Inventario SAP (ZEXI)', que: 'Inventario del día de SAP: Fecha, Material, Descripción Material, Ce., Alm., Libre Util, In control-cal, Bloqueado 1, Total General y UM. Viene en dos archivos (KOPPS y Bavaria): súbelos uno tras otro; ninguno borra lo del otro. La app calcula lo demás', pedido: true },
+  ...TIPOS_TABLA_JEFA.map(t => ({ formato: t, archivo: TABLAS_JEFA[t].archivo, que: TABLAS_JEFA[t].que, pedido: true, jefa: true })),
+  { formato: 'base_datos', archivo: 'Base Datos', que: 'Maestros que busca la hoja ZEXI: Fuente (Factor, CC, Canal, Categoría, Empaque), CDs (CD y Regional), Producción SKUs y Semanas. No se pide: si cambia, se sube con cualquier botón y la app la reconoce' },
   { formato: 'zexi', archivo: '1.1. Datos ZEXI', que: 'Inventario de todas las pestañas, hoja Tránsitos y TD Unidades' },
   { formato: 'plantas', archivo: '2.1. Plantas', que: 'Inventario de las plantas (pestaña Plantas)' },
-  ...TIPOS_TABLA_JEFA.map(t => ({ formato: t, archivo: TABLAS_JEFA[t].archivo, que: TABLAS_JEFA[t].que, jefa: true })),
   { formato: 'transitos_llave', archivo: COMPLEMENTOS.transitos_llave.archivo, que: COMPLEMENTOS.transitos_llave.que },
   { formato: 'capacidades', archivo: COMPLEMENTOS.capacidades.archivo, que: COMPLEMENTOS.capacidades.que },
   { formato: 'inventario_fiscal', archivo: COMPLEMENTOS.inventario_fiscal.archivo, que: COMPLEMENTOS.inventario_fiscal.que },
@@ -243,6 +261,61 @@ export function lunesDeSemana(semana: number, referencia: number): number {
   return mejor;
 }
 
+// ---------- FRC del día ----------
+
+/**
+ * Peso de cada día en su semana: FRC del día = FRC W × peso. El Excel trae el FRC del archivo «5. Forecast Diario»,
+ * que es el FRC Semanal repartido por día de la semana (en todas las filas de cada día guardado, FRC ÷ FRC W da la
+ * misma cifra: lunes 13 %, martes y miércoles 17 %, jueves y viernes 18 %, sábado 15 %; en la semana 49 de 2026, 1/6
+ * cada día; hasta octubre no era así). Solo cuentan los días en que casi todas las filas dan el mismo peso. Para un
+ * día que no tiene peso:
+ * - si su semana ya tiene días y todos repiten el peso de la semana anterior, el de su día de la semana;
+ * - si los días de su semana tienen todos el mismo peso (se repartió parejo), ese;
+ * - si no, el de su día de la semana más reciente. null si no hay ninguno.
+ */
+export function pesosFrc(filas: readonly { fecha: number; frc: number; zexi: { frcW: number | null } }[]): (dia: number) => number | null {
+  // Por día: cuántas filas dan cada peso (redondeado, para contar) y el peso exacto de la fila con más FRC W.
+  const cuenta = new Map<number, Map<number, { n: number; w: number; peso: number }>>();
+  const filasDia = new Map<number, number>();
+  for (const f of filas) {
+    const w = f.zexi.frcW ?? 0;
+    if (!(f.frc > 0 && w > 0)) continue;
+    let m = cuenta.get(f.fecha);
+    if (!m) { m = new Map(); cuenta.set(f.fecha, m); }
+    const k = Math.round((f.frc / w) * 1e4);
+    const x = m.get(k);
+    if (!x) m.set(k, { n: 1, w, peso: f.frc / w });
+    else { x.n++; if (w > x.w) { x.w = w; x.peso = f.frc / w; } }
+    filasDia.set(f.fecha, (filasDia.get(f.fecha) ?? 0) + 1);
+  }
+  const peso = new Map<number, number>();
+  for (const [d, m] of cuenta) {
+    const mejor = [...m.values()].reduce((a, b) => (b.n > a.n ? b : a));
+    if (mejor.n >= 0.95 * filasDia.get(d)!) peso.set(d, mejor.peso);
+  }
+  const dias = [...peso.keys()].sort((a, b) => a - b);
+  const deSemana = (d: number) => d - lunesDe(d);
+  const igual = (a: number, b: number) => Math.abs(a - b) < 1e-6;
+  const hechos = new Map<number, number | null>();
+  return (dia: number) => {
+    const ya = peso.get(dia);
+    if (ya !== undefined) return ya;
+    if (hechos.has(dia)) return hechos.get(dia)!;
+    const lunes = lunesDe(dia);
+    const antes = new Map<number, number>();
+    for (const d of dias) { if (d >= lunes) break; antes.set(deSemana(d), peso.get(d)!); }
+    const semana = dias.filter(d => d >= lunes && d < lunes + 7);
+    const anterior = antes.get(deSemana(dia)) ?? null;
+    let r = anterior;
+    if (semana.length && !(anterior !== null && semana.every(d => { const p = antes.get(deSemana(d)); return p !== undefined && igual(p, peso.get(d)!); }))) {
+      const primero = peso.get(semana[0])!;
+      if (semana.every(d => igual(peso.get(d)!, primero))) r = primero;
+    }
+    hechos.set(dia, r);
+    return r;
+  };
+}
+
 /** La foto que vale para un día: la más reciente que no es posterior a él. */
 export function fotoDelDia<T extends { dia: number }>(fotos: readonly T[], dia: number): T | null {
   let r: T | null = null;
@@ -296,7 +369,8 @@ function aplicarFotos(filas: FilaInventario[], guardados: ComplementosGuardados)
  * - TMS = TMS CD de Ce.+Material+Fecha, solo si la fila SIGUIENTE es de un almacén que termina en 01 (la fórmula del
  *   Excel mira la celda de abajo: =SI(DERECHA(E3;2)="01";…) en la fila 2). Por eso «filas» debe venir completa y en
  *   el orden en que se guardó (el de la hoja ZEXI).
- * - FRC W = FRC Semanal de Ce.+Material+Semana.
+ * - FRC W = FRC Semanal de Ce.+Material+Semana. El FRC del día lo sigue con el mismo peso del día (pesosFrc): si el
+ *   FRC W cambia, el FRC cambia en la misma proporción; si no tenía FRC W, FRC = FRC W × peso del día.
  * - Tránsitos de Llave TSO = ZLTIC de Ce.+Material (en todas las filas de la llave), si la fila no trae los suyos del
  *   reporte 3.1 y ese día no se subió el archivo 4. Tránsitos: es la misma cifra (el 03/12/2026, las 1.252 llaves),
  *   aunque el ZLTIC trae algunas redondeadas a HL enteros.
@@ -309,6 +383,8 @@ function aplicarTablasJefa(filas: FilaInventario[], guardados: ComplementosGuard
   if (!zltic.size && !tms.size && !frc.size) return;
   const conArchivo4 = new Set(fotosComplemento(guardados.transitos_llave).map(f => f.dia));
   const semanas = new Map<number, number>();
+  // Al cambiar el FRC W, el FRC conserva su peso en la semana: FRC ÷ FRC W no cambia, así que se puede calcular sobre la marcha.
+  let peso: ((dia: number) => number | null) | null = null;
   for (let i = 0; i < filas.length; i++) {
     const f = filas[i];
     const llave = normal(`${f.centro}${f.codigo}`);
@@ -322,7 +398,10 @@ function aplicarTablasJefa(filas: FilaInventario[], guardados: ComplementosGuard
     if (w) {
       let semana = semanas.get(f.fecha);
       if (semana === undefined) { semana = semanaDeDia(f.fecha); semanas.set(f.fecha, semana); }
-      f.zexi.frcW = w.get(`${llave}${semana}`) ?? 0;
+      const nuevo = w.get(`${llave}${semana}`) ?? 0, antes = f.zexi.frcW ?? 0;
+      if (antes > 0) f.frc = (f.frc * nuevo) / antes;
+      else if (nuevo > 0) f.frc = nuevo * ((peso ??= pesosFrc(filas))(f.fecha) ?? 0);
+      f.zexi.frcW = nuevo;
     }
   }
 }

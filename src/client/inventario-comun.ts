@@ -6,6 +6,7 @@ import type { ColumnasTransitos } from '../shared/transitos';
 import type { ColumnasTablasTransitos } from '../shared/transitos-tablas';
 import { TIPOS_FOTO } from '../shared/formatos-carga';
 import type { ColumnasComplemento, ComplementosGuardados, TipoFoto } from '../shared/formatos-carga';
+import type { ColumnasBaseDatos } from '../shared/base-datos';
 
 export const SIN_CONEXION = 'Sin conexión con el servidor. Revisa tu red e inténtalo de nuevo.';
 
@@ -38,6 +39,8 @@ export interface CargaInventario { archivo: string; filas: number; desde: string
 
 export interface EstadosInventario {
   inventario: CargaInventario | null; transitos: CargaInventario | null; tablas: CargaInventario | null; plantas: CargaInventario | null;
+  /** Base Datos (los maestros que busca la hoja ZEXI). */
+  baseDatos: CargaInventario | null;
   /** Los archivos que se guardan como foto (Capacidades País, Inventario Fiscal, Preventa, 4. Tránsitos) y las tablas de la jefa (ZLTIC, TMS CD, TMS Plantas, FRC Semanal). */
   complementos: Record<TipoFoto, CargaInventario | null>;
 }
@@ -47,7 +50,7 @@ export async function consultarEstados(): Promise<EstadosInventario> {
   const cuerpo = await respuesta.json().catch(() => ({}));
   if (!respuesta.ok) throw new Error(cuerpo.error || 'No se pudo consultar el inventario.');
   return {
-    inventario: cuerpo.inventario ?? null, transitos: cuerpo.transitos ?? null, tablas: cuerpo.transitos_tablas ?? null, plantas: cuerpo.plantas ?? null,
+    inventario: cuerpo.inventario ?? null, transitos: cuerpo.transitos ?? null, tablas: cuerpo.transitos_tablas ?? null, plantas: cuerpo.plantas ?? null, baseDatos: cuerpo.base_datos ?? null,
     complementos: Object.fromEntries(TIPOS_FOTO.map(t => [t, cuerpo[t] ?? null])) as Record<TipoFoto, CargaInventario | null>,
   };
 }
@@ -66,6 +69,7 @@ export const pedirTransitos = (carga: CargaInventario) => pedirColumnas<Columnas
 export const pedirTablas = (carga: CargaInventario) => pedirColumnas<ColumnasTablasTransitos>('transitos_tablas', carga);
 export const pedirPlantas = (carga: CargaInventario) => pedirColumnas<ColumnasInventario>('plantas', carga);
 export const pedirComplemento = (tipo: TipoFoto, carga: CargaInventario) => pedirColumnas<ColumnasComplemento>(tipo, carga);
+export const pedirBaseDatos = (carga: CargaInventario) => pedirColumnas<ColumnasBaseDatos>('base_datos', carga);
 /** Los archivos guardados como foto y las tablas de la jefa (los que fallan quedan sin datos: la página funciona con lo demás). */
 export async function pedirComplementos(estados: EstadosInventario, tipos: readonly TipoFoto[] = TIPOS_FOTO): Promise<ComplementosGuardados> {
   const lista = await Promise.all(tipos.map(async t => {
@@ -74,7 +78,7 @@ export async function pedirComplementos(estados: EstadosInventario, tipos: reado
   }));
   return Object.fromEntries(lista);
 }
-async function pedirColumnas<T>(tipo: 'inventario' | 'plantas' | 'transitos' | 'transitos_tablas' | TipoFoto, carga: CargaInventario): Promise<T> {
+async function pedirColumnas<T>(tipo: 'inventario' | 'plantas' | 'transitos' | 'transitos_tablas' | 'base_datos' | TipoFoto, carga: CargaInventario): Promise<T> {
   const ruta = `/api/inventario/datos/${tipo}`;
   const url = `${ruta}?v=${encodeURIComponent(carga.creado_en)}`;
   const almacen = 'caches' in window ? await caches.open(ALMACEN).catch(() => null) : null;

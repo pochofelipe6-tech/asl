@@ -1,5 +1,6 @@
 // Lee un archivo de Carga de datos según su formato (ver formatos-carga.ts). Sirve en el navegador (inventario-worker)
 // y en Node (pruebas y scripts).
+import * as XLSX from 'xlsx';
 import { entradasZip, recorrerTexto } from './zip.ts';
 import type { EntradaZip } from './zip.ts';
 import { LectorHoja } from './hoja-xml.ts';
@@ -15,8 +16,16 @@ import { diaDeIso } from './t1.ts';
 import { convertirFilasPlantas, lecturaPlantas, sonFilasPlantas } from './formato-plantas.ts';
 import { convertirFilasTransitos, convertirListadoTransitos, esListadoTransitos, filasDeTexto, sonFilasTransitos } from './formato-transitos.ts';
 import type { ConversionPlantas, ReferenciasPlantas } from './formato-plantas.ts';
+import { leerSap, ubicarSap, ubicarSapSinTitulos } from './formato-sap.ts';
+import type { LecturaSap } from './formato-sap.ts';
+import { HOJAS_BASE_DATOS, leerBaseDatos } from './base-datos.ts';
+import type { LecturaBaseDatos } from './base-datos.ts';
 
 export type LecturaFormato =
+  /** El inventario de SAP (columnas A a J de la hoja ZEXI): las demás columnas se calculan al revisar (formato-sap.ts). */
+  | { formato: 'sap'; sap: LecturaSap }
+  /** Base Datos: todas sus hojas (base-datos.ts). */
+  | { formato: 'base_datos'; base: LecturaBaseDatos }
   | { formato: 'zexi' | 'reporte'; lectura: LecturaExcelInventario }
   /** Plantas: con conversion cuando el archivo llegó distinto al formato original y se convirtió. */
   | { formato: 'plantas'; lectura: LecturaInventario; conversion?: ConversionPlantas }
@@ -38,16 +47,38 @@ export interface OpcionesLectura {
 
 /** Lee el archivo según su formato. alAvance recibe la fracción leída (0 a 1). */
 export async function leerFormatoCarga(archivo: Blob, nombreArchivo: string, alAvance?: (fraccion: number) => void, opciones: OpcionesLectura = {}): Promise<LecturaFormato> {
-  // Los listados de SAP se guardan como texto con tabulaciones aunque digan .XLS: no son un Excel (ZIP).
+  // Los listados de SAP se guardan como texto (con tabulaciones, «|» o «;») aunque digan .XLS, como HTML o como Excel
+  // viejo (.xls): no son un Excel (ZIP). Se pasan a filas y se reconoce el listado de tránsitos o el inventario de SAP.
   const zip = await entradasZip(archivo).catch(() => null);
   if (!zip || !zip.some(e => e.nombre === 'xl/workbook.xml')) {
-    const filas = filasDeTexto(await archivo.arrayBuffer());
+    const datos = await archivo.arrayBuffer();
+    const filas: ValorCelda[][] = esXlsOHtml(datos) ? filasConXlsx(datos) : filasDeTexto(datos);
+    alAvance?.(1);
     if (esListadoTransitos(filas)) return { formato: 'transitos_llave', complemento: convertirListadoTransitos(filas, (await opciones.referencias?.().catch(() => null)) ?? null) };
+    const u = ubicarSap(filas) ?? (opciones.pedido === 'sap' ? ubicarSapSinTitulos(filas) : null);
+    if (u) {
+      const sap = leerSap(filas, u);
+      if (sap.filas.length) return { formato: 'sap', sap };
+      throw new Error('El archivo tiene los títulos de SAP (Material, Ce., Alm., Libre Util, UM…) pero ninguna fila con material y centro.');
+    }
     throw new Error(`El archivo no es un Excel (.xlsx) ni un listado de SAP que la app conozca. ${NO_RECONOCIDO}`);
   }
   const partes = new Map(zip.map(e => [e.nombre, e]));
   const hojas = await hojasDelLibro(archivo, partes);
+  if (HOJAS_BASE_DATOS.every(h => hojas.has(h))) return { formato: 'base_datos', base: await leerBaseDatos(archivo, partes, alAvance) };
   const formato = identificarFormato(new Set(hojas.keys()), nombreArchivo);
+  // Lo de SAP (columnas A a J de la hoja ZEXI, sin las calculadas): por sus títulos o, sin títulos, si las filas solo
+  // traen esas columnas. Puede venir en una hoja «ZEXI» sin la hoja Tránsitos (lo que si no se leería como el 2.1).
+  if (formato === null || formato === 'plantas') {
+    const hoja = hojas.get('zexi') ?? [...hojas.values()][0];
+    const muestra = hoja ? await primerasFilas(archivo, partes, hoja) : [];
+    const u = ubicarSap(muestra) ?? ubicarSapSinTitulos(muestra);
+    if (hoja && u) {
+      const sap = leerSap(await todasLasFilas(archivo, partes, hoja, Math.max(...Object.values(u.col)) + 1, alAvance), u);
+      if (!sap.filas.length) throw new Error('El archivo tiene los títulos de SAP (Material, Ce., Alm., Libre Util, UM…) pero ninguna fila con material y centro.');
+      return { formato: 'sap', sap };
+    }
+  }
   // El 2.1 en su formato original (hoja ZEXI con títulos) se lee tal cual; si llega distinto, se convierte.
   const plantas = async (): Promise<LecturaFormato> => {
     try {
@@ -119,6 +150,24 @@ async function leerComplemento(archivo: Blob, partes: Map<string, EntradaZip>, p
   await recorrerTexto(archivo, parte, (trozo, leidos) => { lector.agregar(trozo); alAvance?.(Math.min(1, leidos / Math.max(1, parte.tamano))); });
   if (!r.valores.length) throw new Error(`La hoja «${c.hoja}» del archivo «${c.archivo}» no trae datos en las columnas ${c.columnas}.`);
   return r;
+}
+
+/** Excel viejo (.xls binario) o una tabla HTML guardada como .xls (así exporta SAP a veces). */
+function esXlsOHtml(datos: ArrayBuffer): boolean {
+  const b = new Uint8Array(datos.slice(0, 2048));
+  if (b[0] === 0xd0 && b[1] === 0xcf && b[2] === 0x11 && b[3] === 0xe0) return true;
+  const inicio = new TextDecoder('latin1').decode(b).replace(/^﻿/, '').trimStart().toLowerCase();
+  return inicio.startsWith('<') || inicio.startsWith('mime-version') || inicio.includes('<table');
+}
+/** Las filas de la hoja con más datos, como textos (sin adivinar números: se leen después con el separador del archivo). */
+function filasConXlsx(datos: ArrayBuffer): ValorCelda[][] {
+  const libro = XLSX.read(new Uint8Array(datos), { type: 'array', raw: true, cellDates: false, dense: true });
+  let mejor: ValorCelda[][] = [];
+  for (const nombre of libro.SheetNames) {
+    const filas = XLSX.utils.sheet_to_json<ValorCelda[]>(libro.Sheets[nombre], { header: 1, raw: true, defval: null, blankrows: false });
+    if (filas.length > mejor.length) mejor = filas;
+  }
+  return mejor;
 }
 
 /** Las primeras filas de una hoja (para reconocer el formato por su contenido). */

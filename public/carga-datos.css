@@ -28,6 +28,12 @@
 .cd-tablas{display:grid;gap:8px}
 .cd-chips-tablas{margin-left:0;width:max-content;max-width:100%}
 .cd-chips-tablas .t1-chip{height:32px;font-size:12.5px}
+/* Base Datos no tiene filtros: del recuadro de filtros solo queda el resumen. */
+.cd-sin-filtros .t1-filtros-titulo,.cd-sin-filtros .t1-filtros-fila{display:none}
+.cd-chips-tablas .t1-chip small{margin-left:6px;font-size:11px;opacity:.75}
+/* Vista previa del archivo de SAP ya convertido a la hoja ZEXI (columnas A a J, con sus colores). */
+.cd-rev-subtitulo{margin:14px 0 6px;font-weight:700}
+.cd-rev-zexi-tabla th,.cd-rev-zexi-tabla td{white-space:nowrap;font-size:12px;padding:3px 8px}
 .cd-nota-tabla{margin:0 0 10px;padding:8px 12px;border:1px solid #ffd10059;border-radius:10px;background:var(--t1-card-2);color:var(--t1-suave);font-size:13px;font-weight:700}
 .cd-celda-extra{color:var(--t1-suave)}
 
@@ -51,20 +57,47 @@
 .cd-subida-fila{display:flex;flex-wrap:wrap;align-items:center;gap:10px 16px}
 .cd-subida-texto{display:grid;gap:2px;min-width:0;flex:1 1 320px}
 .cd-subida .cd-estado{margin:0}
-/* Formatos para cargar: una fila por archivo (número, nombre, qué alimenta, última carga y botón). */
+/* Formatos para cargar: una tarjeta por archivo (dibujo, nombre, ✓ si ya se subió y botón Ver o Subir). */
+.cd-formatos{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:12px;margin:0;padding:0;list-style:none}
+.cd-formato{--cd-fondo:var(--t1-card);position:relative;display:grid;justify-items:center;align-content:start;gap:8px;min-width:0;padding:18px 10px 14px;border:1.5px solid var(--t1-borde);border-radius:14px;background:var(--cd-fondo);text-align:center;transition:transform .15s,box-shadow .15s}
+.cd-formato:hover{transform:translateY(-2px);box-shadow:var(--t1-sombra)}
+.cd-formato[data-estado="ok"]{--cd-fondo:#fff7d6;border-color:#ffd100;box-shadow:0 0 0 1px #ffd100}
+html:not([data-tema="claro"]) .cd-formato[data-estado="ok"]{--cd-fondo:#2a2408}
+/* FRC Semanal: si ya está el de la semana, la tarjeta queda en salmón toda la semana. */
+.cd-formato-semanal[data-estado="ok"]{--cd-fondo:#ffe6de;border-color:#fa8072;box-shadow:0 0 0 1px #fa8072}
+html:not([data-tema="claro"]) .cd-formato-semanal[data-estado="ok"]{--cd-fondo:#3a1e18}
+.cd-formato-semanal .cd-formato-ver,html:not([data-tema="claro"]) .cd-formato-semanal .cd-formato-ver{--cd-boton:#fa8072;box-shadow:0 2px 0 #d9604f}
+.cd-formato-dibujo{width:46px;height:46px;fill:none;stroke:var(--t1-texto);stroke-width:2.4;stroke-linecap:round;stroke-linejoin:round}
+.cd-formato-dibujo text{fill:#111;stroke:none;font-size:10.5px;font-weight:900;letter-spacing:.3px}
+.cd-formato-dibujo .cd-ico-sap{fill:#ffd100}
+.cd-formato-dibujo .cd-ico-tapa{fill:var(--cd-fondo)}
+.cd-formato-dibujo .cd-ico-lleno{fill:var(--t1-texto)}
+.cd-formato-dibujo .cd-ico-vena{stroke:var(--cd-fondo);stroke-width:2}
+.cd-formato-nombre{font-size:14px;font-weight:800;line-height:1.2}
+.cd-formato-marca{position:absolute;top:8px;right:8px;display:grid;place-items:center;width:22px;height:22px;border-radius:50%;background:#c4c7cc;color:#fff}
+html:not([data-tema="claro"]) .cd-formato-marca{background:#4b4e55;color:#d4d6da}
+.cd-formato[data-estado="ok"] .cd-formato-marca{background:#16a34a;color:#fff}
+.cd-formato-marca{cursor:help}
+.cd-formato-marca:focus-visible{outline:2px solid var(--t1-texto);outline-offset:2px}
+.cd-formato-marca-ico{width:15px;height:15px;fill:none;stroke:currentColor;stroke-width:2.6;stroke-linecap:round;stroke-linejoin:round}
+.cd-formato-botones{display:flex;justify-content:center;gap:6px;width:100%;margin-top:2px}
+.cd-formato-boton{--cd-boton:#111;display:inline-flex;align-items:center;justify-content:center;gap:7px;min-height:36px;padding:0 18px;border:0;border-radius:10px;background:var(--cd-boton);color:#fff;font:inherit;font-size:13.5px;font-weight:800;cursor:pointer}
+html:not([data-tema="claro"]) .cd-formato-boton{--cd-boton:#f5f5f5;color:#111}
+.cd-formato-subir{flex:0 1 80%}
+.cd-formato-ver{--cd-boton:#ffd100;flex:1 1 auto;color:#111;box-shadow:0 2px 0 #d9b000}
+html:not([data-tema="claro"]) .cd-formato-ver{--cd-boton:#ffd100}
+.cd-formato-otro{flex:none;width:36px;padding:0;background:transparent;color:var(--t1-texto);box-shadow:inset 0 0 0 1.5px currentColor}
+html:not([data-tema="claro"]) .cd-formato-otro{background:transparent;color:var(--t1-texto)}
+
+.cd-formato-boton:hover:not(:disabled){filter:brightness(1.12)}
+.cd-formato-boton:disabled{opacity:.5;cursor:not-allowed}
+.cd-formato-boton-ico{width:18px;height:18px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
+.cd-formato-boton-ico .cd-ico-lleno{fill:currentColor;stroke:none}
+.cd-formato-boton-ico .cd-ico-flecha,.cd-formato-boton-ico .cd-ico-pupila{stroke:var(--cd-boton);stroke-width:2.2}
+.cd-formato-ver .cd-ico-pupila{fill:var(--cd-boton);stroke:none}
+.cd-oculto{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}
 .cd-subida-cabeza h2{margin:0;font-size:17px}
 .cd-subida-cabeza p{margin:2px 0 0;color:var(--t1-suave);font-size:13.5px;font-weight:600}
-.cd-formatos{display:grid;grid-template-columns:repeat(auto-fill,minmax(340px,1fr));gap:10px;margin:0;padding:0;list-style:none}
-.cd-formato{display:flex;align-items:center;gap:12px;min-width:0;padding:10px 12px;border:1px solid var(--t1-borde);border-radius:12px;background:var(--t1-card-2)}
-.cd-formato-num{flex:none;display:grid;place-items:center;width:28px;height:28px;border-radius:50%;background:var(--cc-amarillo);color:#111;font-size:13px;font-weight:900}
-.cd-formato[data-estado="falta"] .cd-formato-num{border:2px dashed var(--cc-amarillo);background:transparent;color:var(--t1-texto)}
-.cd-formato-texto{display:grid;gap:2px;flex:1;min-width:0}
-.cd-formato-texto strong{font-size:14px}
-.cd-formato-texto span{color:var(--t1-suave);font-size:12.5px;font-weight:600}
-.cd-formato-texto small{color:var(--t1-texto);font-size:12px;font-weight:700;overflow-wrap:anywhere}
-.cd-formato[data-estado="falta"] small{color:#8a6600}
-html:not([data-tema="claro"]) .cd-formato[data-estado="falta"] small{color:#ffd100}
-.cd-formato-subir{flex:none}
 /* Ventana de revisión: el formato reconocido y qué se toma de él. */
 .cd-rev-formato{display:grid;gap:4px;padding:10px 14px;border:1px solid #ffd10059;border-radius:12px;background:var(--fm-velo-2)}
 .cd-rev-formato p{margin:0}
@@ -73,10 +106,6 @@ html:not([data-tema="claro"]) .cd-formato[data-estado="falta"] small{color:#ffd1
 .cd-rev-conversion{display:grid;gap:4px;margin:0;padding:10px 14px 10px 30px;border:1px solid var(--fm-borde);border-radius:12px;color:var(--fm-texto);font-size:13.5px;font-weight:600;line-height:1.45}
 .cd-rev-conversion li[data-tipo="aviso"]{color:#8a6600}
 html:not([data-tema="claro"]) .cd-rev-conversion li[data-tipo="aviso"]{color:#ffd100}
-/* Formatos de la jefa (Tránsito, Forecast Diario, TMS): en verde. Los que aún no se suben sueltos, atenuados. */
-.cd-formato-jefa{border-color:#16a34a99;background:#16a34a14;box-shadow:inset 4px 0 0 #16a34a}
-.cd-formato-jefa .cd-formato-num{background:#16a34a;color:#fff}
-.cd-formato-jefa[data-estado="falta"] .cd-formato-num{border-color:#16a34a;background:transparent;color:#16a34a}
 /* Ventana de revisión: qué se actualiza en el inventario. */
 .cd-rev-actualiza{margin-top:6px;font-size:13px}
 .cd-rev-comparar caption{caption-side:top;text-align:left;padding:0 0 6px;color:var(--fm-texto);font-weight:900}
@@ -85,3 +114,4 @@ html:not([data-tema="claro"]) .cd-rev-conversion li[data-tipo="aviso"]{color:#ff
 .cd-rev-actualiza caption{caption-side:top;text-align:left;padding:0 0 6px;color:var(--fm-texto);font-weight:900}
 .cd-rev-actualiza tbody th{text-align:left;white-space:normal;min-width:160px}
 .cd-rev-actualiza td{white-space:normal}
+.cd-formato-otro .cd-formato-boton-ico .cd-ico-flecha{stroke:var(--cd-fondo)}

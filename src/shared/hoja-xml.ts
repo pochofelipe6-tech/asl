@@ -40,6 +40,21 @@ export function formatosLibro(xml: string): (estilo: number) => string | null {
   return estilo => xfs[estilo] ?? null;
 }
 
+/** Formatos de número de fábrica que no salen en styles.xml (los de fecha, con el orden de Colombia). */
+const NUMERO_BASE: Readonly<Record<number, string>> = {
+  0: 'General', 1: '0', 2: '0.00', 3: '#,##0', 4: '#,##0.00', 9: '0%', 10: '0.00%', 11: '0.00E+00', 14: 'dd/mm/yyyy', 15: 'd-mmm-yy',
+  16: 'd-mmm', 17: 'mmm-yy', 22: 'dd/mm/yyyy', 37: '#,##0 ;(#,##0)', 38: '#,##0 ;[Red](#,##0)', 39: '#,##0.00;(#,##0.00)', 40: '#,##0.00;[Red](#,##0.00)', 49: '@',
+};
+/** El código de formato de número de cada estilo del libro (xl/styles.xml), p. ej. «dd/mm/yyyy» o «0.0%»; «General» si no tiene. */
+export function codigosNumero(xml: string): (estilo: number) => string {
+  const propios = new Map([...xml.matchAll(/<numFmt\b([^>]*?)\/?>/g)].map(m => [Number(/numFmtId="(\d+)"/.exec(m[1])?.[1] ?? -1), desescapar(/formatCode="([^"]*)"/.exec(m[1])?.[1] ?? 'General')]));
+  const xfs = [...(/<cellXfs\b[^>]*>([\s\S]*?)<\/cellXfs>/.exec(xml)?.[1] ?? '').matchAll(/<xf\b([^>]*?)(?:\/>|>)/g)].map(m => {
+    const id = Number(/numFmtId="(\d+)"/.exec(m[1])?.[1] ?? 0);
+    return propios.get(id) ?? NUMERO_BASE[id] ?? 'General';
+  });
+  return estilo => xfs[estilo] ?? 'General';
+}
+
 /**
  * Recorre las filas de una hoja. alFila recibe el número de fila (desde 1) y los valores por columna (hasta "columnas");
  * el arreglo se reutiliza: hay que copiar lo que se necesite.
