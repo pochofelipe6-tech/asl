@@ -10,9 +10,13 @@
 //   · «4. Tránsitos Regional Norte»: hoja Tránsitos, llave Ce.+Material (columna A) → Hl (columna B). Hoja Llave TSO.
 //   Cada uno se guarda como una «foto» con el día desde el que vale: la app usa, para cada día, la foto más reciente
 //   que no sea posterior a ese día.
-// La lectura de los archivos está en formatos-lector.ts (solo la usa Carga de datos).
+// - Las tablas que la jefa pega en la hoja «Tránsitos» del 1.1 (TABLAS_JEFA): ZLTIC, TMS CD y TMS Plantas a diario, y
+//   FRC Semanal cada lunes. Se guardan con su día (FRC Semanal, con el lunes de su semana) y la app las pone en la hoja
+//   ZEXI solo en esos días, con las mismas fórmulas del Excel (aplicarComplementos).
+// La lectura de los archivos está en formatos-lector.ts y formato-tablas-jefa.ts (solo la usa Carga de datos).
 import { CDS_PLANTA } from './inventario.ts';
 import type { FilaInventario } from './inventario.ts';
+import { diaDeIso, fechaDeDia } from './t1.ts';
 
 /** Los datos que se guardan como foto (clave → valor) y lo que buscan en su archivo. */
 export const COMPLEMENTOS = {
@@ -24,16 +28,86 @@ export const COMPLEMENTOS = {
 export type TipoComplemento = keyof typeof COMPLEMENTOS;
 export const TIPOS_COMPLEMENTO = Object.keys(COMPLEMENTOS) as TipoComplemento[];
 
-/** Los formatos que pide Carga de datos, en su orden. */
-export const FORMATOS = [
+/**
+ * Las tablas que la jefa pega en la hoja «Tránsitos» del 1.1, con los títulos de sus columnas (la «Llave 2» = llave &
+ * fecha puede venir o no: no se usa). «titulo» es el de la columna de la llave, que dice qué tabla es.
+ */
+export const TABLAS_JEFA = {
+  zltic: { archivo: 'ZLTIC', titulo: 'llave transitos', columnas: 'Fecha, Llave Tránsitos y Hl', que: 'Tránsitos de cada producto y CD (a diario)', semanal: false },
+  tms_cd: { archivo: 'TMS CD', titulo: 'llave tms', columnas: 'Fecha, Llave TMS y Hl', que: 'TMS de cada producto y CD (a diario)', semanal: false },
+  tms_plantas: { archivo: 'TMS Plantas', titulo: 'llave tms plantas', columnas: 'Fecha, Llave TMS Plantas y Hl', que: 'TMS de cada producto en las plantas (a diario)', semanal: false },
+  frc_semanal: { archivo: 'FRC Semanal', titulo: 'llave 3', columnas: 'Semana, Llave 3 y Forecast Semanal', que: 'Forecast de la semana de cada producto y CD (cada lunes)', semanal: true },
+} as const;
+export type TipoTablaJefa = keyof typeof TABLAS_JEFA;
+export const TIPOS_TABLA_JEFA = Object.keys(TABLAS_JEFA) as TipoTablaJefa[];
+export const esTablaJefa = (tipo: string): tipo is TipoTablaJefa => tipo in TABLAS_JEFA;
+/** Todo lo que se guarda en columnas fecha, clave y valor: los archivos del 3.1 y las tablas de la jefa. */
+export type TipoFoto = TipoComplemento | TipoTablaJefa;
+export const TIPOS_FOTO: readonly TipoFoto[] = [...TIPOS_COMPLEMENTO, ...TIPOS_TABLA_JEFA];
+
+/** Los formatos que se pueden subir en Carga de datos. */
+export type FormatoPedido = 'zexi' | 'plantas' | TipoComplemento | TipoTablaJefa;
+/** Pestaña del inventario y los datos que cambian en ella. */
+export interface ActualizaInventario { pestana: string; datos: string }
+
+/** Las pestañas que muestran Tránsitos, TMS y FRC W (y los DC que salen de ellos), menos Ocupación y Plantas. */
+const PESTANAS_ZEXI = 'OS, Seg Día, Regional, Inventarios, Regional Res, Regional Norte, Portafolio P y Portafolio SAI';
+/**
+ * Qué se actualiza en el inventario con cada formato (sale de qué campos usa cada tabla del Excel). Lo que sube la
+ * jefa: ZLTIC, TMS CD y TMS Plantas a diario y FRC Semanal cada lunes.
+ */
+export const ACTUALIZA: Readonly<Record<FormatoPedido | 'reporte', readonly ActualizaInventario[]>> = {
+  zexi: [
+    { pestana: 'Todas las pestañas menos Plantas', datos: 'El inventario del día: HL, PT Piso, Calidad, Bloqueado, Tránsitos (ZLTIC), FRC, TMS, TMS D+1, DC, TSO, Safety Stock, Stock Máx, No Show, SO…' },
+    { pestana: 'Carga de datos', datos: 'Pestañas ZEXI, Tránsitos (ZLTIC, TMS, FRC Semanal, Focos, DOI, Portafolio…) y TD Unidades' },
+  ],
+  reporte: [
+    { pestana: 'Todas las pestañas', datos: 'El inventario de sus días, como lo muestra el Excel' },
+    { pestana: 'Ocupación (de su último día)', datos: 'Tabla 2 (PT Piso, descargas, No Show), Capacidad, Inventarios y Preventa' },
+    { pestana: 'Llave TSO (de su último día)', datos: 'Tránsitos' },
+    { pestana: 'Plantas', datos: 'Inventario de las plantas' },
+  ],
+  plantas: [{ pestana: 'Plantas', datos: 'Todo: PT Piso, Calidad, Bloqueado, Total HL, FRC, TMS, DC Piso…' }],
+  transitos_llave: [{ pestana: 'Llave TSO', datos: 'Tránsitos' }],
+  capacidades: [
+    { pestana: 'Ocupación', datos: 'Capacidad, % Ocupación y % Ocupación + Tránsitos' },
+    { pestana: 'Ocupación CDs', datos: 'Capacidad y % Ocupación' },
+    { pestana: 'OS, Regional, Inventarios, Regional Res, Regional Norte, Portafolio P y Portafolio SAI', datos: '% Ocupación' },
+  ],
+  inventario_fiscal: [{ pestana: 'Ocupación', datos: 'Inventarios (fecha del último inventario de cada CD)' }],
+  preventa_cd: [{ pestana: 'Ocupación', datos: 'Preventa y Variación (Preventa − FRC)' }],
+  zltic: [
+    { pestana: 'Ocupación', datos: 'Tránsitos y % Ocupación + Tránsitos' },
+    { pestana: PESTANAS_ZEXI, datos: 'Tránsitos y DC Piso+Tran+TMS' },
+    { pestana: 'Llave TSO', datos: 'Tránsitos de cada llave (los mismos del archivo 4. Tránsitos; algunos vienen redondeados a HL enteros)' },
+    { pestana: 'Carga de datos', datos: 'ZEXI (columna Tránsitos) y Tránsitos (tabla ZLTIC)' },
+  ],
+  tms_cd: [
+    { pestana: 'Ocupación', datos: 'TMS' },
+    { pestana: PESTANAS_ZEXI, datos: 'TMS y DC Piso+Tran+TMS' },
+    { pestana: 'Carga de datos', datos: 'ZEXI (columnas TMS, DC y OOR) y Tránsitos (tabla TMS CD)' },
+  ],
+  tms_plantas: [
+    { pestana: 'Carga de datos', datos: 'Tránsitos (tabla TMS Plantas)' },
+    { pestana: 'Ninguna pestaña del inventario', datos: 'En el Excel la hoja ZEXI no usa esta tabla: el TMS de las plantas sale en 0' },
+  ],
+  frc_semanal: [
+    { pestana: PESTANAS_ZEXI, datos: 'FRC W (de toda la semana)' },
+    { pestana: 'Carga de datos', datos: 'ZEXI (columna FRC W) y Tránsitos (tabla FRC Semanal)' },
+  ],
+};
+
+interface DefinicionFormato<F extends string> { formato: F; archivo: string; que: string; /** Lo sube la jefa: es lo que muestra Carga de datos (los demás se reconocen si se suben, pero no se piden). */ jefa?: boolean }
+/** Los formatos que reconoce Carga de datos, en su orden. */
+export const FORMATOS: readonly DefinicionFormato<FormatoPedido>[] = [
   { formato: 'zexi', archivo: '1.1. Datos ZEXI', que: 'Inventario de todas las pestañas, hoja Tránsitos y TD Unidades' },
   { formato: 'plantas', archivo: '2.1. Plantas', que: 'Inventario de las plantas (pestaña Plantas)' },
+  ...TIPOS_TABLA_JEFA.map(t => ({ formato: t, archivo: TABLAS_JEFA[t].archivo, que: TABLAS_JEFA[t].que, jefa: true })),
   { formato: 'transitos_llave', archivo: COMPLEMENTOS.transitos_llave.archivo, que: COMPLEMENTOS.transitos_llave.que },
   { formato: 'capacidades', archivo: COMPLEMENTOS.capacidades.archivo, que: COMPLEMENTOS.capacidades.que },
   { formato: 'inventario_fiscal', archivo: COMPLEMENTOS.inventario_fiscal.archivo, que: COMPLEMENTOS.inventario_fiscal.que },
   { formato: 'preventa_cd', archivo: COMPLEMENTOS.preventa_cd.archivo, que: COMPLEMENTOS.preventa_cd.que },
-] as const;
-export type FormatoPedido = (typeof FORMATOS)[number]['formato'];
+];
 
 /** Lo leído de un archivo de los que se guardan como foto. */
 export interface LecturaComplemento {
@@ -63,10 +137,27 @@ export interface LecturaComplemento {
   };
 }
 
+/**
+ * Lo leído de una tabla de la jefa: día de cada fila (FRC Semanal: el lunes de su semana), llave y valor. Como el
+ * BUSCARV del Excel, de cada llave y día vale la primera fila.
+ */
+export interface LecturaTablaJefa {
+  tipo: TipoTablaJefa;
+  dia: number[]; clave: string[]; valor: number[];
+  /** Filas con una llave y día que ya habían salido (no se guardan). */
+  repetidas: number;
+  /** Filas sin fecha (o semana) o sin llave: títulos, totales u otros datos. */
+  descartadas: number;
+  /** Celdas de valor con texto («-», #N/D…): cuentan 0, como en el Excel. */
+  enCero: number;
+  /** Si el archivo traía los títulos de la tabla (si no, se reconoció por el contenido). */
+  conTitulos: boolean;
+}
+
 export const normal = (s: unknown) => String(s ?? '').normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/\s+/g, ' ').trim().toLowerCase();
 
 /** Qué formato es, por las hojas que trae (y el de plantas también por el nombre del archivo). */
-export function identificarFormato(hojas: ReadonlySet<string>, nombreArchivo: string): FormatoPedido | null {
+export function identificarFormato(hojas: ReadonlySet<string>, nombreArchivo: string): 'zexi' | 'plantas' | TipoComplemento | null {
   const tiene = (h: string) => hojas.has(h);
   if (tiene('zexi')) return /planta/i.test(nombreArchivo) || !tiene('transitos') ? 'plantas' : 'zexi';
   if (tiene('preventa x canal')) return 'preventa_cd';
@@ -79,25 +170,35 @@ export function identificarFormato(hojas: ReadonlySet<string>, nombreArchivo: st
 // ---------- Lo guardado: una foto por día ----------
 
 export interface ColumnasComplemento {
-  tipo: TipoComplemento; version: 1;
+  tipo: TipoFoto; version: 1;
   /** Día desde el que vale la foto (uno por fila). */
   fecha: number[];
   clave: string[];
   valor: number[];
 }
 export const MAX_FILAS_COMPLEMENTO = 50_000;
+/** Las tablas de la jefa traen una fila por producto y CD de cada día (la hoja Tránsitos del 1.1 tiene ~100.000 por semestre). */
+export const MAX_FILAS_TABLA_JEFA = 600_000;
 export const ESQUEMA_COMPLEMENTO = { filas: ['fecha', 'clave', 'valor'] } as const;
 
 export function columnasComplemento(tipo: TipoComplemento, dia: number, lectura: LecturaComplemento): ColumnasComplemento {
   return { tipo, version: 1, fecha: lectura.valores.map(() => dia), clave: lectura.valores.map(x => x.clave), valor: lectura.valores.map(x => x.valor) };
 }
 
-export function validarColumnasComplemento(tipo: TipoComplemento) {
+/** Las filas de una tabla de la jefa de los días elegidos, para guardar. */
+export function columnasTablaJefa(l: LecturaTablaJefa, dias: ReadonlySet<number>): ColumnasComplemento {
+  const c: ColumnasComplemento = { tipo: l.tipo, version: 1, fecha: [], clave: [], valor: [] };
+  l.dia.forEach((d, i) => { if (dias.has(d)) { c.fecha.push(d); c.clave.push(l.clave[i]); c.valor.push(l.valor[i]); } });
+  return c;
+}
+
+export function validarColumnasComplemento(tipo: TipoFoto) {
+  const max = esTablaJefa(tipo) ? MAX_FILAS_TABLA_JEFA : MAX_FILAS_COMPLEMENTO;
   return (datos: unknown): string | null => {
     const d = datos as Partial<ColumnasComplemento> | null;
     if (!d || d.tipo !== tipo || d.version !== 1) return 'El tipo de archivo no coincide.';
     const n = d.fecha?.length ?? 0;
-    if (n < 1 || n > MAX_FILAS_COMPLEMENTO) return 'Las columnas no son válidas.';
+    if (n < 1 || n > max) return 'Las columnas no son válidas.';
     if (!Array.isArray(d.fecha) || !d.fecha.every(x => Number.isInteger(x) && x > 0)) return 'Las fechas no son válidas.';
     if (!Array.isArray(d.clave) || d.clave.length !== n || !d.clave.every(x => typeof x === 'string' && x.length > 0 && x.length <= 200)) return 'Las claves no son válidas.';
     if (!Array.isArray(d.valor) || d.valor.length !== n || !d.valor.every(x => typeof x === 'number' && Number.isFinite(x))) return 'Los valores no son válidos.';
@@ -118,6 +219,30 @@ export function fotosComplemento(c: ColumnasComplemento | null | undefined): { d
   return [...porDia].sort((a, b) => a[0] - b[0]).map(([dia, valores]) => ({ dia, valores }));
 }
 
+// ---------- Semanas (FRC Semanal) ----------
+
+/** Lunes de la semana de un día de Excel (en los días de Excel, (día + 5) % 7 es 0 los lunes). */
+export const lunesDe = (dia: number) => dia - ((dia + 5) % 7);
+/**
+ * Semana del año, como la hoja Semanas que usa el 1.1 (semana ISO: de lunes a domingo; la 1 es la que tiene el primer
+ * jueves del año). Coincide con la llave 3 de todas las filas del inventario de julio a diciembre de 2026.
+ */
+export function semanaDeDia(dia: number): number {
+  const lunes = lunesDe(dia);
+  const anio = fechaDeDia(lunes + 3).getUTCFullYear();
+  return Math.round((lunes - lunesDe(diaDeIso(`${anio}-01-04`))) / 7) + 1;
+}
+/** El lunes de la semana con ese número más cercana a la referencia (la tabla trae solo el número, sin año). */
+export function lunesDeSemana(semana: number, referencia: number): number {
+  const anio = fechaDeDia(referencia).getUTCFullYear();
+  let mejor = NaN;
+  for (const a of [anio - 1, anio, anio + 1]) {
+    const lunes = lunesDe(diaDeIso(`${a}-01-04`)) + (semana - 1) * 7;
+    if (Number.isNaN(mejor) || Math.abs(lunes - referencia) < Math.abs(mejor - referencia)) mejor = lunes;
+  }
+  return mejor;
+}
+
 /** La foto que vale para un día: la más reciente que no es posterior a él. */
 export function fotoDelDia<T extends { dia: number }>(fotos: readonly T[], dia: number): T | null {
   let r: T | null = null;
@@ -125,17 +250,24 @@ export function fotoDelDia<T extends { dia: number }>(fotos: readonly T[], dia: 
   return r;
 }
 
-export type ComplementosGuardados = Partial<Record<TipoComplemento, ColumnasComplemento | null>>;
+export type ComplementosGuardados = Partial<Record<TipoFoto, ColumnasComplemento | null>>;
 
 /**
- * Pone en las filas del inventario lo de los archivos que se guardan como foto, desde el día de cada foto: capacidad,
+ * Pone en las filas del inventario las tablas de la jefa (aplicarTablasJefa) y lo de los archivos que se guardan como foto, desde el día de cada foto: capacidad,
  * fecha del último inventario y preventa por CD, y tránsitos por llave (la llave que no está en la foto da 0, como el
  * SI.ERROR(BUSCARV(…);0) del Excel), salvo en los días que ya traen los del reporte 3.1. Los días sin foto se quedan con lo que traían. La capacidad de las plantas
  * (Barranquilla, Atlántico) no cambia: en el Excel la hoja Ocupación no las trae y su capacidad sale del ZEXI.
  */
 export function aplicarComplementos(filas: FilaInventario[], guardados: ComplementosGuardados): FilaInventario[] {
+  // Primero las tablas de la jefa: los tránsitos por llave del ZLTIC del día van antes que la foto vigente del 4. Tránsitos.
+  aplicarTablasJefa(filas, guardados);
+  aplicarFotos(filas, guardados);
+  return filas;
+}
+
+function aplicarFotos(filas: FilaInventario[], guardados: ComplementosGuardados): void {
   const fotos = Object.fromEntries(TIPOS_COMPLEMENTO.map(t => [t, fotosComplemento(guardados[t])])) as Record<TipoComplemento, ReturnType<typeof fotosComplemento>>;
-  if (TIPOS_COMPLEMENTO.every(t => !fotos[t].length)) return filas;
+  if (TIPOS_COMPLEMENTO.every(t => !fotos[t].length)) return;
   const plantas = new Set(CDS_PLANTA);
   const porDia = new Map<number, Partial<Record<TipoComplemento, Map<string, number> | null>>>();
   const delDia = (dia: number) => {
@@ -155,5 +287,42 @@ export function aplicarComplementos(filas: FilaInventario[], guardados: Compleme
     // El día que trae sus propios tránsitos por llave (subido con el reporte 3.1) se queda con los del Excel.
     if (x.transitos_llave && f.transitosLlave === null) f.transitosLlave = x.transitos_llave.get(normal(`${f.centro}${f.codigo}`)) ?? 0;
   }
-  return filas;
+}
+
+/**
+ * Las tablas de la jefa, en los días que trae cada una (FRC Semanal: en toda su semana), con las fórmulas de la hoja
+ * ZEXI del 1.1 (la llave que no está da 0, como SI.ERROR(BUSCARV(…);0)):
+ * - Tránsitos = ZLTIC de Ce.+Material+Fecha, solo en los almacenes que terminan en 01 o 28.
+ * - TMS = TMS CD de Ce.+Material+Fecha, solo si la fila SIGUIENTE es de un almacén que termina en 01 (la fórmula del
+ *   Excel mira la celda de abajo: =SI(DERECHA(E3;2)="01";…) en la fila 2). Por eso «filas» debe venir completa y en
+ *   el orden en que se guardó (el de la hoja ZEXI).
+ * - FRC W = FRC Semanal de Ce.+Material+Semana.
+ * - Tránsitos de Llave TSO = ZLTIC de Ce.+Material (en todas las filas de la llave), si la fila no trae los suyos del
+ *   reporte 3.1 y ese día no se subió el archivo 4. Tránsitos: es la misma cifra (el 03/12/2026, las 1.252 llaves),
+ *   aunque el ZLTIC trae algunas redondeadas a HL enteros.
+ * TMS Plantas no se usa: la hoja ZEXI no lo busca. Las filas sin almacén (cargas viejas) se quedan como estaban.
+ * Con esas reglas sale igual a todas las filas guardadas de julio a diciembre de 2026.
+ */
+function aplicarTablasJefa(filas: FilaInventario[], guardados: ComplementosGuardados): void {
+  const porDia = (t: TipoTablaJefa) => new Map(fotosComplemento(guardados[t]).map(f => [f.dia, f.valores]));
+  const zltic = porDia('zltic'), tms = porDia('tms_cd'), frc = porDia('frc_semanal');
+  if (!zltic.size && !tms.size && !frc.size) return;
+  const conArchivo4 = new Set(fotosComplemento(guardados.transitos_llave).map(f => f.dia));
+  const semanas = new Map<number, number>();
+  for (let i = 0; i < filas.length; i++) {
+    const f = filas[i];
+    const llave = normal(`${f.centro}${f.codigo}`);
+    const z = zltic.get(f.fecha);
+    if (z && f.transitosLlave === null && !conArchivo4.has(f.fecha)) f.transitosLlave = z.get(llave) ?? 0;
+    if (!f.zexi.alm) continue;
+    if (z) { const alm = f.zexi.alm.slice(-2); f.transitos = alm === '01' || alm === '28' ? z.get(llave) ?? 0 : 0; }
+    const t = tms.get(f.fecha);
+    if (t) f.tms = filas[i + 1]?.zexi.alm.slice(-2) === '01' ? t.get(llave) ?? 0 : 0;
+    const w = frc.get(lunesDe(f.fecha));
+    if (w) {
+      let semana = semanas.get(f.fecha);
+      if (semana === undefined) { semana = semanaDeDia(f.fecha); semanas.set(f.fecha, semana); }
+      f.zexi.frcW = w.get(`${llave}${semana}`) ?? 0;
+    }
+  }
 }

@@ -1,7 +1,8 @@
 // Carga de datos (Service level): aquí se suben los archivos que alimentan el módulo Inventario Regional Norte y los
-// submódulos Tránsitos y Unidades (carga-vistas.ts). La página pide cada formato con su botón (formatos-carga.ts): el
-// «1.1. Datos ZEXI», el «2.1. Plantas» y los que el reporte 3.1 buscaba en otros archivos (4. Tránsitos, Capacidades
-// País, Inventario Fiscal y Preventa). El archivo se lee en el navegador (inventario-worker), que reconoce su formato;
+// submódulos Tránsitos y Unidades (carga-vistas.ts). La página pide, cada una con su botón, las tablas que carga la
+// jefa (formatos-carga.ts): ZLTIC, TMS CD y TMS Plantas a diario y FRC Semanal cada lunes. Los demás formatos (1.1.
+// Datos ZEXI, 2.1. Plantas, el reporte 3.1, 4. Tránsitos, Capacidades País, Inventario Fiscal y Preventa) no se piden,
+// pero se reconocen y se guardan si se suben con cualquier botón. El archivo se lee en el navegador (inventario-worker), que reconoce su formato;
 // una ventana muestra qué formato es y qué información se guarda, y se sube (el inventario, por partes, una por mes,
 // para no pasar el límite de tamaño del servidor). Cada carga llena sus días; nada de lo guardado se borra.
 import { porId } from './dom';
@@ -13,14 +14,18 @@ import type { ColumnasTransitos } from '../shared/transitos';
 import { tablasDeDias } from '../shared/transitos-tablas';
 import type { ColumnasTablasTransitos } from '../shared/transitos-tablas';
 import type { LecturaExcelInventario } from '../shared/inventario-excel';
-import { COMPLEMENTOS, FORMATOS, columnasComplemento, normal } from '../shared/formatos-carga';
-import type { FormatoPedido, LecturaComplemento, TipoComplemento } from '../shared/formatos-carga';
+import {
+  ACTUALIZA, COMPLEMENTOS, FORMATOS, TABLAS_JEFA, TIPOS_TABLA_JEFA, aplicarComplementos, columnasComplemento, columnasTablaJefa, esTablaJefa,
+  lunesDe, normal, semanaDeDia,
+} from '../shared/formatos-carga';
+import type { ActualizaInventario, ColumnasComplemento, ComplementosGuardados, FormatoPedido, LecturaComplemento, LecturaTablaJefa, TipoComplemento, TipoTablaJefa } from '../shared/formatos-carga';
 import type { LecturaFormato } from '../shared/formatos-lector';
 import { referenciasPlantas } from '../shared/formato-plantas';
 import type { ConversionPlantas, ReferenciasPlantas } from '../shared/formato-plantas';
 import type { MensajeWorkerInventario, PedidoWorkerInventario } from './inventario-worker';
 import {
-  SIN_CONEXION, cifra, consultarEstados, crear, fecha, fechaLarga, formatoMomento, hl, mesDeDia, nombreMes, pct, pedirDatos, pedirPlantas, pedirTablas, pedirTransitos, plural, porTexto,
+  SIN_CONEXION, cifra, consultarEstados, crear, fecha, fechaLarga, formatoMomento, hl, mesDeDia, nombreMes, pct, pedirComplementos, pedirDatos, pedirPlantas, pedirTablas, pedirTransitos,
+  plural, porTexto,
 } from './inventario-comun';
 import { recargarVistas } from './carga-vistas';
 import type { CargaInventario, EstadosInventario } from './inventario-comun';
@@ -55,17 +60,21 @@ function avance(texto: string, tipo: '' | 'ok' | 'error' = '', fraccion?: number
 
 // ---------- Lo guardado ----------
 
-/** Cada formato con su última carga (o «Falta») y su botón. */
+/** Los formatos que pide la página: los que carga la jefa. */
+const PEDIDOS = FORMATOS.filter(f => f.jefa);
+
+/** Cada formato de la jefa con su última carga (o «Falta») y su botón. */
 function pintarFormatos() {
   const momento = (c: CargaInventario) => `${c.archivo} (${formatoMomento.format(new Date(c.creado_en))}${c.usuario_nombre ? `, ${c.usuario_nombre}` : ''})`;
-  listaFormatos.replaceChildren(...FORMATOS.map((f, i) => {
+  listaFormatos.replaceChildren(...PEDIDOS.map((f, i) => {
     const c = !estados ? null : f.formato === 'zexi' ? estados.inventario : f.formato === 'plantas' ? estados.plantas : estados.complementos[f.formato];
-    const li = crear('li', 'cd-formato');
+    const li = crear('li', `cd-formato${f.jefa ? ' cd-formato-jefa' : ''}`);
     li.dataset.estado = c ? 'ok' : 'falta';
     const texto = crear('div', 'cd-formato-texto');
     const estado = !estados ? 'Consultando…'
       : !c ? 'Falta: aún no se ha subido.'
-        : f.formato === 'zexi' || f.formato === 'plantas' ? `Guardado del ${fecha(diaDeIso(c.desde))} al ${fecha(diaDeIso(c.hasta))} · último: ${momento(c)}`
+        : f.formato === 'frc_semanal' ? `Guardado de la semana ${semanaDeDia(diaDeIso(c.desde))} a la ${semanaDeDia(diaDeIso(c.hasta))} · último: ${momento(c)}`
+        : f.formato === 'zexi' || f.formato === 'plantas' || esTablaJefa(f.formato) ? `Guardado del ${fecha(diaDeIso(c.desde))} al ${fecha(diaDeIso(c.hasta))} · último: ${momento(c)}`
           : `Vale desde el ${fecha(diaDeIso(c.hasta))} · último: ${momento(c)}`;
     texto.append(crear('strong', undefined, f.archivo), crear('span', undefined, f.que), crear('small', undefined, estado));
     const boton = crear('button', 't1-boton-sec cd-formato-subir', 'Subir');
@@ -74,9 +83,11 @@ function pintarFormatos() {
     boton.setAttribute('aria-label', `Subir el archivo «${f.archivo}»`);
     boton.addEventListener('click', () => { pedido = f.formato; entradaArchivo.click(); });
     li.append(crear('span', 'cd-formato-num', String(i + 1)), texto, boton);
+    li.title = resumenActualiza(ACTUALIZA[f.formato]);
     return li;
   }));
 }
+const resumenActualiza = (l: readonly ActualizaInventario[]) => `Actualiza en el inventario:\n${l.map(x => `• ${x.pestana}: ${x.datos}`).join('\n')}`;
 
 async function refrescar() {
   try {
@@ -132,8 +143,8 @@ const dialogo = porId<HTMLDialogElement>('cdRevisar');
 const cuerpoDialogo = porId('cdRevisarCuerpo');
 const botonGuardar = porId<HTMLButtonElement>('cdRevisarGuardar');
 const textoGuardar = porId('cdRevisarGuardarTexto');
-/** Días que se guardan de cada tipo. */
-interface Eleccion { inventario: number[]; transitos: number[]; tablas: number[]; plantas: number[]; foto?: number }
+/** Días que se guardan de cada tipo (jefa: de cada tabla de la jefa; FRC Semanal, los lunes de sus semanas). */
+interface Eleccion { inventario: number[]; transitos: number[]; tablas: number[]; plantas: number[]; foto?: number; jefa?: Partial<Record<TipoTablaJefa, number[]>> }
 let terminar: ((dias: Eleccion | null) => void) | null = null;
 let elegirDias: (() => Eleccion) | null = null;
 function cerrarRevision(dias: Eleccion | null) {
@@ -146,16 +157,34 @@ function cerrarRevision(dias: Eleccion | null) {
 porId('cdRevisarX').addEventListener('click', () => cerrarRevision(null));
 porId('cdRevisarCancelar').addEventListener('click', () => cerrarRevision(null));
 dialogo.addEventListener('close', () => cerrarRevision(null));
-botonGuardar.addEventListener('click', () => { const d = elegirDias?.(); if (d && (d.inventario.length || d.transitos.length || d.tablas.length || d.plantas.length || d.foto !== undefined)) cerrarRevision(d); });
+const hayQueGuardar = (d: Eleccion) => Boolean(d.inventario.length || d.transitos.length || d.tablas.length || d.plantas.length || d.foto !== undefined || Object.values(d.jefa ?? {}).some(x => x.length));
+botonGuardar.addEventListener('click', () => { const d = elegirDias?.(); if (d && hayQueGuardar(d)) cerrarRevision(d); });
 
 /** El formato reconocido, qué se toma de él y, si se subió con el botón de otro formato, el aviso. */
-function bloqueFormato(formato: string, como: string, aviso: string): HTMLElement {
+function bloqueFormato(formato: string, como: string, aviso: string, actualiza?: readonly ActualizaInventario[]): HTMLElement {
   const caja = crear('div', 'cd-rev-formato');
   const nombre = crear('p', 'cd-rev-formato-nombre');
   nombre.append(crear('b', undefined, 'Formato reconocido: '), formato);
   caja.append(nombre, crear('p', 'wip-rev-nota', como));
   if (aviso) { const a = crear('p', 'wip-rev-nota', aviso); a.dataset.tipo = 'aviso'; caja.append(a); }
+  if (actualiza?.length) caja.append(tablaActualiza(actualiza));
   return caja;
+}
+
+/** Pestañas del inventario y datos que cambian al guardar este formato. */
+function tablaActualiza(l: readonly ActualizaInventario[]): HTMLElement {
+  const tabla = crear('table', 't1-tabla wip-rev-tabla cd-rev-actualiza');
+  tabla.createCaption().textContent = 'Qué se actualiza en el inventario';
+  const fila = tabla.createTHead().insertRow();
+  for (const t of ['Pestaña', 'Datos que se actualizan']) { const th = crear('th', undefined, t); th.scope = 'col'; fila.append(th); }
+  const cuerpo = tabla.createTBody();
+  for (const x of l) {
+    const tr = cuerpo.insertRow();
+    const th = crear('th', undefined, x.pestana);
+    th.scope = 'row';
+    tr.append(th, crear('td', undefined, x.datos));
+  }
+  return tabla;
 }
 
 /** Ocupación por CD de un día (como la hoja "Ocupación" del Excel), para comparar antes de guardar. */
@@ -216,8 +245,8 @@ function revisar(nombre: string, lectura: LecturaExcelInventario, guardadosTodos
     const dias = elegidos(), diasTr = elegidosTr(), diasTb = elegidosTb(), diasPl = elegidosPl();
     if (dias.length && !dias.includes(v.ver)) v.ver = dias[0];
     cuerpoDialogo.replaceChildren(lectura.origen === 'zexi'
-      ? bloqueFormato(nombreFormato('zexi'), 'Se toma la hoja ZEXI (inventario de la Regional Norte, columnas A a AZ), la hoja Capacidades, la hoja Tránsitos (el bloque ZLTIC y sus demás tablas) y la copia de TD Unidades.', aviso)
-      : bloqueFormato(nombreFormato('reporte'), 'Se toma la tabla dinámica del inventario, las tablas de la hoja Ocupación, la de Plantas y los tránsitos de Llave TSO que el Excel guardó de sus archivos enlazados.', aviso));
+      ? bloqueFormato(nombreFormato('zexi'), 'Se toma la hoja ZEXI (inventario de la Regional Norte, columnas A a AZ), la hoja Capacidades, la hoja Tránsitos (el bloque ZLTIC y sus demás tablas) y la copia de TD Unidades.', aviso, ACTUALIZA.zexi)
+      : bloqueFormato(nombreFormato('reporte'), 'Se toma la tabla dinámica del inventario, las tablas de la hoja Ocupación, la de Plantas y los tránsitos de Llave TSO que el Excel guardó de sus archivos enlazados.', aviso, ACTUALIZA.reporte));
     const zona = crear('div', 'wip-rev-fecha');
     const campoFecha = (id: string, valor: number, etiqueta: string, alCambiar: (dia: number) => void) => {
       const e = crear('input');
@@ -333,7 +362,7 @@ function revisarPlantas(nombre: string, lectura: LecturaInventario, guardados: R
     zona.append(marca, delArchivo, seleccion);
     cuerpoDialogo.replaceChildren(bloqueFormato(nombreFormato('plantas'), conversion
       ? 'El archivo llegó distinto al formato original del 2.1 y se convirtió: queda con sus 43 columnas (de Fecha a Semana), como si se hubiera pegado en la hoja ZEXI. Alimenta la pestaña Plantas.'
-      : 'Se toma la hoja ZEXI del archivo (inventario de las plantas: PT Piso, Calidad, Bloqueado, FRC…). Alimenta la pestaña Plantas.', aviso), zona);
+      : 'Se toma la hoja ZEXI del archivo (inventario de las plantas: PT Piso, Calidad, Bloqueado, FRC…). Alimenta la pestaña Plantas.', aviso, ACTUALIZA.plantas), zona);
     if (conversion) cuerpoDialogo.append(notasConversion(conversion));
     botonGuardar.disabled = !dias.length;
     textoGuardar.textContent = dias.length ? `Guardar ${plural(dias.length, 'día de plantas', 'días de plantas')}` : 'No hay días para guardar';
@@ -474,7 +503,7 @@ function revisarComplemento(nombre: string, tipo: TipoComplemento, lectura: Lect
     cuerpoDialogo.replaceChildren(
       bloqueFormato(c.archivo, lectura.conversion
         ? `${lectura.conversion.origen === 'sap' ? 'El archivo es el listado de SAP «Listado de tránsitos intercompañías»' : 'El archivo llegó como la hoja DATA (un viaje por fila)'} y se convirtió al resumen que leía el reporte 3.1 (hoja «${c.hoja}»: llave → total HL). Alimenta: ${c.que}.`
-        : `Se toma la hoja «${c.hoja}», columnas ${c.columnas}${lectura.titulo ? ` («${lectura.titulo}»)` : ''}: lo mismo que el reporte 3.1 buscaba con BUSCARV. Alimenta: ${c.que}.`, aviso),
+        : `Se toma la hoja «${c.hoja}», columnas ${c.columnas}${lectura.titulo ? ` («${lectura.titulo}»)` : ''}: lo mismo que el reporte 3.1 buscaba con BUSCARV. Alimenta: ${c.que}.`, aviso, ACTUALIZA[tipo]),
       zona,
     );
     if (lectura.conversion) cuerpoDialogo.append(notasConversionTransitos(lectura.conversion));
@@ -483,6 +512,160 @@ function revisarComplemento(nombre: string, tipo: TipoComplemento, lectura: Lect
     textoGuardar.textContent = `Guardar desde el ${fecha(v.dia)}`;
   }
   elegirDias = () => ({ inventario: [], transitos: [], tablas: [], plantas: [], foto: v.dia });
+  pintar();
+  return abrirRevision();
+}
+
+// ---------- Ventana para las tablas de la jefa ----------
+
+/** Dato de la hoja ZEXI que llena cada tabla (TMS Plantas no llena ninguno). */
+const CAMPO_JEFA: Partial<Record<TipoTablaJefa, { campo: 'transitos' | 'tms' | 'frcW'; titulo: string }>> = {
+  zltic: { campo: 'transitos', titulo: 'Tránsitos' }, tms_cd: { campo: 'tms', titulo: 'TMS' }, frc_semanal: { campo: 'frcW', titulo: 'FRC W' },
+};
+const valorCampo = (f: FilaInventario, campo: 'transitos' | 'tms' | 'frcW') => (campo === 'frcW' ? f.zexi.frcW ?? 0 : f[campo]);
+/** Las fechas de una lista de días, cortas: «el 03/12/2026», «del 01/12/2026 al 03/12/2026 (3 días)». */
+const textoDias = (dias: readonly number[]) => (!dias.length ? 'ningún día' : dias.length === 1 ? `el ${fecha(dias[0])}` : `del ${fecha(Math.min(...dias))} al ${fecha(Math.max(...dias))} (${plural(dias.length, 'día', 'días')})`);
+const textoSemanas = (lunes: readonly number[]) => {
+  if (!lunes.length) return 'ninguna semana';
+  const s = [...lunes].sort((a, b) => a - b);
+  return s.length === 1 ? `la semana ${semanaDeDia(s[0])} (del ${fecha(s[0])} al ${fecha(s[0] + 6)})` : `${plural(s.length, 'semana', 'semanas')}: de la ${semanaDeDia(s[0])} a la ${semanaDeDia(s.at(-1)!)} (del ${fecha(s[0])} al ${fecha(s.at(-1)! + 6)})`;
+};
+
+/**
+ * ZLTIC, TMS CD, TMS Plantas y FRC Semanal: qué trae cada tabla, qué días se guardan (nuevos o reemplazan lo guardado)
+ * y, para el último día que ya tiene inventario, cómo quedan Tránsitos, TMS y FRC W por CD frente a lo que hoy
+ * muestra la app (con las mismas fórmulas de la hoja ZEXI).
+ */
+async function revisarTablasJefa(nombre: string, tablas: readonly LecturaTablaJefa[], guardados: Guardados, aviso: string): Promise<Eleccion | null> {
+  const jefaGuardadas: ComplementosGuardados = estados ? await pedirComplementos(estados, TIPOS_TABLA_JEFA) : {};
+  const ya = (t: TipoTablaJefa) => new Set(jefaGuardadas[t]?.fecha ?? []);
+  const diasDe = (l: LecturaTablaJefa) => [...new Set(l.dia)].sort((a, b) => a - b);
+  const v = { soloNuevos: false };
+  const elegidos = (l: LecturaTablaJefa) => { const s = ya(l.tipo); return diasDe(l).filter(d => !v.soloNuevos || !s.has(d)); };
+  porId('cdRevisarDetalle').textContent = `${nombre} · nada se guarda hasta que confirmes.`;
+  const diasInventario = [...guardados.inventario].sort((a, b) => a - b);
+
+  /** Para cada tabla con dato en el ZEXI: el último día elegido que ya tiene inventario. */
+  function diaComparar(l: LecturaTablaJefa, dias: readonly number[]): number | null {
+    const lunes = new Set(dias);
+    const con = TABLAS_JEFA[l.tipo].semanal ? diasInventario.filter(d => lunes.has(lunesDe(d))) : dias.filter(d => guardados.inventario.has(d));
+    return con.length ? Math.max(...con) : null;
+  }
+  /** Por CD: lo que hoy muestra la app y lo que queda con el archivo (solo los días que se comparan, más el siguiente para la regla del TMS). */
+  const comparaciones = new Map<string, HTMLElement | null>();
+  function tablaComparacion(elegidas: readonly { l: LecturaTablaJefa; dias: number[] }[]): HTMLElement | null {
+    const cols = guardados.columnas;
+    const casos = elegidas.flatMap(({ l, dias }) => { const c = CAMPO_JEFA[l.tipo]; const d = diaComparar(l, dias); return c && d !== null ? [{ l, dias, d, ...c }] : []; });
+    if (!cols || !casos.length) return null;
+    const llave = JSON.stringify(casos.map(x => [x.l.tipo, x.dias]));
+    if (comparaciones.has(llave)) return comparaciones.get(llave)!;
+    const usados = new Set<number>();
+    for (const x of casos) { usados.add(x.d); const i = diasInventario.indexOf(x.d); if (i >= 0 && i + 1 < diasInventario.length) usados.add(diasInventario[i + 1]); }
+    const parte = inventarioDeDias(cols, usados);
+    const antes = aplicarComplementos(filasInventario(parte), jefaGuardadas);
+    const nuevas: ComplementosGuardados = Object.fromEntries(casos.map(x => [x.l.tipo, columnasTablaJefa(x.l, new Set(x.dias))]));
+    const despues = aplicarComplementos(filasInventario(parte), nuevas);
+    const suma = (filas: readonly FilaInventario[], dia: number, campo: 'transitos' | 'tms' | 'frcW') => {
+      const m = new Map<string, number>();
+      for (const f of filas) if (f.fecha === dia) m.set(f.cd, (m.get(f.cd) ?? 0) + valorCampo(f, campo));
+      return m;
+    };
+    const datos = casos.map(x => ({ ...x, antes: suma(antes, x.d, x.campo), despues: suma(despues, x.d, x.campo) }));
+    const cds = [...new Set(datos.flatMap(x => [...x.antes.keys()]))].sort(porTexto);
+    const tabla = crear('table', 't1-tabla wip-rev-tabla cd-rev-tabla cd-rev-comparar');
+    tabla.createCaption().textContent = 'Por CD: lo que hoy muestra la app y lo que queda con el archivo';
+    const th = (t: string, clase?: string, alcance: 'col' | 'colgroup' = 'col') => { const e = crear('th', clase, t); e.scope = alcance; return e; };
+    const cabeza = tabla.createTHead();
+    const arriba = cabeza.insertRow();
+    arriba.append(crear('td'));
+    for (const x of datos) { const e = th(`${x.titulo} del ${fecha(x.d)} (${TABLAS_JEFA[x.l.tipo].archivo})`, 'num', 'colgroup'); e.colSpan = 2; arriba.append(e); }
+    const abajo = cabeza.insertRow();
+    abajo.append(th('CD'));
+    for (let i = 0; i < datos.length; i++) abajo.append(th('Hoy en la app', 'num'), th('Con el archivo', 'num'));
+    const celdas = (tr: HTMLTableRowElement, a: number, b: number) => {
+      const distinto = Math.abs(a - b) >= 0.05;
+      const nueva = crear('td', `num${distinto ? ' cd-rev-cambia' : ''}`, hl(b));
+      if (distinto) nueva.title = `Cambia ${b > a ? '+' : ''}${hl(b - a)} Hl`;
+      tr.append(crear('td', 'num', hl(a)), nueva);
+    };
+    const cuerpo = tabla.createTBody();
+    for (const cd of cds) {
+      const tr = cuerpo.insertRow();
+      const celda = crear('th', undefined, cd);
+      celda.scope = 'row';
+      tr.append(celda);
+      for (const x of datos) celdas(tr, x.antes.get(cd) ?? 0, x.despues.get(cd) ?? 0);
+    }
+    const pie = tabla.createTFoot().insertRow();
+    const total = crear('th', undefined, 'Total');
+    total.scope = 'row';
+    pie.append(total);
+    const sumar = (m: Map<string, number>) => [...m.values()].reduce((a, b) => a + b, 0);
+    for (const x of datos) celdas(pie, sumar(x.antes), sumar(x.despues));
+    const caja = crear('div', 't1-tabla-caja wip-rev-caja');
+    caja.append(tabla);
+    comparaciones.set(llave, caja);
+    return caja;
+  }
+
+  function pintar() {
+    const elegidas = tablas.map(l => ({ l, dias: elegidos(l) }));
+    const nombres = tablas.map(l => TABLAS_JEFA[l.tipo].archivo);
+    const como = `Se toma${tablas.length > 1 ? 'n las tablas' : ' la tabla'} ${tablas.map(l => `«${TABLAS_JEFA[l.tipo].archivo}» (${l.conTitulos ? `columnas ${TABLAS_JEFA[l.tipo].columnas}` : `sin títulos: se reconoció por el contenido, ${TABLAS_JEFA[l.tipo].columnas}`})`).join(', ')}: lo mismo que se pegaba en la hoja Tránsitos del 1.1. La app las pone en la hoja ZEXI con las mismas fórmulas del Excel, solo en los días que traen.`;
+    const actualiza = tablas.flatMap(l => ACTUALIZA[l.tipo].map(x => (tablas.length > 1 ? { pestana: x.pestana, datos: `${TABLAS_JEFA[l.tipo].archivo}: ${x.datos}` } : x)));
+    const zona = crear('div', 'wip-rev-fecha');
+    const marca = crear('label', 'wip-rev-check');
+    const casilla = crear('input');
+    casilla.type = 'checkbox'; casilla.id = 'cdRevNuevos'; casilla.checked = v.soloNuevos;
+    casilla.addEventListener('change', () => { v.soloNuevos = casilla.checked; pintar(); porId('cdRevNuevos').focus(); });
+    marca.append(casilla, 'Solo días que aún no tienen datos (no reemplazar lo guardado)');
+    const delArchivo = crear('div', 'wip-rev-rango');
+    delArchivo.append(crear('b', undefined, 'En el archivo:'));
+    const lista = crear('ul', 'cd-rev-conversion');
+    for (const l of tablas) {
+      const total = l.valor.reduce((a, b) => a + b, 0);
+      const extras = [
+        l.repetidas ? `${plural(l.repetidas, 'fila repetida no se toma', 'filas repetidas no se toman')} (como el BUSCARV, vale la primera)` : '',
+        l.enCero ? `${plural(l.enCero, 'valor con texto cuenta', 'valores con texto cuentan')} 0, como en el Excel` : '',
+        l.descartadas ? `no se usan ${plural(l.descartadas, 'fila', 'filas')} sin ${TABLAS_JEFA[l.tipo].semanal ? 'semana' : 'fecha'} o sin llave` : '',
+      ].filter(Boolean);
+      lista.append(crear('li', undefined, `${TABLAS_JEFA[l.tipo].archivo}: ${TABLAS_JEFA[l.tipo].semanal ? textoSemanas(diasDe(l)) : textoDias(diasDe(l))} · ${plural(l.dia.length, 'llave', 'llaves')} · ${hl(total)} ${TABLAS_JEFA[l.tipo].semanal ? 'de forecast' : 'Hl'}${extras.length ? ` · ${extras.join(' · ')}` : ''}.`));
+    }
+    delArchivo.append(lista);
+    const seleccion = crear('p', 'wip-rev-rango wip-rev-seleccion');
+    if (elegidas.some(x => x.dias.length)) {
+      seleccion.append(crear('b', undefined, 'Se guarda: '), elegidas.map(({ l, dias }) => {
+        const s = ya(l.tipo), nuevos = dias.filter(d => !s.has(d)).length, reemplazan = dias.length - nuevos;
+        const unidad = TABLAS_JEFA[l.tipo].semanal ? ['semana', 'semanas'] as const : ['día', 'días'] as const;
+        return `${TABLAS_JEFA[l.tipo].archivo} ${plural(dias.length, unidad[0], unidad[1])}${dias.length ? ` (${[nuevos ? plural(nuevos, 'nuevo', 'nuevos') : '', reemplazan ? plural(reemplazan, 'reemplaza lo guardado', 'reemplazan lo guardado') : ''].filter(Boolean).join(', ')})` : ''}`;
+      }).join(' · ') + '. Los demás días no se tocan.');
+    } else {
+      seleccion.dataset.tipo = 'aviso';
+      seleccion.textContent = 'Con esta selección no se guarda nada: todos esos días ya tienen datos. Desmarca «Solo días que aún no tienen datos» para actualizarlos.';
+    }
+    zona.append(marca, delArchivo, seleccion);
+    cuerpoDialogo.replaceChildren(bloqueFormato(nombres.join(', '), como, aviso, actualiza), zona);
+
+    // En qué días del inventario se ve (el día que aún no tiene ZEXI se actualiza cuando se suba).
+    const notas = crear('div', 'wip-rev-notas');
+    const nota = (texto: string, tipo = '') => { const p = crear('p', 'wip-rev-nota', texto); if (tipo) p.dataset.tipo = tipo; notas.append(p); };
+    const diarios = [...new Set(elegidas.filter(x => CAMPO_JEFA[x.l.tipo] && !TABLAS_JEFA[x.l.tipo].semanal).flatMap(x => x.dias))].sort((a, b) => a - b);
+    const conInventario = diarios.filter(d => guardados.inventario.has(d)), sinInventario = diarios.filter(d => !guardados.inventario.has(d));
+    if (conInventario.length) nota(`El inventario de ${conInventario.length === 1 ? 'ese día ya está' : 'esos días ya está'} guardado (${conInventario.map(fecha).join(', ')}): se actualiza al guardar.`);
+    if (sinInventario.length) nota(`${sinInventario.map(fecha).join(', ')}: aún no tiene inventario (ZEXI). Estos datos se ponen en cuanto se suba ese día.`, 'aviso');
+    const semanas = elegidas.find(x => x.l.tipo === 'frc_semanal');
+    if (semanas?.dias.length) nota(`FRC W: se pone en todos los días de ${textoSemanas(semanas.dias)}, en los que ya tienen inventario y en los que se suban después.`);
+    if (tablas.some(l => l.tipo === 'tms_plantas')) nota('TMS Plantas no cambia ninguna pestaña del inventario: la hoja ZEXI del Excel no usa esta tabla (el TMS de las plantas sale en 0). Se guarda y se ve en Carga de datos → Tránsitos.');
+    if (notas.childElementCount) cuerpoDialogo.append(notas);
+    const comparacion = tablaComparacion(elegidas);
+    if (comparacion) {
+      cuerpoDialogo.append(crear('p', 'wip-rev-nota', 'Compara con el Excel: «Con el archivo» es lo que mostrará la app. En rojo, lo que cambia frente a lo que muestra hoy.'), comparacion);
+    }
+    const hay = elegidas.filter(x => x.dias.length);
+    botonGuardar.disabled = !hay.length;
+    textoGuardar.textContent = hay.length ? `Guardar ${hay.map(x => TABLAS_JEFA[x.l.tipo].archivo).join(' y ')}` : 'No hay días para guardar';
+  }
+  elegirDias = () => ({ inventario: [], transitos: [], tablas: [], plantas: [], jefa: Object.fromEntries(tablas.map(l => [l.tipo, elegidos(l)])) });
   pintar();
   return abrirRevision();
 }
@@ -501,9 +684,9 @@ async function comprimir(texto: string): Promise<ArrayBuffer> {
   return new Response(new Blob([texto]).stream().pipeThrough(new CompressionStream('gzip'))).arrayBuffer();
 }
 
-interface Parte { tipo: 'inventario' | 'plantas' | 'transitos' | 'transitos_tablas' | TipoComplemento; nombre: string; gzip: ArrayBuffer; dias: number[] }
+interface Parte { tipo: 'inventario' | 'plantas' | 'transitos' | 'transitos_tablas' | TipoComplemento | TipoTablaJefa; nombre: string; gzip: ArrayBuffer; dias: number[] }
 /** Una parte por mes; si un mes pesa demasiado, se parte en dos (y así hasta que quepa). */
-async function armarPartes(tipo: Parte['tipo'], dias: readonly number[], deDias: (dias: Set<number>) => ColumnasInventario | ColumnasTransitos | ColumnasTablasTransitos): Promise<Parte[]> {
+async function armarPartes(tipo: Parte['tipo'], dias: readonly number[], deDias: (dias: Set<number>) => ColumnasInventario | ColumnasTransitos | ColumnasTablasTransitos | ColumnasComplemento): Promise<Parte[]> {
   const porMes = new Map<string, number[]>();
   for (const d of [...dias].sort((a, b) => a - b)) { const m = d ? mesDeDia(d) : 'sin fecha'; porMes.set(m, [...(porMes.get(m) ?? []), d]); }
   const partes: Parte[] = [];
@@ -514,7 +697,8 @@ async function armarPartes(tipo: Parte['tipo'], dias: readonly number[], deDias:
     await armar(`${nombre} (1)`, lista.slice(0, mitad));
     await armar(`${nombre} (2)`, lista.slice(mitad));
   };
-  for (const [mes, lista] of porMes) await armar(`${tipo === 'transitos' ? 'Tránsitos ' : tipo === 'transitos_tablas' ? 'Tablas de Tránsitos ' : tipo === 'plantas' ? 'Plantas ' : ''}${mes === 'sin fecha' ? 'sin fecha' : nombreMes(mes)}`, lista);
+  const prefijo = tipo === 'transitos' ? 'Tránsitos ' : tipo === 'transitos_tablas' ? 'Tablas de Tránsitos ' : tipo === 'plantas' ? 'Plantas ' : esTablaJefa(tipo) ? `${TABLAS_JEFA[tipo].archivo} ` : '';
+  for (const [mes, lista] of porMes) await armar(`${prefijo}${mes === 'sin fecha' ? 'sin fecha' : nombreMes(mes)}`, lista);
   return partes;
 }
 
@@ -523,6 +707,14 @@ async function partesDe(l: LecturaFormato, dias: Eleccion): Promise<Parte[]> {
   if ('complemento' in l) {
     const columnas = columnasComplemento(l.formato, dias.foto!, l.complemento);
     return [{ tipo: l.formato, nombre: COMPLEMENTOS[l.formato].archivo, gzip: await comprimir(JSON.stringify(columnas)), dias: [dias.foto!] }];
+  }
+  if (l.formato === 'tablas_jefa') {
+    const partes: Parte[] = [];
+    for (const t of l.tablas) {
+      const elegidos = dias.jefa?.[t.tipo] ?? [];
+      if (elegidos.length) partes.push(...await armarPartes(t.tipo, elegidos, s => columnasTablaJefa(t, s)));
+    }
+    return partes;
   }
   if (l.formato === 'plantas') {
     const plantas = l.lectura;
@@ -551,12 +743,14 @@ async function subir(archivo: File | undefined) {
       leerEnSegundoPlano(archivo, f => avance(`Leyendo ${archivo.name}… ${Math.round(f * 100)} %`, '', f), referencias),
       guardadosP,
     ]);
-    const formato = lectura.formato;
-    const aviso = pedido && pedido !== formato ? `Lo subiste con el botón de «${nombreFormato(pedido)}», pero este archivo es «${nombreFormato(formato)}»: se guarda como «${nombreFormato(formato)}». Si no es lo que querías, cancela.` : '';
-    avance(`Revisa lo que se va a guardar de ${archivo.name} (${nombreFormato(formato)})…`);
+    const nombreLeido = lectura.formato === 'tablas_jefa' ? lectura.tablas.map(t => TABLAS_JEFA[t.tipo].archivo).join(', ') : nombreFormato(lectura.formato);
+    const trae = (f: FormatoPedido) => (lectura.formato === 'tablas_jefa' ? lectura.tablas.some(t => t.tipo === f) : lectura.formato === f);
+    const aviso = pedido && !trae(pedido) ? `Lo subiste con el botón de «${nombreFormato(pedido)}», pero este archivo es «${nombreLeido}»: se guarda como «${nombreLeido}». Si no es lo que querías, cancela.` : '';
+    avance(`Revisa lo que se va a guardar de ${archivo.name} (${nombreLeido})…`);
     const dias = 'complemento' in lectura ? await revisarComplemento(archivo.name, lectura.formato, lectura.complemento, guardados.columnas, aviso)
-      : lectura.formato === 'plantas' ? await revisarPlantas(archivo.name, lectura.lectura, guardados.plantas, aviso, lectura.conversion)
-        : await revisar(archivo.name, lectura.lectura, guardados, aviso);
+      : lectura.formato === 'tablas_jefa' ? await revisarTablasJefa(archivo.name, lectura.tablas, guardados, aviso)
+        : lectura.formato === 'plantas' ? await revisarPlantas(archivo.name, lectura.lectura, guardados.plantas, aviso, lectura.conversion)
+          : await revisar(archivo.name, lectura.lectura, guardados, aviso);
     if (!dias) cancelado = true;
     else {
       avance('Preparando los datos…');
@@ -572,7 +766,7 @@ async function subir(archivo: File | undefined) {
         if (!respuesta.ok) { problema = `${cuerpo.error || 'no se pudo guardar.'}${guardadas.length ? ` Sí quedaron guardados: ${guardadas.join(', ')}.` : ''}`; break; }
         guardadas.push(p.nombre);
       }
-      if (!problema) listo = `Se guardó ${archivo.name} como «${nombreFormato(formato)}».`;
+      if (!problema) listo = `Se guardó ${archivo.name} como «${nombreLeido}».`;
     }
   } catch (error) {
     problema = error instanceof TypeError ? SIN_CONEXION : (error as Error).message;

@@ -1,8 +1,11 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import XLSX from 'xlsx';
-import { aplicarComplementos, columnasComplemento, fotoDelDia, fotosComplemento, identificarFormato, validarColumnasComplemento } from '../src/shared/formatos-carga.ts';
-import type { ColumnasComplemento } from '../src/shared/formatos-carga.ts';
+import {
+  aplicarComplementos, columnasComplemento, columnasTablaJefa, fotoDelDia, fotosComplemento, identificarFormato, lunesDeSemana, semanaDeDia, validarColumnasComplemento,
+} from '../src/shared/formatos-carga.ts';
+import type { ColumnasComplemento, LecturaTablaJefa } from '../src/shared/formatos-carga.ts';
+import type { ColumnasInventario } from '../src/shared/inventario.ts';
 import { leerFormatoCarga } from '../src/shared/formatos-lector.ts';
 import { sonFilasPlantas } from '../src/shared/formato-plantas.ts';
 import { filasInventario } from '../src/shared/inventario.ts';
@@ -208,4 +211,101 @@ test('los tránsitos por llave que trae el reporte 3.1 en su día no se cambian 
     unidades: [1, 1], capacidad: [1, 1], safety: [null, null], maximo: [null, null], hojaTransitos: [1253.259, null] });
   aplicarComplementos(base, { transitos_llave: foto });
   assert.deepEqual(base.map(f => f.transitosLlave), [1253.259, 1123.98]);
+});
+
+// ---------- Tablas de la jefa (ZLTIC, TMS CD, TMS Plantas, FRC Semanal) ----------
+
+test('semanas como la hoja Semanas del 1.1 (ISO: de lunes a domingo) y el lunes de una semana sin año', () => {
+  assert.equal(semanaDeDia(d('2026-11-29')), 48);
+  assert.equal(semanaDeDia(d('2026-11-30')), 49);
+  assert.equal(semanaDeDia(d('2026-12-03')), 49);
+  assert.equal(semanaDeDia(d('2026-12-07')), 50);
+  assert.equal(semanaDeDia(d('2026-01-01')), 1);
+  assert.equal(semanaDeDia(d('2027-01-01')), 53, '2026 tiene 53 semanas');
+  assert.equal(lunesDeSemana(49, d('2026-12-03')), d('2026-11-30'));
+  assert.equal(lunesDeSemana(1, d('2026-12-30')), d('2027-01-04'), 'la semana 1 subida a fin de año es la del año siguiente');
+  assert.equal(lunesDeSemana(52, d('2027-01-05')), d('2026-12-21'));
+});
+
+test('la hoja Tránsitos copiada (o una plantilla con sus títulos): se reconocen ZLTIC, TMS CD, FRC Semanal y TMS Plantas', async () => {
+  const dia = d('2026-12-03');
+  const archivo = libro({
+    Hoja1: [
+      ['ZLTIC', null, null, null, null, 'TMS CD', null, null, null, null, 'FRC Semanal', null, null, null, 'TMS Plantas'],
+      [],
+      ['Llave 2', 'Fecha', 'Llave Tránsitos', 'Hl', null, 'Llave 2', 'Fecha', 'Llave TMS', 'Hl', null, 'Semana', 'Llave 3', ' Forecast Semanal', null, 'Llave 2', 'Fecha', 'Llave TMS Plantas', 'Hl'],
+      [`AV209909${dia}`, dia, 'AV209909', 2754.297, null, `AV202511${dia}`, dia, 'AV202511', 142.56, null, 49, 'AV20990949', 36.312, null, `AG0116210${dia}`, dia, 'AG0116210', 190.08],
+      [`AV209909${dia}`, dia, 'AV209909', 1, null, null, '03/12/2026', 'AV207777', '-', null, 48, 'AV20990948', 30, null, null, null, null, null],
+      ['Total', null, 'Total general', 2755.297],
+    ],
+  });
+  const l = await leerFormatoCarga(archivo, 'tablas.xlsx', undefined, { hoy: dia });
+  assert.equal(l.formato, 'tablas_jefa');
+  if (l.formato !== 'tablas_jefa') return;
+  const por = Object.fromEntries(l.tablas.map(t => [t.tipo, t])) as Record<string, LecturaTablaJefa>;
+  assert.deepEqual(Object.keys(por).sort(), ['frc_semanal', 'tms_cd', 'tms_plantas', 'zltic']);
+  assert.deepEqual([por.zltic.dia, por.zltic.clave, por.zltic.valor], [[dia], ['AV209909'], [2754.297]]);
+  assert.equal(por.zltic.repetidas, 1, 'como el BUSCARV, de cada llave y día vale la primera');
+  assert.equal(por.zltic.descartadas, 1, 'la fila de total no tiene fecha');
+  assert.deepEqual([por.tms_cd.clave, por.tms_cd.valor, por.tms_cd.enCero], [['AV202511', 'AV207777'], [142.56, 0], 1], 'la fecha en texto sirve; el «-» cuenta 0');
+  assert.deepEqual(por.frc_semanal.dia, [d('2026-11-30'), d('2026-11-23')], 'cada semana se guarda con su lunes');
+  assert.deepEqual(por.frc_semanal.clave, ['AV20990949', 'AV20990948']);
+  assert.deepEqual([por.tms_plantas.clave, por.tms_plantas.valor], [['AG0116210'], [190.08]]);
+  assert.ok(l.tablas.every(t => t.conTitulos));
+  const c = columnasTablaJefa(por.frc_semanal, new Set([d('2026-11-30')]));
+  assert.deepEqual([c.tipo, c.fecha, c.clave, c.valor], ['frc_semanal', [d('2026-11-30')], ['AV20990949'], [36.312]]);
+  assert.equal(validarColumnasComplemento('frc_semanal')(c), null);
+});
+
+test('una tabla de la jefa sin títulos se reconoce por el contenido solo con su botón', async () => {
+  const dia = d('2026-12-03');
+  const archivo = () => libro({ Hoja1: [[dia, 'AV113128', 160.38], [dia, 'AV102512', 178.2]] });
+  const l = await leerFormatoCarga(archivo(), 'tms.xlsx', undefined, { pedido: 'tms_cd' });
+  assert.equal(l.formato, 'tablas_jefa');
+  if (l.formato === 'tablas_jefa') assert.deepEqual([l.tablas[0].tipo, l.tablas[0].clave, l.tablas[0].conTitulos], ['tms_cd', ['AV113128', 'AV102512'], false]);
+  await assert.rejects(leerFormatoCarga(archivo(), 'tms.xlsx'), /No reconozco/);
+});
+
+test('las tablas de la jefa se guardan con más filas que las fotos (una por producto y CD de cada día)', () => {
+  const n = 60_000;
+  const c = (tipo: ColumnasComplemento['tipo']): ColumnasComplemento => ({ tipo, version: 1, fecha: new Array(n).fill(d('2026-12-03')), clave: new Array(n).fill('AV209909'), valor: new Array(n).fill(1) });
+  assert.equal(validarColumnasComplemento('tms_cd')(c('tms_cd')), null);
+  assert.match(validarColumnasComplemento('capacidades')(c('capacidades')) ?? '', /no son válidas/);
+});
+
+test('ZLTIC, TMS CD y FRC Semanal se ponen en la hoja ZEXI con sus fórmulas, solo en los días que traen', () => {
+  const D = d('2026-12-03'), D1 = d('2026-12-04'), otraSemana = d('2026-12-07');
+  // Filas en el orden de la hoja ZEXI: [día, material, almacén].
+  const lista: [number, string, string][] = [[D, '9909', 'AV28'], [D, '2511', 'AV01'], [D, '2511', 'AV03'], [D, '7777', 'AV01'], [D1, '9909', 'AV01'], [otraSemana, '9909', 'AV01'], [D, '9909', '']];
+  const n = lista.length, cero = () => new Array(n).fill(0), nulos = () => new Array(n).fill(null);
+  const materiales = [...new Set(lista.map(x => x[1]))], alms = [...new Set(lista.map(x => x[2]))];
+  const columnas = {
+    tipo: 'inventario', version: 1, fecha: lista.map(x => x[0]), cd: cero(), cds: ['Cúcuta'], centro: cero(), centros: ['AV20'],
+    material: lista.map(x => materiales.indexOf(x[1])), materiales: materiales.map(m => `${m}|x`), canal: cero(), canales: [''], categoria: cero(), categorias: [''],
+    empaque: cero(), empaques: [''], portafolio: cero(), portafolios: [''], piso: cero(), calidad: cero(), bloqueado: cero(),
+    transitos: new Array(n).fill(5), frc: cero(), tms: new Array(n).fill(6), tmsD1: cero(), so: cero(), noShow: cero(), soMtd: cero(), noShowMtd: cero(),
+    unidades: cero(), capacidad: cero(), safety: nulos(), maximo: nulos(), alm: lista.map(x => alms.indexOf(x[2])), alms, frcW: new Array(n).fill(7),
+  } as unknown as ColumnasInventario;
+  const filas = filasInventario(columnas);
+  const tabla = (tipo: ColumnasComplemento['tipo'], dia: number, valores: [string, number][]): ColumnasComplemento => ({ tipo, version: 1, fecha: valores.map(() => dia), clave: valores.map(x => x[0]), valor: valores.map(x => x[1]) });
+  aplicarComplementos(filas, {
+    zltic: tabla('zltic', D, [['AV209909', 100], ['av202511', 200]]),
+    tms_cd: tabla('tms_cd', D, [['AV209909', 10], ['AV202511', 20], ['AV207777', 30]]),
+    frc_semanal: tabla('frc_semanal', d('2026-11-30'), [['AV20990949', 1000], ['AV20251149', 2000]]),
+  });
+  assert.deepEqual(filas.map(f => f.transitos), [100, 200, 0, 0, 5, 5, 5], 'Tránsitos solo en almacenes 01 y 28; la llave que no está da 0; los otros días no cambian');
+  assert.deepEqual(filas.map(f => f.tms), [10, 0, 20, 30, 6, 6, 6], 'TMS si la fila de abajo es de un almacén 01 (como la fórmula del Excel), aunque sea del día siguiente');
+  assert.deepEqual(filas.map(f => f.zexi.frcW), [1000, 2000, 2000, 0, 1000, 7, 7], 'FRC W en toda la semana 49; la semana 50 y la fila sin almacén no cambian');
+});
+
+test('Llave TSO toma los tránsitos del ZLTIC del día, salvo que la fila traiga los del 3.1 o ese día se haya subido el 4. Tránsitos', () => {
+  const D = d('2026-12-03'), D2 = d('2026-12-04');
+  const base = filasInventario({ tipo: 'inventario', version: 1, fecha: [D, D, D2], cd: [0, 0, 0], cds: ['Corozal'], centro: [0, 0, 0], centros: ['AV13'], material: [0, 1, 0], materiales: ['3617|a', '2511|b'],
+    canal: [0, 0, 0], canales: [''], categoria: [0, 0, 0], categorias: [''], empaque: [0, 0, 0], empaques: [''], portafolio: [0, 0, 0], portafolios: [''], piso: [1, 1, 1], calidad: [0, 0, 0], bloqueado: [0, 0, 0],
+    transitos: [0, 0, 0], frc: [0, 0, 0], tms: [0, 0, 0], tmsD1: [0, 0, 0], so: [0, 0, 0], noShow: [0, 0, 0], soMtd: [0, 0, 0], noShowMtd: [0, 0, 0], unidades: [1, 1, 1], capacidad: [1, 1, 1],
+    safety: [null, null, null], maximo: [null, null, null], hojaTransitos: [null, 99, null], alm: [0, 0, 0], alms: ['AV01'] } as unknown as ColumnasInventario);
+  const juntas: ColumnasComplemento = { tipo: 'zltic', version: 1, fecha: [D, D2], clave: ['AV133617', 'AV133617'], valor: [160, 200] };
+  const archivo4 = columnasComplemento('transitos_llave', D2, { valores: [{ clave: 'AV133617', valor: 200.38 }], titulo: '', repetidas: 0, fechaArchivo: null, canal: null });
+  aplicarComplementos(base, { zltic: juntas, transitos_llave: archivo4 });
+  assert.deepEqual(base.map(f => f.transitosLlave), [160, 99, 200.38], 'ZLTIC el 03/12; la del 3.1 se queda; el 04/12 manda el 4. Tránsitos (con decimales)');
 });

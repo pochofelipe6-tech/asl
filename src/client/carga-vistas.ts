@@ -3,7 +3,8 @@
 // vista: ZLTIC, TMS CD y TMS D+1; Venta, No Show y SO…) y TD Unidades (la tabla dinámica: General = suma de Total
 // General, y Total HL, por día). Los tres tienen los filtros Fecha, Mes y CD (como los segmentadores del Excel; vacío
 // = todos). Las tablas no tienen barras de desplazamiento: se recorren con flechas (hoja-excel.ts). Los cálculos viven
-// en src/shared (zexi.ts, transitos.ts e inventario.ts).
+// en src/shared (zexi.ts, transitos.ts e inventario.ts). Lo que sube la jefa suelto (ZLTIC, TMS CD, TMS Plantas y FRC
+// Semanal) reemplaza en sus días las filas de su tabla en Tránsitos y se pone en la hoja ZEXI con sus fórmulas.
 import { porId } from './dom';
 import { MESES, fechaDeDia } from '../shared/t1';
 import { CDS_PLANTA, calcularUnidades, filasInventario } from '../shared/inventario';
@@ -14,8 +15,10 @@ import { tablasTransitos } from '../shared/transitos-tablas';
 import { TABLA_TD_UNIDADES } from '../shared/inventario-excel';
 import type { TablaTransitos } from '../shared/transitos-tablas';
 import { COLUMNAS_ZEXI, textoZexi, valoresZexi } from '../shared/zexi';
+import { TABLAS_JEFA, TIPOS_TABLA_JEFA, aplicarComplementos, semanaDeDia } from '../shared/formatos-carga';
+import type { ComplementosGuardados, TipoTablaJefa } from '../shared/formatos-carga';
 import type { ColorEncabezado, FormatoZexi, ValorZexi } from '../shared/zexi';
-import { SIN_CONEXION, cifra, consultarEstados, crear, fecha, fechaLarga, mesDeDia, nombreMes, pedirDatos, pedirTablas, pedirTransitos, plural, porTexto } from './inventario-comun';
+import { SIN_CONEXION, cifra, consultarEstados, crear, fecha, fechaLarga, mesDeDia, nombreMes, pedirComplementos, pedirDatos, pedirTablas, pedirTransitos, plural, porTexto } from './inventario-comun';
 import { crearMulti, ocultarTip, usarTip } from './inventario-ui';
 import { hojaExcel } from './hoja-excel';
 import type { ColumnaHoja, EstiloCelda } from './hoja-excel';
@@ -34,6 +37,9 @@ const version = { inventario: '', transitos: '' };
 /** Bloques de la hoja Tránsitos (además de ZLTIC) y la vista (grupo de 2 o 3 bloques) que se está viendo. */
 let tablas: TablaTransitos[] | null = null;
 let versionTablas = '';
+/** Las tablas que la jefa sube sueltas (ZLTIC, TMS CD, TMS Plantas y FRC Semanal). */
+let jefa: ComplementosGuardados = {};
+let versionJefa = '';
 const ZLTIC = 'ZLTIC';
 let grupoElegido = '';
 /** Para el filtro de CD de los bloques: CD y descripción a partir de las llaves (Ce. + material). */
@@ -80,9 +86,18 @@ for (const v of ORDEN) {
 /** Trae (o reutiliza) los datos de la vista. Devuelve false si aún no hay nada guardado. */
 async function asegurar(v: Datos): Promise<boolean> {
   const estados = await consultarEstados();
+  const hayJefa = TIPOS_TABLA_JEFA.some(t => estados.complementos[t]);
+  const firmaJefa = JSON.stringify(TIPOS_TABLA_JEFA.map(t => estados.complementos[t]?.creado_en ?? ''));
+  if (versionJefa !== firmaJefa) {
+    jefa = hayJefa ? await pedirComplementos(estados, TIPOS_TABLA_JEFA) : {};
+    versionJefa = firmaJefa;
+    // La hoja ZEXI se rehace con las tablas nuevas.
+    version.inventario = '';
+    bloques.clear();
+  }
   if (v !== 'transitos' || estados.inventario) {
     if (estados.inventario && (version.inventario !== estados.inventario.creado_en || !inventario)) {
-      inventario = filasInventario(await pedirDatos(estados.inventario));
+      inventario = aplicarComplementos(filasInventario(await pedirDatos(estados.inventario)), jefa);
       version.inventario = estados.inventario.creado_en;
     }
   }
@@ -93,7 +108,7 @@ async function asegurar(v: Datos): Promise<boolean> {
     else if (versionTablas !== estados.tablas.creado_en) { tablas = tablasTransitos(await pedirTablas(estados.tablas)); versionTablas = estados.tablas.creado_en; bloques.clear(); }
     return !!estados.inventario || !!filasUnidadesExcel();
   }
-  if (!estados.transitos && !estados.tablas) return false;
+  if (!estados.transitos && !estados.tablas && !hayJefa) return false;
   if (estados.transitos && (version.transitos !== estados.transitos.creado_en || !transitos)) {
     transitos = filasTransitos(await pedirTransitos(estados.transitos));
     version.transitos = estados.transitos.creado_en;
@@ -110,7 +125,7 @@ async function asegurar(v: Datos): Promise<boolean> {
 
 /** Después de subir un archivo: lo visible se vuelve a cargar. */
 export function recargarVistas() {
-  version.inventario = version.transitos = versionTablas = '';
+  version.inventario = version.transitos = versionTablas = versionJefa = '';
   void mostrar(vista);
 }
 
@@ -291,7 +306,7 @@ const GRUPOS: readonly { nombre: string; bloques: readonly string[] }[] = [
   { nombre: 'Cierres y portafolio', bloques: ['No Show MTD', 'SO MTD', 'Bajas YTD', 'Portafolio por gerencia', 'Portafolio por CD'] },
 ];
 function gruposDisponibles(): { nombre: string; bloques: string[] }[] {
-  const hay = new Set([...(transitos ? [ZLTIC] : []), ...(tablas ?? []).map(t => t.nombre)]);
+  const hay = new Set([...(transitos ? [ZLTIC] : []), ...(tablas ?? []).map(t => t.nombre), ...TIPOS_TABLA_JEFA.filter(t => jefa[t]?.fecha.length).map(t => TABLAS_JEFA[t].archivo)]);
   const grupos = GRUPOS.map(g => ({ nombre: g.nombre, bloques: g.bloques.filter(b => hay.has(b)) })).filter(g => g.bloques.length);
   // Si el Excel trae otros bloques, van al final de a 3.
   const conocidos = new Set([...GRUPOS.flatMap(g => g.bloques), 'Portafolio por CD', 'Venta', 'No Show', 'SO', TABLA_TD_UNIDADES]);
@@ -379,19 +394,44 @@ interface FilaBloque extends FilaFiltro { valores: (string | number | null)[]; e
 interface DatosBloque { nombre: string; columnas: string[]; filas: FilaBloque[] }
 /** Filas de cada bloque con su fecha, mes y CD (para los filtros); se rehacen al traer datos nuevos. */
 const bloques = new Map<string, DatosBloque>();
+/** Los bloques que la jefa sube sueltos y sus columnas como en la hoja Tránsitos. */
+const BLOQUE_JEFA: Readonly<Record<string, TipoTablaJefa>> = Object.fromEntries(TIPOS_TABLA_JEFA.map(t => [TABLAS_JEFA[t].archivo, t]));
+const COLUMNAS_JEFA: Readonly<Record<TipoTablaJefa, string[]>> = {
+  zltic: ['Llave 2', 'Fecha', 'Llave Tránsitos', 'Hl'], tms_cd: ['Llave 2', 'Fecha', 'Llave TMS', 'Hl'],
+  tms_plantas: ['Llave 2', 'Fecha', 'Llave TMS Plantas', 'Hl'], frc_semanal: ['Semana', 'Llave 3', 'Forecast Semanal'],
+};
+/** Las filas subidas sueltas de un bloque, con sus días (y semanas), que reemplazan las del 1.1 en esos días. */
+function filasJefa(t: TipoTablaJefa | undefined): { filas: FilaBloque[]; dias: Set<number>; semanas: Set<number> } | null {
+  const c = t ? jefa[t] : null;
+  if (!t || !c?.fecha.length) return null;
+  const semanal = TABLAS_JEFA[t].semanal;
+  const filas = c.fecha.map((d, i): FilaBloque => {
+    const clave = c.clave[i], cd = centroACd.get(clave.slice(0, 4)) ?? '';
+    // FRC Semanal no tiene fecha en la hoja (el filtro de fecha no aplica): va con su número de semana.
+    return semanal ? { fecha: 0, mes: '', cd, valores: [semanaDeDia(d), clave, c.valor[i]] } : { fecha: d, mes: mesDeDia(d), cd, valores: [`${clave}${d}`, d, clave, c.valor[i]] };
+  });
+  return { filas, dias: new Set(c.fecha), semanas: new Set(semanal ? c.fecha.map(semanaDeDia) : []) };
+}
+/** Lo del 1.1 sin los días (o semanas) que se subieron sueltos, más lo subido suelto, por fecha. */
+const unir = (base: FilaBloque[], extra: ReturnType<typeof filasJefa>) => (extra ? [...base, ...extra.filas].sort((a, b) => a.fecha - b.fecha) : base);
 function datosBloque(nombre: string): DatosBloque | null {
   const guardado = bloques.get(nombre);
   if (guardado) return guardado;
   let d: DatosBloque | null = null;
+  const tipoJefa = BLOQUE_JEFA[nombre];
+  const extra = filasJefa(tipoJefa);
   if (nombre === ZLTIC) {
     // ZLTIC: Llave 2 (=Llave Tránsitos & Fecha), Fecha, Llave Tránsitos y Hl.
-    if (!transitos) return null;
-    d = { nombre, columnas: ['Llave 2', 'Fecha', 'Llave Tránsitos', 'Hl'], filas: transitos.map(x => ({ fecha: x.fecha, mes: x.mes, cd: x.cd, valores: [`${x.centro}${x.codigo}${x.fecha}`, x.fecha, `${x.centro}${x.codigo}`, x.hl] })) };
+    if (!transitos && !extra) return null;
+    const base = (transitos ?? []).filter(x => !extra?.dias.has(x.fecha)).map((x): FilaBloque => ({ fecha: x.fecha, mes: x.mes, cd: x.cd, valores: [`${x.centro}${x.codigo}${x.fecha}`, x.fecha, `${x.centro}${x.codigo}`, x.hl] }));
+    d = { nombre, columnas: COLUMNAS_JEFA.zltic, filas: unir(base, extra) };
   } else {
-    const t = tablas?.find(x => x.nombre === nombre);
+    const t = tablas?.find(x => x.nombre === nombre) ?? (extra && tipoJefa ? { nombre, columnas: COLUMNAS_JEFA[tipoJefa], filas: [] } : null);
     if (!t) return null;
     const decodificar = decodificador(t.columnas);
     const iMes = t.columnas.map(normal).indexOf('mes');
+    const iSemana = t.columnas.map(normal).indexOf('semana');
+    const queda = (x: { fecha: number; valores: readonly (string | number | null)[] }) => !extra || (iSemana >= 0 && extra.semanas.size ? !extra.semanas.has(Number(x.valores[iSemana])) : !extra.dias.has(x.fecha));
     // Los bloques por mes (No Show MTD, SO MTD) solo traen el nombre del mes: es del año de los datos más recientes.
     let ultimo = 0;
     for (const x of transitos ?? []) if (x.fecha > ultimo) ultimo = x.fecha;
@@ -399,10 +439,10 @@ function datosBloque(nombre: string): DatosBloque | null {
     const anio = referencia.getUTCFullYear(), mesReferencia = referencia.getUTCMonth();
     d = {
       nombre, columnas: t.columnas,
-      filas: t.filas.map(x => {
+      filas: unir(t.filas.filter(queda).map((x): FilaBloque => {
         const m = iMes >= 0 ? MESES.indexOf(normal(String(x.valores[iMes] ?? '')) as (typeof MESES)[number]) : -1;
         return { fecha: x.fecha, mes: x.fecha > 0 ? mesDeDia(x.fecha) : m >= 0 ? `${m > mesReferencia ? anio - 1 : anio}-${String(m + 1).padStart(2, '0')}` : '', cd: decodificar(x.valores).cd, valores: x.valores, estilos: x.estilos };
-      }),
+      }), extra),
     };
   }
   bloques.set(nombre, d);

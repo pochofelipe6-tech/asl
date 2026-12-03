@@ -7,8 +7,11 @@ import type { ValorCelda } from './hoja-xml.ts';
 import { compartidos, hojasDelLibro, leerExcelInventario, leerPlantasExcel } from './inventario-excel.ts';
 import type { LecturaExcelInventario } from './inventario-excel.ts';
 import type { LecturaInventario } from './inventario.ts';
-import { COMPLEMENTOS, FORMATOS, identificarFormato, normal } from './formatos-carga.ts';
-import type { FormatoPedido, LecturaComplemento, TipoComplemento } from './formatos-carga.ts';
+import { COMPLEMENTOS, FORMATOS, esTablaJefa, identificarFormato, normal } from './formatos-carga.ts';
+import type { FormatoPedido, LecturaComplemento, LecturaTablaJefa, TipoComplemento } from './formatos-carga.ts';
+import { leerTablaJefa, ubicarPorContenido, ubicarTablasJefa } from './formato-tablas-jefa.ts';
+import type { UbicacionTabla } from './formato-tablas-jefa.ts';
+import { diaDeIso } from './t1.ts';
 import { convertirFilasPlantas, lecturaPlantas, sonFilasPlantas } from './formato-plantas.ts';
 import { convertirFilasTransitos, convertirListadoTransitos, esListadoTransitos, filasDeTexto, sonFilasTransitos } from './formato-transitos.ts';
 import type { ConversionPlantas, ReferenciasPlantas } from './formato-plantas.ts';
@@ -17,7 +20,9 @@ export type LecturaFormato =
   | { formato: 'zexi' | 'reporte'; lectura: LecturaExcelInventario }
   /** Plantas: con conversion cuando el archivo llegó distinto al formato original y se convirtió. */
   | { formato: 'plantas'; lectura: LecturaInventario; conversion?: ConversionPlantas }
-  | { formato: TipoComplemento; complemento: LecturaComplemento };
+  | { formato: TipoComplemento; complemento: LecturaComplemento }
+  /** Las tablas de la jefa que trae el archivo (ZLTIC, TMS CD, TMS Plantas, FRC Semanal): una o varias. */
+  | { formato: 'tablas_jefa'; tablas: LecturaTablaJefa[] };
 
 
 const NO_RECONOCIDO = `No reconozco este archivo. Carga de datos recibe estos formatos: ${FORMATOS.map(f => `«${f.archivo}»`).join(', ')}.`;
@@ -27,6 +32,8 @@ export interface OpcionesLectura {
   pedido?: FormatoPedido | null;
   /** Lo ya guardado, para completar los datos que le falten al archivo de Plantas (se pide solo si hace falta). */
   referencias?: () => Promise<ReferenciasPlantas | null>;
+  /** Día de referencia para ubicar las semanas de FRC Semanal (que no traen año); por defecto, hoy. */
+  hoy?: number;
 }
 
 /** Lee el archivo según su formato. alAvance recibe la fracción leída (0 a 1). */
@@ -64,13 +71,24 @@ export async function leerFormatoCarga(archivo: Blob, nombreArchivo: string, alA
     const parte = hojas.get(normal(c.hoja))!;
     return { formato, complemento: await leerComplemento(archivo, partes, parte, formato, alAvance) };
   }
-  // Sin hojas conocidas: el archivo de Plantas como llega (sin títulos, en «Hoja1»…), o el reporte «3.1» (su tabla
-  // dinámica del inventario), que también se puede subir.
+  // Sin hojas conocidas: las tablas de la jefa (por los títulos de sus columnas), el archivo de Plantas como llega (sin
+  // títulos, en «Hoja1»…), o el reporte «3.1» (su tabla dinámica del inventario), que también se puede subir.
   // Lo mismo con la hoja DATA del archivo de tránsitos (un viaje por fila): se convierte al resumen Llave → Total HL.
+  const tablas = await tablasJefa(archivo, partes, hojas, opciones, alAvance);
+  if (tablas) return { formato: 'tablas_jefa', tablas };
   const primera = [...hojas.values()][0];
   const muestra = primera ? await primerasFilas(archivo, partes, primera) : [];
   if (primera && (sonFilasTransitos(muestra) || esListadoTransitos(muestra))) return transitosConvertidos(archivo, partes, primera, opciones, alAvance);
   if (primera && (opciones.pedido === 'plantas' || sonFilasPlantas(muestra))) return plantasConvertidas(archivo, partes, primera, opciones, alAvance);
+  // Una tabla de la jefa sin títulos: se reconoce por el contenido, solo si se subió con su botón.
+  const pedido = opciones.pedido;
+  if (primera && pedido && esTablaJefa(pedido)) {
+    const u = ubicarPorContenido(muestra, pedido);
+    if (u) {
+      const l = leerTablaJefa(await todasLasFilas(archivo, partes, primera, columnasDe([u]), alAvance), u, diaReferencia(opciones), false);
+      if (l.dia.length) return { formato: 'tablas_jefa', tablas: [l] };
+    }
+  }
   try {
     return { formato: 'reporte', lectura: await leerExcelInventario(archivo, alAvance) };
   } catch {
@@ -110,6 +128,35 @@ async function primerasFilas(archivo: Blob, partes: Map<string, EntradaZip>, hoj
   const lector = new LectorHoja(textos, (_n, v) => { if (filas.length < 40) filas.push([...v]); }, 60);
   await recorrerTexto(archivo, hoja, t => { if (filas.length < 40) lector.agregar(t); });
   return filas;
+}
+
+/** Todas las filas de una hoja (hasta la columna «columnas»). */
+async function todasLasFilas(archivo: Blob, partes: Map<string, EntradaZip>, hoja: EntradaZip, columnas: number, alAvance?: (f: number) => void): Promise<ValorCelda[][]> {
+  const textos = await compartidos(archivo, partes);
+  const filas: ValorCelda[][] = [];
+  const lector = new LectorHoja(textos, (_n, v) => filas.push([...v]), columnas);
+  await recorrerTexto(archivo, hoja, (t, leidos) => { lector.agregar(t); alAvance?.(Math.min(1, leidos / Math.max(1, hoja.tamano))); });
+  return filas;
+}
+
+const columnasDe = (u: readonly UbicacionTabla[]) => Math.max(...u.flatMap(x => [x.periodo, x.llave, x.valor])) + 1;
+const diaReferencia = (o: OpcionesLectura) => o.hoy ?? diaDeIso(new Date().toISOString().slice(0, 10));
+
+/**
+ * Las tablas de la jefa del archivo, por los títulos de sus columnas, en cualquiera de sus hojas (en un libro grande,
+ * solo en la primera, para no leerlo entero). Si una tabla sale en dos hojas, vale la primera.
+ */
+async function tablasJefa(archivo: Blob, partes: Map<string, EntradaZip>, hojas: Map<string, EntradaZip>, opciones: OpcionesLectura, alAvance?: (f: number) => void): Promise<LecturaTablaJefa[] | null> {
+  const lista = [...hojas.values()];
+  const revisar = lista.reduce((t, h) => t + h.tamano, 0) <= 60e6 ? lista.slice(0, 12) : lista.slice(0, 1);
+  const halladas: LecturaTablaJefa[] = [];
+  for (const hoja of revisar) {
+    const ubicadas = ubicarTablasJefa(await primerasFilas(archivo, partes, hoja)).filter(u => !halladas.some(l => l.tipo === u.tipo));
+    if (!ubicadas.length) continue;
+    const filas = await todasLasFilas(archivo, partes, hoja, columnasDe(ubicadas), alAvance);
+    for (const u of ubicadas) { const l = leerTablaJefa(filas, u, diaReferencia(opciones), true); if (l.dia.length) halladas.push(l); }
+  }
+  return halladas.length ? halladas : null;
 }
 
 /** El archivo de Plantas como llega, convertido al formato original (formato-plantas.ts). */

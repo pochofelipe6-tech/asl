@@ -73,3 +73,15 @@ html:not([data-tema="claro"]) .cd-formato[data-estado="falta"] small{color:#ffd1
 .cd-rev-conversion{display:grid;gap:4px;margin:0;padding:10px 14px 10px 30px;border:1px solid var(--fm-borde);border-radius:12px;color:var(--fm-texto);font-size:13.5px;font-weight:600;line-height:1.45}
 .cd-rev-conversion li[data-tipo="aviso"]{color:#8a6600}
 html:not([data-tema="claro"]) .cd-rev-conversion li[data-tipo="aviso"]{color:#ffd100}
+/* Formatos de la jefa (Tránsito, Forecast Diario, TMS): en verde. Los que aún no se suben sueltos, atenuados. */
+.cd-formato-jefa{border-color:#16a34a99;background:#16a34a14;box-shadow:inset 4px 0 0 #16a34a}
+.cd-formato-jefa .cd-formato-num{background:#16a34a;color:#fff}
+.cd-formato-jefa[data-estado="falta"] .cd-formato-num{border-color:#16a34a;background:transparent;color:#16a34a}
+/* Ventana de revisión: qué se actualiza en el inventario. */
+.cd-rev-actualiza{margin-top:6px;font-size:13px}
+.cd-rev-comparar caption{caption-side:top;text-align:left;padding:0 0 6px;color:var(--fm-texto);font-weight:900}
+.cd-rev-comparar thead th[scope="colgroup"]{text-align:center;white-space:normal}
+.cd-rev-tabla .cd-rev-cambia{color:#ef4444;font-weight:900}
+.cd-rev-actualiza caption{caption-side:top;text-align:left;padding:0 0 6px;color:var(--fm-texto);font-weight:900}
+.cd-rev-actualiza tbody th{text-align:left;white-space:normal;min-width:160px}
+.cd-rev-actualiza td{white-space:normal}
