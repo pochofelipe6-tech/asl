@@ -1044,12 +1044,31 @@ function combinarColumnas(esquema, base, diasBase, nuevo, diasNuevo, porMes = fa
       const valor = valoresBase[i];
       if (valor === null || valor === void 0) continue;
       const etiqueta = etiquetasBase[indicesBase[i]];
-      if (!porEtiqueta.has(etiqueta)) porEtiqueta.set(etiqueta, valor);
+      let lista = porEtiqueta.get(etiqueta);
+      if (!lista) {
+        lista = [];
+        porEtiqueta.set(etiqueta, lista);
+      }
+      lista.push({ dia: diasBase[i], valor });
     }
+    for (const lista of porEtiqueta.values()) lista.sort((a, b) => a.dia - b.dia);
+    const vigentes = /* @__PURE__ */ new Map();
+    const vigente = (etiqueta, dia) => {
+      const clave4 = `${String(etiqueta)}\0${dia}`;
+      if (vigentes.has(clave4)) return vigentes.get(clave4);
+      const lista = porEtiqueta.get(etiqueta);
+      let elegido = lista?.[0]?.valor ?? null;
+      for (const x of lista ?? []) {
+        if (x.dia > dia) break;
+        elegido = x.valor;
+      }
+      vigentes.set(clave4, elegido);
+      return elegido;
+    };
     const etiquetasNuevo = nuevo[agrupador.lista];
     const indicesNuevo = nuevo[agrupador.indice];
     if (!etiquetasNuevo || !indicesNuevo) continue;
-    salida[campo] = elegidas.map(([fuente, fila]) => fuente === 0 ? valoresBase[fila] ?? null : porEtiqueta.get(etiquetasNuevo[indicesNuevo[fila]]) ?? null);
+    salida[campo] = elegidas.map(([fuente, fila, dia]) => fuente === 0 ? valoresBase[fila] ?? null : vigente(etiquetasNuevo[indicesNuevo[fila]], dia) ?? null);
   }
   for (const k of esquema.filas) if (presente(k) && salida[k] === void 0) salida[k] = elegidas.map(([f, i]) => columna(f, k)?.[i] ?? null);
   for (const g of grupos) {
@@ -1664,11 +1683,13 @@ var TIPOS_TABLA_JEFA = Object.keys(TABLAS_JEFA);
 var esTablaJefa = (tipo) => tipo in TABLAS_JEFA;
 var TIPOS_FOTO = [...TIPOS_COMPLEMENTO, ...TIPOS_TABLA_JEFA];
 var FORMATOS = [
-  { formato: "sap", archivo: "Inventario SAP (ZEXI)", que: "Inventario del d\xEDa de SAP: Fecha, Material, Descripci\xF3n Material, Ce., Alm., Libre Util, In control-cal, Bloqueado 1, Total General y UM. Viene en dos archivos (KOPPS y Bavaria): s\xFAbelos uno tras otro; ninguno borra lo del otro. La app calcula lo dem\xE1s", pedido: true },
-  ...TIPOS_TABLA_JEFA.map((t) => ({ formato: t, archivo: TABLAS_JEFA[t].archivo, que: TABLAS_JEFA[t].que, pedido: true, jefa: true })),
+  { formato: "sap", archivo: "Inventario SAP (ZEXI)", que: "Inventario del d\xEDa de SAP (archivo \xABZEXI\xBB): Material, Descripci\xF3n Material, Ce., Alm., Libre Util, In control-cal, Bloqueado 1, Total General y UM. Puede venir en uno o en dos archivos (KOPPS y Bavaria): ninguno borra lo del otro. La app calcula lo dem\xE1s. Con el mismo bot\xF3n se sube el de las plantas (\xABZEXI Plantas\xBB)", pedido: true },
+  // Las plantas se suben con el botón del inventario de SAP (la tarjeta «Inventario SAP» es la de los dos archivos).
+  { formato: "plantas", archivo: "2.1. Plantas", que: "Inventario de las plantas (pesta\xF1a Plantas): el archivo \xABZEXI Plantas\xBB de SAP o el 2.1" },
+  // El módulo Tránsito Regional Norte recibe las tres tablas operativas. FRC Semanal se sigue montando cada semana.
+  ...TIPOS_TABLA_JEFA.map((t) => ({ formato: t, archivo: TABLAS_JEFA[t].archivo, que: TABLAS_JEFA[t].que, pedido: t === "zltic" || t === "tms_cd" || t === "tms_plantas" || t === "frc_semanal", jefa: true })),
   { formato: "base_datos", archivo: "Base Datos", que: "Maestros que busca la hoja ZEXI: Fuente (Factor, CC, Canal, Categor\xEDa, Empaque), CDs (CD y Regional), Producci\xF3n SKUs y Semanas. No se pide: si cambia, se sube con cualquier bot\xF3n y la app la reconoce" },
   { formato: "zexi", archivo: "1.1. Datos ZEXI", que: "Inventario de todas las pesta\xF1as, hoja Tr\xE1nsitos y TD Unidades" },
-  { formato: "plantas", archivo: "2.1. Plantas", que: "Inventario de las plantas (pesta\xF1a Plantas)" },
   { formato: "transitos_llave", archivo: COMPLEMENTOS.transitos_llave.archivo, que: COMPLEMENTOS.transitos_llave.que },
   { formato: "capacidades", archivo: COMPLEMENTOS.capacidades.archivo, que: COMPLEMENTOS.capacidades.que },
   { formato: "inventario_fiscal", archivo: COMPLEMENTOS.inventario_fiscal.archivo, que: COMPLEMENTOS.inventario_fiscal.que },

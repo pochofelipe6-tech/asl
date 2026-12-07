@@ -151,7 +151,7 @@ export function recargarVistas(dia: number | null = null) {
 export function verFormato(formato: string) {
   const tabla = (TIPOS_TABLA_JEFA as readonly string[]).includes(formato) ? TABLAS_JEFA[formato as TipoTablaJefa].archivo : null;
   if (tabla) {
-    const g = GRUPOS.find(x => x.bloques.includes(tabla));
+    const g = gruposDisponibles().find(x => x.bloques.includes(tabla));
     if (g) grupoElegido = g.nombre;
     porDefecto.transitos = true;
   }
@@ -333,8 +333,9 @@ porId('cdZexiBuscar').addEventListener('input', () => { clearTimeout(esperaZexi)
 
 /** Los bloques de la hoja Tránsitos de a 2 o 3 por vista, en el orden del Excel (en vez de un botón por bloque). */
 const GRUPOS: readonly { nombre: string; bloques: readonly string[] }[] = [
-  { nombre: 'Tránsitos y TMS', bloques: [ZLTIC, 'TMS CD', 'TMS D+1'] },
-  { nombre: 'Otros datos operativos', bloques: ['FRC Semanal', 'TMS Plantas', 'DOI (Min, Máx, TGT)'] },
+  { nombre: 'ZLTIC', bloques: [ZLTIC] },
+  { nombre: 'TMS D+1', bloques: ['TMS D+1'] },
+  { nombre: 'Otros datos operativos', bloques: ['FRC Semanal', 'DOI (Min, Máx, TGT)'] },
   // Como en el Excel: las dos tablas de focos una al lado de la otra.
   { nombre: 'Focos', bloques: ['Focos', 'Focos SAI'] },
   // Arriba No Show MTD, SO MTD y Bajas YTD; debajo el detalle de portafolio (ancho, ocupa dos columnas) y su resumen.
@@ -459,7 +460,9 @@ function datosBloque(nombre: string): DatosBloque | null {
     // ZLTIC: Llave 2 (=Llave Tránsitos & Fecha), Fecha, Llave Tránsitos y Hl.
     if (!transitos && !extra) return null;
     const base = (transitos ?? []).filter(x => !extra?.dias.has(x.fecha)).map((x): FilaBloque => ({ fecha: x.fecha, mes: x.mes, cd: x.cd, valores: [`${x.centro}${x.codigo}${x.fecha}`, x.fecha, `${x.centro}${x.codigo}`, x.hl] }));
-    d = { nombre, columnas: COLUMNAS_JEFA.zltic, filas: unir(base, extra) };
+    // Cada día, de mayor a menor HL (como la jefa ordenaba el ZLTIC en el Excel).
+    const hl = (x: FilaBloque) => Number(x.valores[3]) || 0;
+    d = { nombre, columnas: COLUMNAS_JEFA.zltic, filas: unir(base, extra).sort((a, b) => a.fecha - b.fecha || hl(b) - hl(a)) };
   } else {
     const t = tablas?.find(x => x.nombre === nombre) ?? (extra && tipoJefa ? { nombre, columnas: COLUMNAS_JEFA[tipoJefa], filas: [] } : null);
     if (!t) return null;

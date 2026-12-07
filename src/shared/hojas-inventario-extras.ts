@@ -50,7 +50,9 @@ export function calcularExtras(t: TablaHoja, v: VistaTabla, ayuda: AyudaExtras):
     };
     for (const e of extras) {
       let x: Celda = null;
-      if (e === 'capacidad' || e === 'ocupacion') {
+      // Más abajo de donde llega la fórmula en la hoja, la celda está vacía.
+      if (typeof e !== 'string' && e.hasta !== undefined && i >= e.hasta) x = null;
+      else if (e === 'capacidad' || e === 'ocupacion') {
         const cap = f.tipo === 'hoja' ? ayuda.capacidad(etiqueta(i, 'CD')) : null;
         const total = totalHl ? f.celdas[totalHl.indice] : null;
         x = e === 'capacidad' ? cap : cap && typeof total === 'number' ? total / cap : null;

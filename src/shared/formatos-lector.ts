@@ -16,7 +16,7 @@ import { diaDeIso } from './t1.ts';
 import { convertirFilasPlantas, lecturaPlantas, sonFilasPlantas } from './formato-plantas.ts';
 import { convertirFilasTransitos, convertirListadoTransitos, esListadoTransitos, filasDeTexto, sonFilasTransitos } from './formato-transitos.ts';
 import type { ConversionPlantas, ReferenciasPlantas } from './formato-plantas.ts';
-import { leerSap, ubicarSap, ubicarSapSinTitulos } from './formato-sap.ts';
+import { esSapDePlantas, leerSap, ubicarSap, ubicarSapSinTitulos } from './formato-sap.ts';
 import type { LecturaSap } from './formato-sap.ts';
 import { HOJAS_BASE_DATOS, leerBaseDatos } from './base-datos.ts';
 import type { LecturaBaseDatos } from './base-datos.ts';
@@ -24,6 +24,8 @@ import type { LecturaBaseDatos } from './base-datos.ts';
 export type LecturaFormato =
   /** El inventario de SAP (columnas A a J de la hoja ZEXI): las demás columnas se calculan al revisar (formato-sap.ts). */
   | { formato: 'sap'; sap: LecturaSap }
+  /** El inventario de las plantas de SAP (archivo «ZEXI Plantas»): se arma el del 2.1 al revisar, con el día elegido. */
+  | { formato: 'plantas_sap'; sap: LecturaSap }
   /** Base Datos: todas sus hojas (base-datos.ts). */
   | { formato: 'base_datos'; base: LecturaBaseDatos }
   | { formato: 'zexi' | 'reporte'; lectura: LecturaExcelInventario }
@@ -31,7 +33,7 @@ export type LecturaFormato =
   | { formato: 'plantas'; lectura: LecturaInventario; conversion?: ConversionPlantas }
   | { formato: TipoComplemento; complemento: LecturaComplemento }
   /** Las tablas de la jefa que trae el archivo (ZLTIC, TMS CD, TMS Plantas, FRC Semanal): una o varias. */
-  | { formato: 'tablas_jefa'; tablas: LecturaTablaJefa[] };
+  | { formato: 'tablas_jefa'; tablas: LecturaTablaJefa[]; datosRegional?: readonly (readonly ValorCelda[])[] };
 
 
 const NO_RECONOCIDO = `No reconozco este archivo. Carga de datos recibe estos formatos: ${FORMATOS.map(f => `«${f.archivo}»`).join(', ')}.`;
@@ -54,11 +56,11 @@ export async function leerFormatoCarga(archivo: Blob, nombreArchivo: string, alA
     const datos = await archivo.arrayBuffer();
     const filas: ValorCelda[][] = esXlsOHtml(datos) ? filasConXlsx(datos) : filasDeTexto(datos);
     alAvance?.(1);
-    if (esListadoTransitos(filas)) return { formato: 'transitos_llave', complemento: convertirListadoTransitos(filas, (await opciones.referencias?.().catch(() => null)) ?? null) };
+    if (esListadoTransitos(filas)) return zlticDeListado(convertirListadoTransitos(filas, (await opciones.referencias?.().catch(() => null)) ?? null));
     const u = ubicarSap(filas) ?? (opciones.pedido === 'sap' ? ubicarSapSinTitulos(filas) : null);
     if (u) {
       const sap = leerSap(filas, u);
-      if (sap.filas.length) return { formato: 'sap', sap };
+      if (sap.filas.length) return sapLeido(sap);
       throw new Error('El archivo tiene los títulos de SAP (Material, Ce., Alm., Libre Util, UM…) pero ninguna fila con material y centro.');
     }
     throw new Error(`El archivo no es un Excel (.xlsx) ni un listado de SAP que la app conozca. ${NO_RECONOCIDO}`);
@@ -76,7 +78,7 @@ export async function leerFormatoCarga(archivo: Blob, nombreArchivo: string, alA
     if (hoja && u) {
       const sap = leerSap(await todasLasFilas(archivo, partes, hoja, Math.max(...Object.values(u.col)) + 1, alAvance), u);
       if (!sap.filas.length) throw new Error('El archivo tiene los títulos de SAP (Material, Ce., Alm., Libre Util, UM…) pero ninguna fila con material y centro.');
-      return { formato: 'sap', sap };
+      return sapLeido(sap);
     }
   }
   // El 2.1 en su formato original (hoja ZEXI con títulos) se lee tal cual; si llega distinto, se convierte.
@@ -150,6 +152,23 @@ async function leerComplemento(archivo: Blob, partes: Map<string, EntradaZip>, p
   await recorrerTexto(archivo, parte, (trozo, leidos) => { lector.agregar(trozo); alAvance?.(Math.min(1, leidos / Math.max(1, parte.tamano))); });
   if (!r.valores.length) throw new Error(`La hoja «${c.hoja}» del archivo «${c.archivo}» no trae datos en las columnas ${c.columnas}.`);
   return r;
+}
+
+/** El inventario de SAP: el de la Regional (hoja ZEXI) o, si solo trae plantas, el de las plantas (2.1). */
+const sapLeido = (sap: LecturaSap): LecturaFormato => (esSapDePlantas(sap) ? { formato: 'plantas_sap', sap } : { formato: 'sap', sap });
+
+/**
+ * El listado de SAP de tránsitos (archivo «Tran», transacción ZLTIC) es la tabla ZLTIC de la hoja Tránsitos: la llave
+ * (Ce. destino + material) con sus HL en tránsito. No trae el día del ZLTIC: se elige al revisar.
+ */
+function zlticDeListado(c: LecturaComplemento): LecturaFormato {
+  if (!c.valores.length) throw new Error('El listado de tránsitos de SAP no trae viajes (material, cantidad y destino).');
+  const dia = c.conversion?.fechaListado ?? 0;
+  const tabla: LecturaTablaJefa = {
+    tipo: 'zltic', dia: c.valores.map(() => dia), clave: c.valores.map(x => x.clave), valor: c.valores.map(x => x.valor),
+    repetidas: 0, descartadas: c.conversion?.descartadas ?? 0, enCero: 0, conTitulos: true, listado: c.conversion,
+  };
+  return { formato: 'tablas_jefa', tablas: [tabla] };
 }
 
 /** Excel viejo (.xls binario) o una tabla HTML guardada como .xls (así exporta SAP a veces). */
@@ -228,7 +247,14 @@ async function transitosConvertidos(archivo: Blob, partes: Map<string, EntradaZi
   const lector = new LectorHoja(textos, (_n, v) => filas.push([...v]), 40);
   await recorrerTexto(archivo, hoja, (t, leidos) => { lector.agregar(t); alAvance?.(Math.min(1, leidos / Math.max(1, hoja.tamano))); });
   const referencias = (await opciones.referencias?.().catch(() => null)) ?? null;
-  const complemento = esListadoTransitos(filas) ? convertirListadoTransitos(filas, referencias) : convertirFilasTransitos(filas, referencias);
+  if (esListadoTransitos(filas)) return zlticDeListado(convertirListadoTransitos(filas, referencias));
+  const complemento = convertirFilasTransitos(filas, referencias);
   if (!complemento.valores.length) throw new Error('El archivo no tiene viajes con el formato de tránsitos (llave, material, cantidad, Ce. destino…).');
-  return { formato: 'transitos_llave', complemento };
+  const conversion = complemento.conversion!;
+  const zltic: LecturaTablaJefa = {
+    tipo: 'zltic', dia: Array(complemento.valores.length).fill(0), clave: complemento.valores.map(x => x.clave), valor: complemento.valores.map(x => x.valor),
+    repetidas: 0, descartadas: conversion.descartadas, enCero: 0, conTitulos: false,
+    listado: { ...conversion, origen: 'data', fechaListado: null },
+  };
+  return { formato: 'tablas_jefa', tablas: [zltic], datosRegional: filas };
 }

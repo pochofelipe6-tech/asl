@@ -31,7 +31,10 @@ export interface Esquema {
   grupos?: readonly string[];
   /** Columna con índices → lista de valores a la que apuntan (p. ej. placa → placas). */
   indices?: Readonly<Record<string, string>>;
-  /** Copia metadatos agrupados por índice cuando la carga nueva no trae esa columna. */
+  /**
+   * Copia metadatos agrupados por índice cuando la carga nueva no trae esa columna: a cada fila nueva, el valor de su
+   * etiqueta (p. ej. su CD) del último día guardado que no es posterior al suyo.
+   */
   conservarSiFalta?: Readonly<Record<string, { indice: string; lista: string }>>;
 }
 
@@ -80,19 +83,34 @@ export function combinarColumnas(esquema: Esquema, base: Columnas, diasBase: rea
     const indicesBase = base[agrupador.indice] as number[] | undefined;
     const valoresBase = base[campo] as unknown[];
     if (!etiquetasBase || !indicesBase) continue;
-    const porEtiqueta = new Map<unknown, unknown>();
+    // Los valores guardados de cada etiqueta (p. ej. cada CD) con su día, de lo más viejo a lo más nuevo.
+    const porEtiqueta = new Map<unknown, { dia: number; valor: unknown }[]>();
     for (let i = 0; i < valoresBase.length; i++) {
       const valor = valoresBase[i];
       if (valor === null || valor === undefined) continue;
       const etiqueta = etiquetasBase[indicesBase[i]];
-      if (!porEtiqueta.has(etiqueta)) porEtiqueta.set(etiqueta, valor);
+      let lista = porEtiqueta.get(etiqueta);
+      if (!lista) { lista = []; porEtiqueta.set(etiqueta, lista); }
+      lista.push({ dia: diasBase[i], valor });
     }
+    for (const lista of porEtiqueta.values()) lista.sort((a, b) => a.dia - b.dia);
+    // El que valía ese día: el del último día guardado que no es posterior (si no hay ninguno, el primero después).
+    const vigentes = new Map<string, unknown>();
+    const vigente = (etiqueta: unknown, dia: number) => {
+      const clave = `${String(etiqueta)}\u0000${dia}`;
+      if (vigentes.has(clave)) return vigentes.get(clave);
+      const lista = porEtiqueta.get(etiqueta);
+      let elegido: unknown = lista?.[0]?.valor ?? null;
+      for (const x of lista ?? []) { if (x.dia > dia) break; elegido = x.valor; }
+      vigentes.set(clave, elegido);
+      return elegido;
+    };
     const etiquetasNuevo = nuevo[agrupador.lista] as unknown[] | undefined;
     const indicesNuevo = nuevo[agrupador.indice] as number[] | undefined;
     if (!etiquetasNuevo || !indicesNuevo) continue;
-    (salida as Record<string, unknown>)[campo] = elegidas.map(([fuente, fila]) => fuente === 0
+    (salida as Record<string, unknown>)[campo] = elegidas.map(([fuente, fila, dia]) => fuente === 0
       ? valoresBase[fila] ?? null
-      : porEtiqueta.get(etiquetasNuevo[indicesNuevo[fila]]) ?? null);
+      : vigente(etiquetasNuevo[indicesNuevo[fila]], dia) ?? null);
   }
   for (const k of esquema.filas) if (presente(k) && salida[k] === undefined) salida[k] = elegidas.map(([f, i]) => columna(f, k)?.[i] ?? null);
   for (const g of grupos) {

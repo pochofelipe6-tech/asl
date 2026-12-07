@@ -184,24 +184,46 @@ test('el listado de SAP de tránsitos (texto UTF-16 con extensión .XLS) se conv
     '',
     'MATERIAL\t\tDESCRIPCION\t\t\t\tNo ENTREGA\tPOS\tFECHA S.M.\tFACTURA\t\tDESTINO\tALM\t\tOrigen\tLOTE\t\tCANTIDAD\tUMB\tNo PEDIDO\tALM\tDestino\tPlaca',
     '',
+    '99999\t\tNuevo 1.5LX 6\t\t\t\t8923672728\t010\t02.12.2026\t4701261546\t\tIAV12\tAG01\t\tAG28\tCV\t          60.000\t\tUN\t4306940184\tAV12\t1240\tPPK416',
     '1428\t\tPoker Lta 330cc X 6\t\t\t\t8922564919\t010\t22.11.2026\t4701260829\t\tIAV29\tAG01\t\tAG28\tAG\t      11,520.000\t\tUN\t4306920711\tAV29\t2940\tLJU240',
     '1428\t\tPoker Lta 330cc X 6\t\t\t\t8923661431\t010\t01.12.2026\t4701261534\t\tIAV29\tAG01\t\tAG28\tTO\t      25,920.000\t\tUN\t4306939999\tAV29\t2940\tLPY432',
     '',
     '31\t\tClub Col Brr 30L X 1\t\t\t\t8923672727\t070\t01.12.2026\t4701261545\t\tIAV12\tAG01\t\tAG28\tCV\t         270.000\t\tL\t4306940183\tAV12\t1240\tPPK415',
-    '99999\t\tNuevo 1.5LX 6\t\t\t\t8923672728\t010\t02.12.2026\t4701261546\t\tIAV12\tAG01\t\tAG28\tCV\t          60.000\t\tUN\t4306940184\tAV12\t1240\tPPK416',
   ];
   const texto = '﻿' + lineas.join('\r\n');
   const bytes = new Uint8Array(texto.length * 2);
   for (let i = 0; i < texto.length; i++) { bytes[2 * i] = texto.charCodeAt(i) & 0xff; bytes[2 * i + 1] = texto.charCodeAt(i) >> 8; }
   const l = await leerFormatoCarga(new Blob([bytes]), 'Tran 02 Dic.XLS', undefined, { referencias: async () => ({ materiales: { 1428: { cc: 330 }, 31: { cc: 30000 } }, centros: {} }) });
-  assert.ok('complemento' in l && l.formato === 'transitos_llave');
-  const c = l.complemento;
-  assert.deepEqual(c.valores.map(x => [x.clave, Math.round(x.valor * 1e6) / 1e6]), [['AV291428', 123.552], ['AV1231', 2.7], ['AV1299999', 0.9]], 'IAV29 → AV29; litros ÷ 30 × CC; el CC nuevo sale de la descripción (1.5L)');
-  assert.equal(c.fechaArchivo, 46358, 'la fecha del listado');
-  assert.equal(c.conversion?.origen, 'sap');
-  assert.equal(c.conversion?.filas, 4);
-  assert.deepEqual(c.conversion?.completadas, { 'CC (de la descripción)': 1 });
+  // El listado de SAP (transacción ZLTIC) es la tabla ZLTIC de la hoja Tránsitos, del día del encabezado.
+  assert.ok(l.formato === 'tablas_jefa' && l.tablas.length === 1 && l.tablas[0].tipo === 'zltic');
+  const t = l.tablas[0];
+  assert.deepEqual(t.clave.map((k, i) => [k, Math.round(t.valor[i] * 1e6) / 1e6]), [['AV291428', 123.552], ['AV1231', 2.7], ['AV1299999', 0.9]], 'IAV29 → AV29; litros ÷ 30 × CC; el CC nuevo sale de la descripción (1.5L); de mayor a menor HL aunque el archivo traiga primero la más pequeña');
+  assert.deepEqual(t.dia, [46358, 46358, 46358], 'la fecha del listado');
+  assert.equal(t.listado?.origen, 'sap');
+  assert.equal(t.listado?.filas, 4);
+  assert.deepEqual(t.listado?.completadas, { 'CC (de la descripción)': 1 });
+  assert.deepEqual(t.listado?.fechas, [46348, 46357, 46358], 'FECHA S.M. de los viajes');
   await assert.rejects(() => leerFormatoCarga(new Blob(['hola\tmundo']), 'otro.txt'), /no es un Excel/);
+});
+
+test('el listado «Tran» sin encabezado de SAP, con «FECHA S/M/» y cantidades con punto de miles («6.912»), es el ZLTIC', async () => {
+  const lineas = [
+    'MATERIAL\tDESCRIPCION\tNo ENTREGA\tFECHA S/M/\tFACTURA\tDESTINO\tALM\tOrigen\tLOTE\tCANTIDAD\tUMB\tNo PEDIDO\tALM\tDestino\tPlaca',
+    '2222\tPony Malta Pet 330cc X 24\t8922240001\t20/11/2026\t4701260648\tIAV39\tAG01\tAG28\tAG\t6.912\tUN\t4306916134\tAV39\t3940\tQZU324',
+    '2222\tPony Malta Pet 330cc X 24\t8922240002\t04/12/2026\t4701260649\tIAV39\tAG01\tAG28\tAG\t1.584\tUN\t4306916135\tAV39\t3940\tQZU325',
+    '23269\tSTELLA ARTOIS BARRIL 30L X1\t6110406548\t04/12/2026\t\tIAV40\tUN01\tUN28\tCV\t1.080\tL\t4306946068\tAV40\t4040\tSNO999',
+    '9508\tCoronita NR 210cc X 6\t8922641974\t23/11/2026\t8848019304\tIAV29\tBA28\tCA28\tCA\t720\tUN\t4306922871\tAV29\t2940\tNUV372',
+  ];
+  const texto = '﻿' + lineas.join('\r\n');
+  const bytes = new Uint8Array(texto.length * 2);
+  for (let i = 0; i < texto.length; i++) { bytes[2 * i] = texto.charCodeAt(i) & 0xff; bytes[2 * i + 1] = texto.charCodeAt(i) >> 8; }
+  // Con cualquier botón: se reconoce por su contenido.
+  const l = await leerFormatoCarga(new Blob([bytes]), 'Tran 04 Dic.XLS', undefined, { pedido: 'sap', referencias: async () => ({ materiales: { 2222: { cc: 330 }, 23269: { cc: 30000 }, 9508: { cc: 210 } }, centros: {} }) });
+  assert.ok(l.formato === 'tablas_jefa' && l.tablas[0].tipo === 'zltic');
+  const t = l.tablas[0];
+  assert.deepEqual(t.clave.map((k, i) => [k, Math.round(t.valor[i] * 1e6) / 1e6]), [['AV392222', (6912 + 1584) * 0.0033], ['AV4023269', 1080 / 30 * 0.3], ['AV299508', 720 * 0.0021]].map(([k, v]) => [k, Math.round((v as number) * 1e6) / 1e6]), '«6.912» son 6912 unidades');
+  assert.deepEqual(t.dia, [0, 0, 0], 'sin encabezado no trae el día del ZLTIC: se elige al revisar');
+  assert.deepEqual(t.listado?.fechas, [46346, 46349, 46360], 'la fecha de cada viaje (FECHA S/M/)');
 });
 
 test('los tránsitos por llave que trae el reporte 3.1 en su día no se cambian por la foto', () => {

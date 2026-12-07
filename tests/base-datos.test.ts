@@ -75,9 +75,9 @@ test('el inventario de SAP toma de Base Datos los datos de cada material y centr
   const r = calcularZexiSap(sap, { guardado: null, tablas: null, zltic: null, jefa: {}, baseDatos: await leer() });
   assert.equal(r.baseDatos, true);
   const filas = filasInventario(r.lectura.columnas);
-  assert.equal(filas.length, 3, 'AV50 es de otra regional');
+  assert.equal(filas.length, 2, 'AV50 es de otra regional y 777 no está en Fuente');
   assert.deepEqual(r.fuera, [{ centro: 'AV50', filas: 1 }]);
-  const [poker, barril, nuevo] = filas;
+  const [poker, barril] = filas;
   assert.equal(poker.cd, 'Valledupar');
   assert.equal(poker.canal, 'Trad');
   assert.equal(poker.zexi.factor, 6);
@@ -86,8 +86,9 @@ test('el inventario de SAP toma de Base Datos los datos de cada material y centr
   assert.equal(barril.zexi.brr, 30);
   assert.ok(Math.abs(barril.piso - 2 * 50000 / 100000) < 1e-9);
   assert.equal(barril.zexi.produccion, '0', 'si no está en Producción SKUs, 0 (SI.ERROR)');
-  assert.equal(nuevo.piso, 0, 'un material que no está en Fuente ni guardado queda en 0 HL');
-  assert.deepEqual(r.nuevos.map(n => n.material), ['777']);
+  // Como la hoja ZEXI del Excel (que nunca trae productos fuera de Fuente: licores y otros que SAP sí trae).
+  assert.deepEqual(r.sinFuente, [{ material: '777', descripcion: '', filas: 1 }], 'un material que no está en Fuente no se monta');
+  assert.deepEqual(r.nuevos, []);
 });
 
 test('KOPPS y Bavaria en archivos distintos: cada uno reemplaza solo los centros de su sociedad en su día', async () => {

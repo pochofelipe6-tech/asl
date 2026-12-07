@@ -143,3 +143,15 @@ test('solo los días elegidos, y dos cargas se juntan día por día como en el s
   const r = calcularInventario(filasInventario(juntos), { dia: d('2026-11-30') });
   cerca(r.ocupacion.porCd[0].piso, 30 + 1 + 1 + 18.4 + 1);
 });
+
+test('una carga sin Preventa toma, por CD, el último valor guardado que no es posterior a su día', () => {
+  const esquema = { filas: ['fecha', 'preventa'], indices: { cd: 'cds' }, conservarSiFalta: { preventa: { indice: 'cd', lista: 'cds' } } };
+  // Guardado: el CD A con 1, 2 y 3 los días 10, 20 y 30; el CD B con 9 el día 10.
+  const base = { tipo: 'x', version: 1, fecha: [10, 20, 30, 10], cd: [0, 0, 0, 1], cds: ['A', 'B'], preventa: [1, 2, 3, 9] };
+  // Nuevo, sin Preventa: A el 5 (antes de todo), A y B el 25, A el 40.
+  const nuevo = { tipo: 'x', version: 1, fecha: [5, 25, 25, 40], cd: [0, 0, 1, 0], cds: ['A', 'B'] };
+  const juntos = combinarColumnas(esquema, base, base.fecha, nuevo, nuevo.fecha);
+  assert.deepEqual(juntos.fecha, [5, 10, 10, 20, 25, 25, 30, 40]);
+  // El 25, A vale lo del 20 (no lo más viejo); antes del primer día, el primero guardado; después del último, el último.
+  assert.deepEqual(juntos.preventa, [1, 1, 9, 2, 2, 9, 3, 3]);
+});

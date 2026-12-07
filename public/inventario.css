@@ -386,3 +386,7 @@ html:not([data-tema="claro"]) .oc-tabla td.oc-inv:not(.oc-inv-pasado,.oc-inv-hoy
 .in-hoja-tablas.in-varias{display:block;columns:2 520px;column-gap:24px}
 .in-hoja-tablas.in-varias>.in-tabla-hoja{width:100%;margin:0 0 22px;break-inside:avoid}
 .in-tabla-hoja .cd-bloque-cabeza h4{margin:0;padding:0 2px;color:#172033;font-size:14.5px;font-weight:900}
+/* Entrada de las tablas (entrada-tablas.ts): el brillo amarillo que cruza cada tabla al llegar. Solo mientras pasa. */
+.in-brillando{position:relative;overflow:hidden;overflow:clip}
+.in-brillo{position:absolute;inset:0 auto 0 0;z-index:6;width:18%;pointer-events:none;background:linear-gradient(100deg,transparent 0%,rgb(255 214 0 / 0) 18%,rgb(255 214 0 / .22) 40%,rgb(255 255 255 / .5) 50%,rgb(255 214 0 / .22) 60%,transparent 82%);transform:translateX(-110%)}
+@media(prefers-reduced-motion:reduce){.in-brillo{display:none}}

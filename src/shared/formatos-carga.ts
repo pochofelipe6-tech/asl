@@ -116,11 +116,13 @@ interface DefinicionFormato<F extends string> {
 }
 /** Los formatos que reconoce Carga de datos, en su orden. */
 export const FORMATOS: readonly DefinicionFormato<FormatoPedido>[] = [
-  { formato: 'sap', archivo: 'Inventario SAP (ZEXI)', que: 'Inventario del día de SAP: Fecha, Material, Descripción Material, Ce., Alm., Libre Util, In control-cal, Bloqueado 1, Total General y UM. Viene en dos archivos (KOPPS y Bavaria): súbelos uno tras otro; ninguno borra lo del otro. La app calcula lo demás', pedido: true },
-  ...TIPOS_TABLA_JEFA.map(t => ({ formato: t, archivo: TABLAS_JEFA[t].archivo, que: TABLAS_JEFA[t].que, pedido: true, jefa: true })),
+  { formato: 'sap', archivo: 'Inventario SAP (ZEXI)', que: 'Inventario del día de SAP (archivo «ZEXI»): Material, Descripción Material, Ce., Alm., Libre Util, In control-cal, Bloqueado 1, Total General y UM. Puede venir en uno o en dos archivos (KOPPS y Bavaria): ninguno borra lo del otro. La app calcula lo demás. Con el mismo botón se sube el de las plantas («ZEXI Plantas»)', pedido: true },
+  // Las plantas se suben con el botón del inventario de SAP (la tarjeta «Inventario SAP» es la de los dos archivos).
+  { formato: 'plantas', archivo: '2.1. Plantas', que: 'Inventario de las plantas (pestaña Plantas): el archivo «ZEXI Plantas» de SAP o el 2.1' },
+  // El módulo Tránsito Regional Norte recibe las tres tablas operativas. FRC Semanal se sigue montando cada semana.
+  ...TIPOS_TABLA_JEFA.map(t => ({ formato: t, archivo: TABLAS_JEFA[t].archivo, que: TABLAS_JEFA[t].que, pedido: t === 'zltic' || t === 'tms_cd' || t === 'tms_plantas' || t === 'frc_semanal', jefa: true })),
   { formato: 'base_datos', archivo: 'Base Datos', que: 'Maestros que busca la hoja ZEXI: Fuente (Factor, CC, Canal, Categoría, Empaque), CDs (CD y Regional), Producción SKUs y Semanas. No se pide: si cambia, se sube con cualquier botón y la app la reconoce' },
   { formato: 'zexi', archivo: '1.1. Datos ZEXI', que: 'Inventario de todas las pestañas, hoja Tránsitos y TD Unidades' },
-  { formato: 'plantas', archivo: '2.1. Plantas', que: 'Inventario de las plantas (pestaña Plantas)' },
   { formato: 'transitos_llave', archivo: COMPLEMENTOS.transitos_llave.archivo, que: COMPLEMENTOS.transitos_llave.que },
   { formato: 'capacidades', archivo: COMPLEMENTOS.capacidades.archivo, que: COMPLEMENTOS.capacidades.que },
   { formato: 'inventario_fiscal', archivo: COMPLEMENTOS.inventario_fiscal.archivo, que: COMPLEMENTOS.inventario_fiscal.que },
@@ -152,6 +154,8 @@ export interface LecturaComplemento {
     fechas: number[];
     /** De dónde se convirtió: la hoja DATA del archivo 4 o el listado de SAP. */
     origen: 'data' | 'sap';
+    /** La fecha del encabezado del listado de SAP («FECHA : 02.12.2026»), si la trae. */
+    fechaListado?: number | null;
   };
 }
 
@@ -170,6 +174,11 @@ export interface LecturaTablaJefa {
   enCero: number;
   /** Si el archivo traía los títulos de la tabla (si no, se reconoció por el contenido). */
   conTitulos: boolean;
+  /**
+   * ZLTIC armado del listado de SAP de tránsitos (archivo «Tran»): trae los viajes en tránsito, no la fecha del ZLTIC.
+   * El día se elige al revisar (por defecto, el del encabezado del listado o hoy) y se pone en todas sus filas.
+   */
+  listado?: NonNullable<LecturaComplemento['conversion']>;
 }
 
 export const normal = (s: unknown) => String(s ?? '').normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/\s+/g, ' ').trim().toLowerCase();

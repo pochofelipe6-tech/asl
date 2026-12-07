@@ -14,6 +14,7 @@ import { HOJAS } from '../shared/hojas-inventario-definiciones';
 import { calcularPivote, claveItem, compararItems, dimension, normal } from '../shared/pivote';
 import type { Dato } from '../shared/pivote';
 import { tablaDinamica, tablaFija } from './inventario-hojas';
+import { detenerEntrada, entradaTablas } from './entrada-tablas';
 import { crearMulti as crearMultiHoja } from './inventario-ui';
 import type { Multi } from './inventario-ui';
 import { aplicarComplementos } from '../shared/formatos-carga';
@@ -347,10 +348,18 @@ function pintarOcupacion(r: ResultadoInventario) {
 
 // ---------- Pintar ----------
 
-function pintarPestana() {
+/**
+ * Con «animar», las tablas entran con su animación (al cargar, al cambiar filtros o de pestaña). Sin ella (al escribir
+ * en una celda o al buscar) se repintan quietas.
+ */
+function pintarPestana(animar = false) {
   ocultarTip();
-  if (pestana === 'ocupacion') { if (resultado) pintarOcupacion(resultado); }
-  else pintarHoja();
+  if (pestana === 'ocupacion') {
+    if (!resultado) return;
+    pintarOcupacion(resultado);
+    if (animar) entradaTablas([...porId('inPanelOcupacion').querySelectorAll<HTMLElement>('.oc-bloque')]);
+    else detenerEntrada();
+  } else pintarHoja(animar);
 }
 function pintarResumen(r: ResultadoInventario) {
   const cds = r.ocupacion.porCd.length;
@@ -379,7 +388,7 @@ function recalcular() {
   try {
     resultado = calcularInventario(filas, { dia: filtro.dia, cds: cdsParaCalculo(), canales: filtro.canales, categorias: filtro.categorias });
     pintarResumen(resultado);
-    pintarPestana();
+    pintarPestana(true);
   } catch (error) {
     resumenTexto.dataset.tipo = 'error';
     resumenTexto.textContent = `No se pudo calcular: ${(error as Error).message}`;
@@ -418,7 +427,7 @@ function elegirPestana(p: Pestana, foco = false) {
   if (!panel.hidden) panel.setAttribute('aria-labelledby', botones.get(pestana)!.id);
   if (foco) botones.get(pestana)!.focus();
   history.replaceState(history.state, '', pestana === 'ocupacion' ? location.pathname : `#${enlace(pestana)}`);
-  pintarPestana();
+  pintarPestana(true);
 }
 // Con flechas del teclado, como pide el patrón de pestañas.
 for (const [p, boton] of botones) {
@@ -495,7 +504,7 @@ function cambiarSegmentador(hoja: HojaInventario, campo: string, lista: string[]
     e.Fecha = dentro.length ? dentro : ultima ? [ultima] : [];
     tocados.add('Fecha');
   }
-  pintarHoja();
+  pintarHoja(true);
 }
 const textoItem = (d: Dato, campo: string) => (d === '' ? '(en blanco)' : typeof d === 'number' && normal(campo) === 'fecha' ? fecha(d) : normal(campo) === 'mes' ? String(d).replace(/^./, c => c.toUpperCase()) : String(d));
 
@@ -526,7 +535,7 @@ function segmentadoresHoja(hoja: HojaInventario, e: Record<string, string[]>) {
     m.llenar(items.map(d => ({ valor: claveItem(d), texto: textoItem(d, m.campo) })), e[m.campo] ?? [], 'Todos');
   }
 }
-function pintarHoja() {
+function pintarHoja(animar = false) {
   const hoja = HOJAS.find(h => h.nombre === pestana);
   if (!hoja || !filas) return;
   const fuente = fuenteDe(hoja);
@@ -563,6 +572,8 @@ function pintarHoja() {
       transitos: llave => (transitos.size ? transitos.get(llave) ?? 0 : null),
     });
   }), ...(hoja.fijas ?? []).map(tablaFija));
+  if (animar) entradaTablas([...porId('inHojaTablas').children] as HTMLElement[]);
+  else detenerEntrada();
 }
 /** Los segmentadores conectados a la tabla con lo elegido en su hoja (en el Excel no todos llegan a todas las tablas). */
 function filtrosDeTabla(hoja: HojaInventario, t: TablaHoja): Record<string, readonly Dato[]> {
@@ -596,7 +607,7 @@ function mapaDeTabla(b: { hoja: string; tabla: string; valor: string; llave: str
   return m;
 }
 let esperaHoja = 0;
-porId('inHojaBuscar').addEventListener('input', () => { clearTimeout(esperaHoja); esperaHoja = window.setTimeout(pintarHoja, 200); });
+porId('inHojaBuscar').addEventListener('input', () => { clearTimeout(esperaHoja); esperaHoja = window.setTimeout(() => pintarHoja(), 200); });
 
 // ---------- Filtros ----------
 

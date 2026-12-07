@@ -81,7 +81,14 @@ export interface TablaHoja {
  */
 export type ExtraTabla =
   | 'capacidad' | 'ocupacion' | 'variacionPiso' | `copia:${string}`
-  | ({ titulo: string; col: string; formato?: string } & (
+  | ({
+    titulo: string; col: string; formato?: string;
+    /**
+     * Filas de datos (desde la primera) que tienen la fórmula en la hoja, cuando no llega al final de la tabla (la tabla
+     * creció y no se arrastró): las de más abajo quedan vacías, como en el Excel.
+     */
+    hasta?: number;
+  } & (
     | { buscar: { hoja: string; tabla: string; valor: string; llave: string; clave: string } }
     | { transitos: string }
     | { formula: string }

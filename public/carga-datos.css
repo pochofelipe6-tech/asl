@@ -12,6 +12,10 @@
 /* Barra de avance con medida (mientras se lee el Excel): deja de ir y venir y muestra cuánto lleva. */
 .cd-progreso.cd-medida .t1-progreso-barra i{left:0;width:var(--cd-avance,0%);animation:none;transform:none;transition:width .2s ease}
 .cd-progreso .cd-barra{width:140px}
+/* Aviso: se guardó, pero algo no quedó (p. ej. el Tran no trae TMS CD ni TMS Plantas) o se canceló. */
+.cd-progreso[data-tipo="aviso"]{border-color:#e0a800;background:#ffd1001f;color:var(--t1-texto)}
+.cd-progreso[data-tipo="aviso"] .t1-progreso-barra{display:none}
+.cd-progreso[data-tipo="aviso"]::before{content:'!';display:grid;place-items:center;flex:none;width:22px;height:22px;border-radius:50%;background:#e0a800;color:#111;font-weight:900}
 .cd-ayuda{display:grid;gap:4px;margin:0;padding-left:18px;color:var(--t1-suave);font-size:13px;font-weight:600;line-height:1.45}
 .cd-sub{margin:6px 0 0;font-size:14px;font-weight:900}
 .cd-vacio{margin:0;color:var(--t1-suave);font-size:13.5px;font-weight:600}
@@ -63,10 +67,6 @@
 .cd-formato:hover{transform:translateY(-2px);box-shadow:var(--t1-sombra)}
 .cd-formato[data-estado="ok"]{--cd-fondo:#fff7d6;border-color:#ffd100;box-shadow:0 0 0 1px #ffd100}
 html:not([data-tema="claro"]) .cd-formato[data-estado="ok"]{--cd-fondo:#2a2408}
-/* FRC Semanal: si ya está el de la semana, la tarjeta queda en salmón toda la semana. */
-.cd-formato-semanal[data-estado="ok"]{--cd-fondo:#ffe6de;border-color:#fa8072;box-shadow:0 0 0 1px #fa8072}
-html:not([data-tema="claro"]) .cd-formato-semanal[data-estado="ok"]{--cd-fondo:#3a1e18}
-.cd-formato-semanal .cd-formato-ver,html:not([data-tema="claro"]) .cd-formato-semanal .cd-formato-ver{--cd-boton:#fa8072;box-shadow:0 2px 0 #d9604f}
 .cd-formato-dibujo{width:46px;height:46px;fill:none;stroke:var(--t1-texto);stroke-width:2.4;stroke-linecap:round;stroke-linejoin:round}
 .cd-formato-dibujo text{fill:#111;stroke:none;font-size:10.5px;font-weight:900;letter-spacing:.3px}
 .cd-formato-dibujo .cd-ico-sap{fill:#ffd100}
@@ -80,7 +80,7 @@ html:not([data-tema="claro"]) .cd-formato-marca{background:#4b4e55;color:#d4d6da
 .cd-formato-marca{cursor:help}
 .cd-formato-marca:focus-visible{outline:2px solid var(--t1-texto);outline-offset:2px}
 .cd-formato-marca-ico{width:15px;height:15px;fill:none;stroke:currentColor;stroke-width:2.6;stroke-linecap:round;stroke-linejoin:round}
-.cd-formato-botones{display:flex;justify-content:center;gap:6px;width:100%;margin-top:2px}
+.cd-formato-botones{display:flex;justify-content:center;gap:6px;width:100%;max-width:300px;margin-top:2px}
 .cd-formato-boton{--cd-boton:#111;display:inline-flex;align-items:center;justify-content:center;gap:7px;min-height:36px;padding:0 18px;border:0;border-radius:10px;background:var(--cd-boton);color:#fff;font:inherit;font-size:13.5px;font-weight:800;cursor:pointer}
 html:not([data-tema="claro"]) .cd-formato-boton{--cd-boton:#f5f5f5;color:#111}
 .cd-formato-subir{flex:0 1 80%}
@@ -115,3 +115,6 @@ html:not([data-tema="claro"]) .cd-rev-conversion li[data-tipo="aviso"]{color:#ff
 .cd-rev-actualiza tbody th{text-align:left;white-space:normal;min-width:160px}
 .cd-rev-actualiza td{white-space:normal}
 .cd-formato-otro .cd-formato-boton-ico .cd-ico-flecha{stroke:var(--cd-fondo)}
+
+.cd-transito-ayuda{margin:10px 0 0;color:var(--t1-suave);font-size:13px;font-weight:600;line-height:1.5}
+

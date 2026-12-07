@@ -247,7 +247,12 @@ const salida: { hojas: unknown[] } = { hojas: [] };
           const k = rango(`${bv[1]}1`).col1 - r.col1;
           const clave = k >= 0 && k < nEtiquetas ? filas[k] : null;
           if (!clave) continue;
-          if (bv[2] && normal(bv[3]) === 'transitos') { extras.push({ titulo: titulo || 'Tránsitos', col: letra(c), formato: formatoCol(c), transitos: clave }); continue; }
+          // Hasta qué fila llega la fórmula: si la tabla creció y no se arrastró, las filas de abajo están vacías en la
+          // hoja (en Llave TSO, Calidad y Tránsitos llegan a la fila 109 y la tabla a la 143).
+          let n = 0;
+          while (primeraDato + n < r.fila2 && formulaConCompartidas(xmlHoja, ref(primeraDato + n, c))) n++;
+          const hasta = n < r.fila2 - primeraDato ? { hasta: n } : {};
+          if (bv[2] && normal(bv[3]) === 'transitos') { extras.push({ titulo: titulo || 'Tránsitos', col: letra(c), formato: formatoCol(c), ...hasta, transitos: clave }); continue; }
           // La tabla dinámica de la otra hoja que empieza en esa columna, y su columna de valores número n.
           const otra = libro.hojas.find(h => h.nombre === bv[3]);
           if (!otra) continue;
@@ -258,7 +263,7 @@ const salida: { hojas: unknown[] } = { hojas: [] };
             if (rango(o.ubicacion.ref).col1 !== desde) continue;
             const kValor = Number(bv[6]) - 1 - o.filas.length;
             const llave = camposPrincipal[o.filas[0]]?.nombre;
-            if (kValor >= 0 && kValor < o.datos.length && llave) extras.push({ titulo: titulo || o.datos[kValor].nombre.trim(), col: letra(c), formato: formatoCol(c), buscar: { hoja: otra.nombre, tabla: o.atr.name, valor: o.datos[kValor].nombre, llave, clave } });
+            if (kValor >= 0 && kValor < o.datos.length && llave) extras.push({ titulo: titulo || o.datos[kValor].nombre.trim(), col: letra(c), formato: formatoCol(c), ...hasta, buscar: { hoja: otra.nombre, tabla: o.atr.name, valor: o.datos[kValor].nombre, llave, clave } });
           }
           void xmlOtra;
           continue;

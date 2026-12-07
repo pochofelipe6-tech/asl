@@ -28,8 +28,13 @@ import { fotosComplemento, lunesDe, normal, pesosFrc, semanaDeDia } from './form
 import type { ComplementosGuardados } from './formatos-carga.ts';
 import { MESES, diaDeIso, fechaDeDia } from './t1.ts';
 import { ccDeDescripcion } from './formato-transitos.ts';
+import { partesNumero, separadorDecimal } from './numeros-sap.ts';
+
+export { separadorDecimal };
 import { maestrosBaseDatos } from './base-datos.ts';
 import type { ColumnasBaseDatos } from './base-datos.ts';
+import { CENTROS_PLANTA, COLUMNAS_PLANTAS, convertirFilasPlantas, lecturaPlantas } from './formato-plantas.ts';
+import type { ConversionPlantas, ReferenciasPlantas } from './formato-plantas.ts';
 
 // ---------- Lectura ----------
 // Los archivos llegan como salen de SAP (uno de KOPPS y otro de Bavaria): Excel, .XLS de texto o de HTML. Se
@@ -138,33 +143,6 @@ function valida(a: number, m: number, d: number): number | null {
   return Number.isFinite(dia) ? dia : null;
 }
 
-/** Un número escrito como texto, sin signo ni espacios: «1.568.640», «(12)», «12-» → { cuerpo, negativo }. */
-function partesNumero(t: string): { cuerpo: string; negativo: boolean } | null {
-  let s = t.replace(/[\s\u00a0]/g, ''), negativo = false;
-  if (/^\(.*\)$/.test(s)) { negativo = true; s = s.slice(1, -1); }
-  if (s.endsWith('-')) { negativo = !negativo; s = s.slice(0, -1); }
-  if (s.startsWith('-')) { negativo = !negativo; s = s.slice(1); }
-  return /^[\d.,]*\d[\d.,]*$/.test(s) ? { cuerpo: s, negativo } : null;
-}
-/**
- * El separador decimal del archivo, por sus números escritos como texto: el último de los dos si una cifra trae coma y
- * punto («1.234,5»), el otro si uno se repite («1.568.640»), ese mismo si no le siguen 3 cifras («12,5»). null si solo
- * hay grupos de miles («19,656»): ahí son miles (las cantidades de SAP en unidades son enteras).
- */
-export function separadorDecimal(textos: Iterable<string>): ',' | '.' | null {
-  let coma = 0, punto = 0;
-  for (const t of textos) {
-    const p = partesNumero(t);
-    if (!p) continue;
-    const ic = p.cuerpo.lastIndexOf(','), ip = p.cuerpo.lastIndexOf('.');
-    if (ic >= 0 && ip >= 0) { if (ic > ip) coma += 10; else punto += 10; continue; }
-    const sep = ic >= 0 ? ',' : ip >= 0 ? '.' : null;
-    if (!sep) continue;
-    const grupos = p.cuerpo.split(sep);
-    if (grupos.length > 2) { if (sep === ',') punto += 10; else coma += 10; } else if (grupos[1].length !== 3) { if (sep === ',') coma++; else punto++; }
-  }
-  return coma > punto ? ',' : punto > coma ? '.' : null;
-}
 /** Número de una celda: «-», vacío y errores valen 0; el texto se lee con el separador decimal del archivo. */
 function numero(x: unknown, decimal: ',' | '.' | null): { valor: number; tipo: 'numero' | 'texto' | 'guion' | 'vacio' } {
   if (typeof x === 'number') return Number.isFinite(x) ? { valor: x, tipo: 'numero' } : { valor: 0, tipo: 'guion' };
@@ -290,6 +268,25 @@ export interface CalculoSap {
   nuevos: { material: string; descripcion: string; de: 'guardado' | 'plantas' | 'descripcion' | null }[];
   /** Centros que no son de la Regional Norte (según la hoja CDs; sin Base Datos, los que nunca han salido en el inventario): no se guardan. */
   fuera: { centro: string; filas: number }[];
+  /**
+   * Productos que no están en la hoja Fuente de Base Datos (licores y otros que SAP trae): la hoja ZEXI del Excel no
+   * los tiene (ninguno de sus días), así que no se montan. Sin Base Datos no se quita nada.
+   */
+  sinFuente: SinFuente[];
+}
+export interface SinFuente { material: string; descripcion: string; filas: number }
+/** Quita las filas de productos que no están en la hoja Fuente (como la hoja ZEXI del Excel) y dice cuáles fueron. */
+function quitarSinFuente<T extends FilaSap>(filas: readonly T[], base: ReturnType<typeof maestrosBaseDatos>): { filas: T[]; sinFuente: SinFuente[] } {
+  if (!base) return { filas: [...filas], sinFuente: [] };
+  const quitados = new Map<string, SinFuente>();
+  const quedan = filas.filter(f => {
+    if (base.material.has(normal(f.material))) return true;
+    const x = quitados.get(f.material) ?? { material: f.material, descripcion: f.descripcion, filas: 0 };
+    x.filas++;
+    quitados.set(f.material, x);
+    return false;
+  });
+  return { filas: quedan, sinFuente: [...quitados.values()].sort((a, b) => b.filas - a.filas || a.material.localeCompare(b.material)) };
 }
 
 /** Columnas de la hoja ZEXI que lee armadorInventario (inventario.ts), en el orden en que se arma cada fila. */
@@ -449,11 +446,13 @@ export function calcularZexiSap(sap: LecturaSap, fuentes: FuentesZexi, diaSinFec
   const fuera = new Map<string, number>();
 
   // Las filas del archivo con su día y, de lo guardado de esos días, las de las sociedades que el archivo no trae.
-  const propias = sap.filas.map(f => {
+  const conFecha = sap.filas.map(f => {
     const fecha = f.fecha ?? diaSinFecha;
     if (fecha === null) throw new Error('Elige el día del inventario: el archivo no trae la columna Fecha.');
     return { ...f, fecha };
   });
+  const { filas: propias, sinFuente } = quitarSinFuente(conFecha, base);
+  if (!propias.length && sinFuente.length) throw new Error('Ningún producto del archivo está en la hoja Fuente de Base Datos.');
   const sociedadDe = (ce: string) => base?.centro.get(normal(ce))?.sociedad ?? '';
   const sociedades = new Map<number, { trae: Set<string>; conservadas: Map<string, number>; faltan: string[] }>();
   let filas: (FilaSap & { fecha: number })[] = propias;
@@ -543,5 +542,61 @@ export function calcularZexiSap(sap: LecturaSap, fuentes: FuentesZexi, diaSinFec
     dias: [...porDia.values()].sort((a, c) => a.dia - c.dia),
     nuevos: [...nuevos.values()].map(({ datos: _, ...n }) => n).sort((a, c) => a.material.localeCompare(c.material)),
     fuera: [...fuera].map(([centro, filas]) => ({ centro, filas })).sort((a, c) => c.filas - a.filas),
+    sinFuente,
   };
+}
+
+// ---------- El inventario de las plantas de SAP (archivo «ZEXI Plantas») ----------
+
+/** Centros de la Regional Norte que también son plantas: salen en los dos archivos de SAP. */
+const PLANTAS_NORTE = new Set(['AG01', 'BA28']);
+/**
+ * ¿El inventario de SAP es el de las plantas? Sí si todos sus centros son plantas (AG01, BA02, BA04, BA26, BA28, CV01,
+ * UN01) y trae alguna que no es de la Regional Norte (el de la Regional trae AG01 y BA28 junto con los CD).
+ */
+export function esSapDePlantas(sap: LecturaSap): boolean {
+  const centros = new Set(sap.filas.map(f => f.centro.toUpperCase()));
+  return centros.size > 0 && [...centros].every(c => c in CENTROS_PLANTA) && [...centros].some(c => !PLANTAS_NORTE.has(c));
+}
+
+/** Lo que se calcula del archivo de plantas de SAP para un día. */
+export interface CalculoPlantasSap { lectura: LecturaInventario; conversion: ConversionPlantas; baseDatos: boolean; sinFuente: SinFuente[] }
+
+/**
+ * Arma el inventario de las plantas (la hoja ZEXI del «2.1. Plantas», columnas A a AQ) con lo de SAP de un día, como el
+ * Excel: Factor, CC, Canal, Categoría, Empaque y Producción de Base Datos; CD y Regional de la hoja CDs; Capacidad de lo
+ * guardado de cada planta; Safety Stock y Stock Máx de la tabla DOI de la hoja Tránsitos. Tránsitos, FRC, TMS, Preventa,
+ * No Show y SO quedan en 0 (en el 2.1 salen en 0 en las plantas). Las fórmulas (Hl, PT Piso, llaves…) las recalcula
+ * convertirFilasPlantas.
+ */
+export function calcularPlantasSap(sap: LecturaSap, fuentes: Pick<FuentesZexi, 'plantas' | 'guardado' | 'tablas' | 'baseDatos'>, dia: number, refs: ReferenciasPlantas | null = null): CalculoPlantasSap {
+  const base = maestrosBaseDatos(fuentes.baseDatos);
+  const b = buscadores(fuentes.tablas);
+  const guardadas = maestros(fuentes.plantas ?? null, fuentes.guardado);
+  const semana = base?.semana.get(dia) ?? semanaDeDia(dia);
+  const { filas: propias, sinFuente } = quitarSinFuente(sap.filas, base);
+  const filas: ValorCelda[][] = propias.map(f => {
+    const k = normal(f.material), ce = f.centro.toUpperCase();
+    const fuente = base?.material.get(k);
+    const x = guardadas.material.get(f.material) ?? guardadas.dePlantas.get(f.material);
+    const centro = base?.centro.get(normal(ce));
+    const llaveIn = normal(`${ce}${f.material}`);
+    const doi = b.doi.get(llaveIn);
+    const v: ValorCelda[] = new Array(COLUMNAS_PLANTAS.length).fill(null);
+    const pon = (columna: (typeof COLUMNAS_PLANTAS)[number], valor: ValorCelda) => { v[COLUMNAS_PLANTAS.indexOf(columna)] = valor; };
+    pon('Fecha', dia); pon('Material', f.material); pon('Descripción Material', f.descripcion || x?.descripcion || ''); pon('Ce.', ce); pon('Alm.', f.alm);
+    pon('Libre utiliz.', f.libre); pon('In control-cal', f.inControl); pon('Bloqueado 1', f.bloqueado1); pon('Total General', f.total); pon('UMB', f.um);
+    pon('Factor', fuente?.factor ?? x?.factor ?? null); pon('CC', fuente?.cc ?? x?.cc ?? null);
+    pon('CD', centro?.cd || guardadas.centro.get(ce)?.cd || CENTROS_PLANTA[ce] || null); pon('Regional', centro?.regional || null);
+    pon('Capacidad', guardadas.centro.get(ce)?.capacidad ?? 0);
+    pon('Canal', fuente?.canal ?? x?.canal ?? null); pon('Categorías', fuente?.categoria ?? x?.categoria ?? null); pon('Empaque', fuente?.empaque ?? x?.empaque ?? null);
+    // En el 2.1, el material que no está en Producción SKUs queda vacío (en la hoja ZEXI del 1.1, 0).
+    pon('Producción', base ? base.produccion.get(k) ?? '' : x?.produccion ?? '');
+    pon('Safety Stock', doi?.[0] ?? 0); pon('Stock Máx', doi?.[1] ?? 0);
+    pon('Semana', semana);
+    return v;
+  });
+  const { filas: convertidas, conversion } = convertirFilasPlantas(filas, refs);
+  if (!convertidas.length) throw new Error(sinFuente.length ? 'Ningún producto del archivo está en la hoja Fuente de Base Datos.' : 'El archivo no trae filas de inventario de las plantas.');
+  return { lectura: lecturaPlantas(convertidas), conversion, baseDatos: !!base, sinFuente };
 }
