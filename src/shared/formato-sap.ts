@@ -289,6 +289,11 @@ function quitarSinFuente<T extends FilaSap>(filas: readonly T[], base: ReturnTyp
   return { filas: quedan, sinFuente: [...quitados.values()].sort((a, b) => b.filas - a.filas || a.material.localeCompare(b.material)) };
 }
 
+/** Los productos del archivo que no están en la hoja Fuente de esa Base Datos (ninguno si no hay Base Datos). */
+export function sinFuenteDe(filas: readonly FilaSap[], baseDatos: ColumnasBaseDatos | null | undefined): SinFuente[] {
+  return quitarSinFuente(filas, maestrosBaseDatos(baseDatos)).sinFuente;
+}
+
 /** Columnas de la hoja ZEXI que lee armadorInventario (inventario.ts), en el orden en que se arma cada fila. */
 const NOMBRES = ['Fecha', 'Material', 'Descripción Material', 'Ce.', 'Alm.', 'Libre Util', 'In control-cal', 'Bloqueado 1', 'Total General', 'UM', 'Brr', 'Factor', 'CC',
   'PT Piso', 'Calidad', 'Bloqueado', 'CD', 'Regional', 'Capacidad', 'Canal', 'Tránsitos', 'FRC', 'TMS', 'TMS D+1', 'Safety Stock', 'Stock Máx', 'Preventa', 'No Show',

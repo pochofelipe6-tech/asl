@@ -5,7 +5,9 @@ import { leerFormatoCarga } from '../src/shared/formatos-lector.ts';
 import { ESQUEMA_BASE_DATOS, hojasBaseDatos, maestrosBaseDatos, validarColumnasBaseDatos } from '../src/shared/base-datos.ts';
 import type { ColumnasBaseDatos } from '../src/shared/base-datos.ts';
 import { combinarColumnas } from '../src/server/cargas.ts';
-import { calcularZexiSap } from '../src/shared/formato-sap.ts';
+import { calcularZexiSap, sinFuenteDe } from '../src/shared/formato-sap.ts';
+import { agregarAFuente, catalogoFuente, conservarEnFuente, faltanEnFuente, problemasAlta, sugerirFuente } from '../src/shared/alta-fuente.ts';
+import type { AltaFuente } from '../src/shared/alta-fuente.ts';
 import { filasInventario } from '../src/shared/inventario.ts';
 import { diaDeIso } from '../src/shared/t1.ts';
 
@@ -108,4 +110,104 @@ test('KOPPS y Bavaria en archivos distintos: cada uno reemplaza solo los centros
   const siguiente = calcularZexiSap(sap([fila('1428', 'AV12', '1201', 50, dia + 1)]), fuentes(kopps.lectura.columnas));
   assert.deepEqual(siguiente.dias[0].faltan, ['Bavaria']);
   assert.equal(filasInventario(siguiente.lectura.columnas).length, 1);
+});
+
+// ---------- Registrar en la hoja Fuente los productos de SAP que no están (cerveza o malta) ----------
+
+const FUENTE_CON_MALTAS: Celda[][] = [
+  ['IdMaterial', 'Material', 'Categoria', 'Línea', 'Factor', 'Cm Cúb/Size', 'Empaque', 'ClaseEnvase', 'HL', 'Vida Útil', 'Mes', 'Marca', 'Vol (mL)', 'Presentación', 'xx', 'Estiba', 'Canal'],
+  [1428, 'Poker Lta 330cc X 6', 'Core', 'Cervezas', '6', 330, 'Latas', 'No Retornable', 0.0033, 180, 6, 'Poker', 'CAN', 'Cervezas', null, 130, 'Trad'],
+  [26, 'Aguila Brr 50L X 1', 'Core', 'Cervezas', 1, 50000, 'Barril', 'Retornable', 0.5, 60, 2, 'Aguila', '50.0 L', 'Cervezas', null, 9, 'HE'],
+  [2183, 'Pony Malta R 225cc X 38', 'NABs', 'Maltas', 38, 225, 'Botellas', 'Retornable', 0.00225, 365, 12, null, 'RB', 'Maltas', null, 54, 'Trad'],
+  [3810, 'Pony Malta Pet 200ccX30', 'NABs', 'Maltas', 30, 200, 'Pet', 'No Retornable', 0.002, 120, 4, null, 'PET', 'Maltas', null, 128, 'Ambos'],
+];
+
+test('el formulario sugiere los datos: de la descripción y del producto más parecido de la hoja Fuente', async () => {
+  const cat = catalogoFuente(await leer(baseDatos({ Fuente: FUENTE_CON_MALTAS })));
+  assert.deepEqual(cat.opciones.Maltas, { categoria: ['NABs'], empaque: ['Botellas', 'Pet'], clase: ['No Retornable', 'Retornable'], canal: ['Ambos', 'Trad'] });
+  assert.deepEqual(cat.opciones.Cervezas.categoria, ['Core']);
+  assert.deepEqual(sugerirFuente('Poker Lta 269cc X 24', cat),
+    { linea: 'Cervezas', categoria: 'Core', factor: 24, cc: 269, empaque: 'Latas', clase: 'No Retornable', canal: '', parecido: '1428 Poker Lta 330cc X 6', noEsCerveza: false, pareceCerveza: true });
+  assert.deepEqual(sugerirFuente('PONY MALTA PET 1.5L X 6', cat),
+    { linea: 'Maltas', categoria: 'NABs', factor: 6, cc: 1500, empaque: 'Pet', clase: 'No Retornable', canal: '', parecido: '3810 Pony Malta Pet 200ccX30', noEsCerveza: false, pareceCerveza: true });
+  // Un licor no se parece a nada: no se sugiere línea, categoría ni canal (hay que elegirlos o no registrarlo).
+  const licor = sugerirFuente('AGUARDIENTE ANTIOQUEÑO 750ML X 12', cat);
+  assert.equal(licor.linea, '');
+  assert.equal(licor.categoria, '');
+  assert.equal(licor.canal, '');
+  assert.equal(licor.parecido, '');
+  assert.equal(licor.noEsCerveza, true);
+  assert.equal(licor.pareceCerveza, false);
+  // Comparte una palabra con una cerveza, pero no la marca (la primera palabra): no se toma nada de ella.
+  for (const d of ['Havana Club Ron 3 anos 700 ml', 'Four Loko Sandia 473ml x 6un', 'Nectar Club Aguardiente 750 ml', 'Advil Ultra Poker 200mg x 20']) {
+    const s = sugerirFuente(d, cat);
+    assert.deepEqual([s.linea, s.categoria, s.parecido, s.pareceCerveza], ['', '', '', false], d);
+  }
+  // Una cerveza de marca nueva con «cc» se muestra con las que parecen cerveza, aunque no se sepa su línea.
+  const nueva = sugerirFuente('PILSENER LIGHT LTA 330CC X6 EXPORT EC', cat);
+  assert.deepEqual([nueva.linea, nueva.categoria, nueva.empaque, nueva.clase, nueva.pareceCerveza], ['', '', 'Latas', 'No Retornable', true]);
+  assert.equal(sugerirFuente('Pilsener Nr330ccX24', cat).pareceCerveza, true);
+  assert.equal(sugerirFuente('Cuernavaca reposado Agave 1L', cat).pareceCerveza, false);
+  // «30 LT» son litros (barril), no lata; «BR 29.7L» también es barril por el tamaño.
+  for (const [d, cc] of [['Aguila BARRIL 30 LT X1', 30000], ['POKER BR 29.7L X1', 29700]] as const) {
+    const s = sugerirFuente(d, cat);
+    assert.deepEqual([s.cc, s.empaque, s.clase], [cc, 'Barril', 'Retornable'], d);
+  }
+});
+
+test('solo se registra cerveza o malta, con todos sus datos', () => {
+  const bien: AltaFuente = { material: '777', descripcion: 'Club Colombia Lta 330cc X 6', linea: 'Cervezas', categoria: 'Premium', factor: 6, cc: 330, empaque: 'Latas', clase: 'No Retornable', canal: 'Ambos' };
+  assert.deepEqual(problemasAlta(bien), []);
+  assert.equal(problemasAlta({ ...bien, linea: 'Licores' as never }).length, 1);
+  assert.equal(problemasAlta({ ...bien, factor: 0 }).length, 1);
+  assert.equal(problemasAlta({ ...bien, factor: 2.5 }).length, 1);
+  assert.equal(problemasAlta({ ...bien, cc: undefined }).length, 1);
+  assert.equal(problemasAlta({ material: '777' }).length, 7);
+});
+
+test('el producto registrado queda al final de la hoja Fuente y SAP lo monta', async () => {
+  const base = await leer();
+  const dia = diaDeIso('2026-12-04');
+  const fila = (material: string, descripcion: string) => ({ fecha: dia, material, descripcion, centro: 'AV12', alm: 'AV01', libre: 12, inControl: 0, bloqueado1: 0, total: 12, um: 'UN' });
+  const sap = { conTitulos: true, sinFecha: false, descartadas: 0, limpiadas: 0, filas: [fila('1428', 'Poker Lta 330cc X 6'), fila('777', 'Club Colombia Lta 330cc X 6'), fila('0099', 'Licor')] };
+  assert.deepEqual(sinFuenteDe(sap.filas, base).map(x => x.material), ['0099', '777']);
+
+  const alta: AltaFuente = { material: '777', descripcion: 'Club Colombia Lta 330cc X 6', linea: 'Cervezas', categoria: 'Premium', factor: 6, cc: 330, empaque: 'Latas', clase: 'No Retornable', canal: 'Ambos' };
+  const nueva = agregarAFuente(base, [alta]);
+  assert.equal(validarColumnasBaseDatos(nueva), null);
+  assert.equal(base.fecha.length + 1, nueva.fecha.length, 'no cambia la que recibe');
+  const fuente = hojasBaseDatos(nueva).find(h => h.nombre === 'Fuente')!;
+  const ultima = fuente.filas.at(-1)!;
+  assert.equal(ultima.fila, 5);
+  assert.deepEqual(ultima.valores, [777, 'Club Colombia Lta 330cc X 6', 'Premium', 'Cervezas', 6, 330, 'Latas', 'No Retornable', 0.0033, null, null, null, null, null, null, null, 'Ambos']);
+  assert.deepEqual(maestrosBaseDatos(nueva)!.material.get('777'), { categoria: 'Premium', factor: 6, cc: 330, empaque: 'Latas', canal: 'Ambos' });
+  // Un material con ceros a la izquierda queda como texto (si no, no se encontraría con la llave de SAP).
+  assert.equal(hojasBaseDatos(agregarAFuente(base, [{ ...alta, material: '0099' }])).find(h => h.nombre === 'Fuente')!.filas.at(-1)!.valores[0], '0099');
+  assert.throws(() => agregarAFuente(nueva, [alta]), /ya está en la hoja Fuente/);
+  assert.throws(() => agregarAFuente(base, [{ ...alta, linea: 'Licores' as never }]), /cerveza o malta/);
+
+  assert.deepEqual(sinFuenteDe(sap.filas, nueva).map(x => x.material), ['0099']);
+  const r = calcularZexiSap(sap, { guardado: null, tablas: null, zltic: null, jefa: {}, baseDatos: nueva });
+  const club = filasInventario(r.lectura.columnas).find(f => f.codigo === '777');
+  assert.ok(club, 'se monta el producto registrado');
+  assert.deepEqual(r.sinFuente.map(x => x.material), ['0099']);
+});
+
+test('al subir un Excel de Base Datos sin los productos registrados en la app, se pueden conservar', async () => {
+  const original = await leer();
+  const alta: AltaFuente = { material: '777', descripcion: 'Club Colombia Lta 330cc X 6', linea: 'Cervezas', categoria: 'Premium', factor: 6, cc: 330, empaque: 'Latas', clase: 'No Retornable', canal: 'Ambos' };
+  const guardada = agregarAFuente(original, [alta]);
+  const archivo = await leer(baseDatos({ TRM: [['Country'], ['Colombia']] }));
+  const faltan = faltanEnFuente(archivo, guardada);
+  assert.deepEqual(faltan.map(x => [x.material, x.descripcion]), [['777', 'Club Colombia Lta 330cc X 6']]);
+  assert.deepEqual(faltanEnFuente(guardada, guardada), []);
+  assert.deepEqual(faltanEnFuente(archivo, null), []);
+  // Lo que se quitó del Excel (el 26, que vino del Excel) no se ofrece: el Excel manda sobre sus filas.
+  const sinBarril = await leer(baseDatos({ Fuente: [FUENTE_CON_MALTAS[0], FUENTE_CON_MALTAS[1]] }));
+  assert.deepEqual(faltanEnFuente(sinBarril, guardada).map(x => x.material), ['777']);
+  const juntada = conservarEnFuente(archivo, faltan);
+  assert.equal(validarColumnasBaseDatos(juntada), null);
+  assert.equal(maestrosBaseDatos(juntada)!.material.get('777')?.categoria, 'Premium');
+  assert.deepEqual(hojasBaseDatos(juntada).map(h => h.nombre), ['Categorías', 'Fuente', 'Semanas', 'Producción SKUs', 'CDs', 'TRM']);
+  assert.equal(archivo.fecha.length + 1, juntada.fecha.length);
 });

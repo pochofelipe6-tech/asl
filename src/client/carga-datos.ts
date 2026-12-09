@@ -26,11 +26,13 @@ import type { ActualizaInventario, ColumnasComplemento, ComplementosGuardados, F
 import type { LecturaFormato } from '../shared/formatos-lector';
 import { referenciasPlantas } from '../shared/formato-plantas';
 import type { ConversionPlantas, ReferenciasPlantas } from '../shared/formato-plantas';
-import { calcularPlantasSap, calcularZexiSap } from '../shared/formato-sap';
+import { calcularPlantasSap, calcularZexiSap, sinFuenteDe } from '../shared/formato-sap';
 import type { CalculoPlantasSap, CalculoSap, FilaSap, LecturaSap, SinFuente } from '../shared/formato-sap';
 import { COLUMNAS_ZEXI, textoZexi } from '../shared/zexi';
 import { maestrosBaseDatos } from '../shared/base-datos';
 import type { ColumnasBaseDatos, LecturaBaseDatos } from '../shared/base-datos';
+import { LINEAS_FUENTE, agregarAFuente, catalogoFuente, conservarEnFuente, faltanEnFuente, problemasAlta, sugerirFuente } from '../shared/alta-fuente';
+import type { AltaFuente, CatalogoFuente, LineaFuente } from '../shared/alta-fuente';
 import type { MensajeWorkerInventario, PedidoWorkerInventario } from './inventario-worker';
 import {
   SIN_CONEXION, cifra, consultarEstados, crear, fecha, fechaLarga, formatoMomento, hl, mesDeDia, nombreMes, pct, pedirBaseDatos, pedirComplementos, pedirDatos, pedirPlantas, pedirTablas, pedirTransitos,
@@ -89,6 +91,18 @@ const SE_MONTA: Partial<Record<FormatoPedido, string>> = {
   tms_cd: 'Tránsitos · TMS CD',
   tms_plantas: 'Tránsitos · TMS Plantas',
   frc_semanal: 'Tránsitos · FRC Semanal',
+};
+
+/**
+ * Qué archivo se sube en cada tarjeta (se ve bajo su nombre). El plan TMS del correo es uno solo: llena TMS CD y TMS
+ * Plantas a la vez, con el botón de cualquiera de las dos.
+ */
+const PLAN_TMS = 'Plan TMS del correo («TMS Shipment Plan T1 dd de <Mes>.xlsb», asunto «Programa de Carga Cerveza T1…»)';
+const ARCHIVO_TARJETA: Partial<Record<FormatoPedido, { corto: string; largo: string }>> = {
+  sap: { corto: 'ZEXI y ZEXI Plantas (SAP)', largo: '«ZEXI dd» y «ZEXI dd Plantas» de SAP' },
+  zltic: { corto: 'Tran de SAP', largo: '«Tran dd» de SAP (listado de tránsitos)' },
+  tms_cd: { corto: 'Plan TMS del correo · llena también TMS Plantas', largo: `${PLAN_TMS}. El mismo archivo llena TMS CD y TMS Plantas` },
+  tms_plantas: { corto: 'Plan TMS del correo · llena también TMS CD', largo: `${PLAN_TMS}. El mismo archivo llena TMS CD y TMS Plantas` },
 };
 
 /** El nombre corto de cada tarjeta (los demás, el nombre del archivo). */
@@ -167,6 +181,7 @@ function pintarFormatos() {
         ];
       }),
       ...(enHoja ? [{ nombre: 'En la hoja Tránsitos (1.1)', valor: `Semana ${semanaDeDia(hoy)}` }] : []),
+      ...(ARCHIVO_TARJETA[f.formato] ? [{ nombre: 'Archivo que se sube', valor: ARCHIVO_TARJETA[f.formato]!.largo }] : []),
       { nombre: 'Se monta en', valor: monta },
     ];
     const marca = crear('span', 'cd-formato-marca');
@@ -188,7 +203,8 @@ function pintarFormatos() {
       if (texto) b.append(texto);
       b.setAttribute('aria-label', `${listo ? 'Subir otro archivo' : 'Subir el archivo'} «${nombre}»`);
       b.title = f.formato === 'sap' ? 'Subir el inventario de SAP: el archivo de los CD y el de las plantas (puedes elegir los dos juntos)'
-        : listo ? 'Subir otro archivo (otro día)' : `Subir «${nombre}»`;
+        : f.formato === 'tms_cd' || f.formato === 'tms_plantas' ? `Subir el plan TMS del correo («TMS Shipment Plan T1 dd de <Mes>.xlsb»): llena TMS CD y TMS Plantas a la vez${listo ? ' (otro día)' : ''}`
+          : listo ? 'Subir otro archivo (otro día)' : `Subir «${nombre}»`;
       b.addEventListener('click', () => { pedido = f.formato; entradaArchivo.click(); });
       return b;
     };
@@ -203,7 +219,9 @@ function pintarFormatos() {
       ver.addEventListener('click', () => { if (f.formato === 'plantas') location.assign('/inventario#plantas'); else verFormato(f.formato); });
       botones.append(ver, subir('cd-formato-boton cd-formato-otro', null));
     } else botones.append(subir('cd-formato-boton cd-formato-subir', 'Subir'));
-    li.append(marca, icono(DIBUJOS[f.formato] ?? HOJA, 'cd-formato-dibujo', '0 0 48 48'), crear('strong', 'cd-formato-nombre', nombre), botones);
+    const archivoTarjeta = ARCHIVO_TARJETA[f.formato];
+    li.append(marca, icono(DIBUJOS[f.formato] ?? HOJA, 'cd-formato-dibujo', '0 0 48 48'), crear('strong', 'cd-formato-nombre', nombre),
+      ...(archivoTarjeta ? [crear('small', 'cd-formato-archivo', archivoTarjeta.corto)] : []), botones);
     return li;
   }));
 }
@@ -306,6 +324,8 @@ const textoGuardar = porId('cdRevisarGuardarTexto');
  */
 interface Eleccion {
   inventario: number[]; transitos: number[]; tablas: number[]; plantas: number[]; foto?: number; jefa?: Partial<Record<TipoTablaJefa, number[]>>; sap?: ColumnasInventario; base?: boolean;
+  /** Base Datos con los productos de la guardada que el archivo no trae (si se eligió conservarlos). */
+  baseColumnas?: ColumnasBaseDatos;
   /** El inventario de las plantas armado con lo de SAP (archivo «ZEXI Plantas») para el día elegido. */
   plantasSap?: ColumnasInventario;
   /** El mensaje de confirmación al terminar de guardar (qué se montó y de qué día) y el día que se muestra después. */
@@ -976,6 +996,7 @@ async function revisarSap(nombre: string, sap: LecturaSap, guardados: Guardados,
   const v = { dia: fechasArchivo[0] ?? delNombre ?? hoyLocal(), soloNuevos: false, ver: 0 };
   const filasDelDia = (): FilaSap[] => (unDia ? sap.filas.map(f => ({ ...f, fecha: v.dia })) : sap.filas);
   let calculo: CalculoSap | null = null, calculadoPara = NaN, error = '';
+  const altas = altasNuevas();
   const calcular = () => {
     const para = unDia ? v.dia : 0;
     if (calculo && calculadoPara === para) return;
@@ -1015,11 +1036,21 @@ async function revisarSap(nombre: string, sap: LecturaSap, guardados: Guardados,
       zona.append(campo, notaFecha(fechasArchivo[0] ?? null, delNombre, v.dia, 'El archivo', ya.has(v.dia) ? 'Ese día ya tiene inventario: se cambia por el de este archivo en los centros de su sociedad (KOPPS o Bavaria); lo de la otra sociedad ya guardado se conserva. Los demás días no se tocan.' : ''));
     }
     const sinBase = sinBaseDatos(guardados);
+    // Los productos que no están en la hoja Fuente, con su formulario para registrarlos en Base Datos.
+    const alCambiar = (baseNueva: boolean) => {
+      if (baseNueva) {
+        const sinDias = !todos().length;
+        fuentes.baseDatos = guardados.columnasBase; calculo = null;
+        if (sinDias) { calcular(); v.soloNuevos = !unDia && todos().some(d => ya.has(d)) && todos().some(d => !ya.has(d)); }
+      }
+      pintar();
+    };
+    const seccion = sinBase ? null : seccionSinFuente(sap.filas, guardados, altas, alCambiar);
     if (sinBase || error || !calculo) {
       const p = crear('p', 'wip-rev-rango wip-rev-seleccion', sinBase || error || 'No se pudo calcular el inventario.');
       p.dataset.tipo = 'aviso';
       zona.append(p);
-      cuerpoDialogo.append(zona);
+      cuerpoDialogo.append(zona, ...(seccion ? [seccion] : []));
       botonGuardar.disabled = true;
       textoGuardar.textContent = 'No hay días para guardar';
       return;
@@ -1044,7 +1075,7 @@ async function revisarSap(nombre: string, sap: LecturaSap, guardados: Guardados,
       seleccion.textContent = 'Con esta selección no se guarda nada: todos esos días ya tienen datos. Desmarca «Solo días que aún no tienen datos» para actualizarlos.';
     }
     zona.append(marca, delArchivo, seleccion);
-    cuerpoDialogo.append(zona, vistaPrevia(filasDelDia()), notasConversionSap(sap, unDia ? v.dia : null));
+    cuerpoDialogo.append(zona, ...(seccion ? [seccion] : []), vistaPrevia(filasDelDia()), notasConversionSap(sap, unDia ? v.dia : null));
 
     // De dónde salió cada dato, como lo buscaba el Excel.
     const lista = crear('ul', 'cd-rev-conversion');
@@ -1093,7 +1124,7 @@ async function revisarSap(nombre: string, sap: LecturaSap, guardados: Guardados,
       fila.append(campo, crear('p', 'wip-rev-nota', 'Así queda la hoja «Ocupación» con este inventario.'));
       cuerpoDialogo.append(fila, tablaOcupacion(filasInventario(inventarioDeDias(c.lectura.columnas, new Set([v.ver]))), v.ver, cds));
     }
-    botonGuardar.disabled = !dias.length;
+    botonGuardar.disabled = !dias.length || altas.guardando;
     textoGuardar.textContent = !dias.length ? 'No hay días para guardar' : dias.length === 1 ? `Guardar el ${fecha(dias[0])}` : `Guardar ${plural(dias.length, 'día', 'días')}`;
   }
   elegirDias = () => {
@@ -1109,7 +1140,7 @@ async function revisarSap(nombre: string, sap: LecturaSap, guardados: Guardados,
     const confirmacion = `Listo: se montaron en la hoja ZEXI los datos de SAP${sociedades.length ? ` de ${sociedades.join(' y ')}` : ''} ${dias.length === 1 ? `del ${fechaLarga(dias[0])}` : textoDias(dias)}: ${plural(registros, 'registro', 'registros')} de la Regional Norte`
       + `${conservadas.length ? ` (se conservaron ${conservadas.map(x => `${plural(x.filas, 'fila', 'filas')} de ${x.sociedad}`).join(' y ')} ya guardadas)` : ''}.`
       + `${faltan.length ? ` Falta subir el archivo de ${faltan.join(' y ')} de ese día.` : ''}`
-      + `${sinTablas.length ? ` Aún no hay ${sinTablas.join(', ')} de ${dias.length === 1 ? 'ese día' : 'algunos de esos días'}: queda en 0 y se llena solo cuando se suba.` : ''} Ya se ve en la pestaña ZEXI y en el Inventario.`;
+      + `${sinTablas.length ? ` Aún no hay ${sinTablas.join(', ')} de ${dias.length === 1 ? 'ese día' : 'algunos de esos días'}: queda en 0 y se llena solo cuando se suba.` : ''} Ya se ve en la pestaña ZEXI y en el Inventario.${textoAgregados(altas.agregados)}`;
     return { inventario: dias, transitos: [], tablas: [], plantas: [], sap: c?.lectura.columnas, confirmacion, verDia: dias.length === 1 ? dias[0] : undefined };
   };
   pintar();
@@ -1120,7 +1151,240 @@ async function revisarSap(nombre: string, sap: LecturaSap, guardados: Guardados,
 function textoSinFuente(l: readonly SinFuente[]): string {
   const filas = l.reduce((t, x) => t + x.filas, 0);
   const ejemplos = l.slice(0, 6).map(x => `${x.material}${x.descripcion ? ` (${x.descripcion})` : ''}`).join(', ');
-  return `No se montan ${plural(filas, 'fila', 'filas')} de ${plural(l.length, 'producto', 'productos')} que no están en la hoja Fuente de Base Datos (licores y otros que trae SAP; la hoja ZEXI del Excel nunca los tiene): ${ejemplos}${l.length > 6 ? '…' : ''}. Si alguno sí va, agrégalo a Base Datos y vuelve a subirla.`;
+  return `No se montan ${plural(filas, 'fila', 'filas')} de ${plural(l.length, 'producto', 'productos')} que no están en la hoja Fuente de Base Datos (licores y otros que trae SAP; la hoja ZEXI del Excel nunca los tiene): ${ejemplos}${l.length > 6 ? '…' : ''}. Si alguno es cerveza o malta, regístralo arriba, en «Productos que no están en Base Datos».`;
+}
+
+/** Un producto a medio registrar: lo que lleva el formulario, de qué producto de la hoja Fuente se sugirieron los datos y si la descripción dice que no es cerveza ni malta. */
+type BorradorFuente = Partial<AltaFuente> & { parecido: string; noEsCerveza: boolean };
+/** Lo que el formulario de los productos sin Fuente recuerda entre repintadas de la revisión. */
+interface AltasSap {
+  /** El material con el formulario abierto. */
+  abierto: string | null;
+  borradores: Map<string, BorradorFuente>;
+  error: string; guardando: boolean;
+  /** Los productos que ya se agregaron a Base Datos en esta revisión. */
+  agregados: string[];
+  /** Si está abierta la lista de los productos que no parecen cerveza ni malta. */
+  verOtros: boolean;
+  calculado: { base: ColumnasBaseDatos; catalogo: CatalogoFuente; sinFuente: SinFuente[]; parecen: Set<string> } | null;
+}
+const altasNuevas = (): AltasSap => ({ abierto: null, borradores: new Map(), error: '', guardando: false, agregados: [], verOtros: false, calculado: null });
+const textoAgregados = (agregados: readonly string[]) => (agregados.length
+  ? ` ${agregados.length > 1 ? 'Se agregaron' : 'Se agregó'} a Base Datos (hoja Fuente): ${agregados.join(', ')}; agréga${agregados.length > 1 ? 'los' : 'lo'} también al Excel «Base Datos» de SharePoint.` : '');
+
+/** Los productos registrados en Base Datos durante la subida en curso (para el mensaje final, aunque se cancele la revisión). */
+let altasDeLaSubida: string[] = [];
+/** El registro en Base Datos en curso: la subida lo espera antes de terminar (y de pasar al siguiente archivo). */
+let guardandoBase: Promise<void> = Promise.resolve();
+
+/**
+ * Sube Base Datos con esos productos al final de la hoja Fuente: reemplaza la guardada, como al subir el archivo. Parte
+ * de la Base Datos vigente en el servidor (la de la revisión puede ser vieja si alguien subió otra después) y no vuelve
+ * a agregar lo que ya esté. Devuelve la Base Datos que queda guardada.
+ */
+async function guardarAltasFuente(altas: readonly AltaFuente[]): Promise<ColumnasBaseDatos> {
+  const e = await consultarEstados();
+  if (!e.baseDatos) throw new Error('No hay Base Datos guardada.');
+  cargaBase = e.baseDatos;
+  const vigente = await pedirBaseDatos(e.baseDatos);
+  const ya = maestrosBaseDatos(vigente)?.material;
+  const faltan = altas.filter(a => !ya?.has(normal(a.material)));
+  if (!faltan.length) return vigente;
+  const nueva = agregarAFuente(vigente, faltan);
+  const nombre = `${e.baseDatos.archivo.split(' · ')[0]} · ${faltan.map(a => a.material).join(', ')} agregado en la app`;
+  const respuesta = await fetch('/api/inventario/cargar/base_datos', {
+    method: 'POST', body: await comprimir(JSON.stringify(nueva)),
+    headers: { 'Content-Type': 'application/octet-stream', 'x-archivo': encodeURIComponent(nombre) },
+  });
+  if (respuesta.status === 401) { location.replace('/'); throw new Error('La sesión terminó.'); }
+  const cuerpo = await respuesta.json().catch(() => ({}));
+  if (!respuesta.ok) throw new Error(cuerpo.error || 'No se pudo guardar Base Datos.');
+  // La carga nueva: lo siguiente que pida Base Datos ya no sale de la copia guardada de la anterior.
+  if (cuerpo.creado_en) cargaBase = { ...e.baseDatos, archivo: nombre, creado_en: String(cuerpo.creado_en) };
+  return nueva;
+}
+
+/**
+ * Los productos del archivo de SAP que no están en la hoja Fuente, cada uno con su formulario para registrarlo en Base
+ * Datos (solo cerveza o malta). Arriba van los que parecen cerveza o malta; los demás (licores, aguas, snacks…), en una
+ * lista plegada. Al guardarlo, Base Datos queda con el producto (guardados.columnasBase) y alCambiar(true) recalcula la
+ * revisión para montarlo; alCambiar(false) solo la repinta.
+ */
+function seccionSinFuente(filas: readonly FilaSap[], guardados: Guardados, estado: AltasSap, alCambiar: (baseNueva: boolean) => void): HTMLElement | null {
+  const base = guardados.columnasBase;
+  if (!base) return null;
+  if (estado.calculado?.base !== base) {
+    const catalogo = catalogoFuente(base);
+    const sinFuente = sinFuenteDe(filas, base);
+    const parecen = new Set(sinFuente.filter(x => sugerirFuente(x.descripcion, catalogo).pareceCerveza).map(x => x.material));
+    estado.calculado = { base, catalogo, sinFuente, parecen };
+  }
+  const { catalogo, sinFuente, parecen } = estado.calculado;
+  if (!sinFuente.length && !estado.agregados.length) return null;
+  const opcionesDe = (linea: LineaFuente | undefined, k: 'categoria' | 'empaque' | 'clase' | 'canal') =>
+    (linea ? catalogo.opciones[linea][k] : [...new Set(LINEAS_FUENTE.flatMap(l => catalogo.opciones[l][k]))].sort((a, b) => a.localeCompare(b, 'es')));
+
+  let caja = armar();
+  function rehacer(foco?: string) {
+    const nueva = armar();
+    caja.replaceWith(nueva);
+    caja = nueva;
+    if (foco) document.getElementById(foco)?.focus();
+  }
+  function armar(): HTMLElement {
+    const s = crear('section', 'cd-alta');
+    s.setAttribute('aria-labelledby', 'cdAltaTitulo');
+    const titulo = crear('p', 'cd-rev-subtitulo', 'Productos que no están en Base Datos');
+    titulo.id = 'cdAltaTitulo';
+    s.append(titulo);
+    if (estado.agregados.length) {
+      const listo = crear('p', 'wip-rev-nota cd-alta-listo', `Ya se ${estado.agregados.length > 1 ? 'montan' : 'monta'}: ${estado.agregados.join(', ')}. Quedó en Base Datos (hoja Fuente); agrégalo también al Excel «Base Datos» de SharePoint (si subes uno sin ese producto, la app pregunta si lo conserva).`);
+      listo.id = 'cdAltaListo'; listo.tabIndex = -1; listo.setAttribute('role', 'status');
+      s.append(listo);
+    }
+    if (!sinFuente.length) return s;
+    const deCerveza = sinFuente.filter(x => parecen.has(x.material)), otros = sinFuente.filter(x => !parecen.has(x.material));
+    s.append(crear('p', 'wip-rev-nota', `SAP trae ${plural(sinFuente.length, 'producto que no está', 'productos que no están')} en la hoja Fuente y no se ${sinFuente.length > 1 ? 'montan' : 'monta'}, como en el Excel. ${deCerveza.length ? `${plural(deCerveza.length, 'parece', 'parecen')} cerveza o malta por su descripción.` : 'Por su descripción, ninguno parece cerveza o malta.'} Si alguno lo es, regístralo: queda guardado en Base Datos y se monta en esta misma carga. Los licores y demás no se registran.`));
+    if (deCerveza.length) s.append(lista(deCerveza, 0));
+    if (otros.length) {
+      const plegable = crear('details', 'cd-alta-otros');
+      plegable.open = estado.verOtros || otros.some(x => x.material === estado.abierto);
+      plegable.addEventListener('toggle', () => { estado.verOtros = plegable.open; });
+      plegable.append(crear('summary', undefined, `${plural(otros.length, 'producto que no parece', 'productos que no parecen')} cerveza ni malta (licores, aguas, snacks…)`), lista(otros, deCerveza.length));
+      s.append(plegable);
+    }
+    return s;
+  }
+  function lista(productos: readonly SinFuente[], desde: number): HTMLElement {
+    const ul = crear('ul', 'cd-alta-lista');
+    for (const [i, x] of productos.entries()) {
+      const abierto = estado.abierto === x.material;
+      const li = crear('li', 'cd-alta-item');
+      const cabeza = crear('div', 'cd-alta-cabeza');
+      const nombre = crear('span', 'cd-alta-nombre');
+      nombre.append(crear('b', undefined, x.material), ` ${x.descripcion || '(sin descripción)'} `, crear('small', undefined, `· ${plural(x.filas, 'fila', 'filas')}`));
+      const boton = crear('button', 'pv-btn fm-btn-sec cd-alta-abrir', abierto ? 'Cerrar' : 'Registrar');
+      boton.type = 'button'; boton.id = `cdAltaAbrir${desde + i}`; boton.disabled = estado.guardando;
+      boton.setAttribute('aria-expanded', String(abierto));
+      boton.addEventListener('click', () => { estado.abierto = abierto ? null : x.material; estado.error = ''; rehacer(abierto ? boton.id : 'cdAltaLineaCervezas'); });
+      cabeza.append(nombre, boton);
+      li.append(cabeza);
+      if (abierto) li.append(formulario(x, boton.id));
+      ul.append(li);
+    }
+    return ul;
+  }
+  function formulario(x: SinFuente, idBoton: string): HTMLElement {
+    let b = estado.borradores.get(x.material);
+    if (!b) {
+      const g = sugerirFuente(x.descripcion, catalogo);
+      b = { material: x.material, descripcion: x.descripcion, linea: g.linea || undefined, categoria: g.categoria, factor: g.factor ?? undefined, cc: g.cc ?? undefined, empaque: g.empaque, clase: g.clase, canal: g.canal, parecido: g.parecido, noEsCerveza: g.noEsCerveza };
+      estado.borradores.set(x.material, b);
+    }
+    const borrador = b;
+    const f = crear('div', 'cd-alta-form');
+    f.setAttribute('role', 'group');
+    f.setAttribute('aria-label', `Registrar ${x.material} en Base Datos`);
+    if (borrador.noEsCerveza) {
+      const ojo = crear('p', 'wip-rev-nota', 'Por la descripción no parece cerveza ni malta (dice licor, agua, energizante, envase…): regístralo solo si lo es.');
+      ojo.dataset.tipo = 'aviso';
+      f.append(ojo);
+    }
+    const grupo = crear('fieldset', 'cd-alta-linea');
+    grupo.append(crear('legend', 't1-etiqueta', '¿Es cerveza o malta?'));
+    for (const [valor, etiqueta] of [['Cervezas', 'Cerveza'], ['Maltas', 'Malta']] as const) {
+      const l = crear('label', 'cd-alta-opcion');
+      const r = crear('input');
+      r.type = 'radio'; r.name = 'cdAltaLinea'; r.value = valor; r.id = `cdAltaLinea${valor}`; r.checked = borrador.linea === valor; r.disabled = estado.guardando;
+      r.addEventListener('change', () => {
+        borrador.linea = valor;
+        // Lo que no exista en esa línea se vuelve a elegir (las maltas son NABs).
+        for (const k of ['categoria', 'empaque', 'clase', 'canal'] as const) if (borrador[k] && !opcionesDe(valor, k).includes(borrador[k]!)) borrador[k] = '';
+        if (!borrador.categoria && valor === 'Maltas' && opcionesDe(valor, 'categoria').includes('NABs')) borrador.categoria = 'NABs';
+        rehacer(r.id);
+      });
+      l.append(r, etiqueta);
+      grupo.append(l);
+    }
+    const campos = crear('div', 'cd-alta-campos');
+    const desplegable = (id: string, etiqueta: string, k: 'categoria' | 'empaque' | 'clase' | 'canal') => {
+      const campo = crear('label', 't1-campo');
+      const sel = crear('select');
+      sel.id = id; sel.required = true; sel.disabled = estado.guardando;
+      const vacia = crear('option', undefined, 'Elige…');
+      vacia.value = '';
+      sel.append(vacia);
+      for (const o of opcionesDe(borrador.linea, k)) { const op = crear('option', undefined, o); op.value = o; sel.append(op); }
+      sel.value = borrador[k] ?? '';
+      sel.addEventListener('change', () => { borrador[k] = sel.value; });
+      campo.append(crear('span', 't1-etiqueta', etiqueta), sel);
+      campos.append(campo);
+    };
+    const numero = (id: string, etiqueta: string, k: 'factor' | 'cc', paso: string) => {
+      const campo = crear('label', 't1-campo');
+      const e = crear('input');
+      e.type = 'number'; e.id = id; e.min = paso === '1' ? '1' : '0'; e.step = paso; e.required = true; e.inputMode = paso === '1' ? 'numeric' : 'decimal'; e.disabled = estado.guardando;
+      e.value = borrador[k] === undefined ? '' : String(borrador[k]);
+      e.addEventListener('input', () => { borrador[k] = e.value === '' ? undefined : Number(e.value); });
+      campo.append(crear('span', 't1-etiqueta', etiqueta), e);
+      campos.append(campo);
+    };
+    desplegable('cdAltaCategoria', 'Categoría', 'categoria');
+    numero('cdAltaFactor', 'Factor (unidades por empaque)', 'factor', '1');
+    numero('cdAltaCc', 'CC (de cada unidad)', 'cc', 'any');
+    desplegable('cdAltaEmpaque', 'Empaque', 'empaque');
+    desplegable('cdAltaClase', 'Clase de envase', 'clase');
+    desplegable('cdAltaCanal', 'Canal', 'canal');
+    const nota = crear('p', 'wip-rev-nota', `${borrador.parecido ? `Sugerido con la descripción y con lo de «${borrador.parecido}», que es de la misma marca. ` : 'Factor, CC y empaque, sugeridos de la descripción. '}El canal lo eliges tú. Revísalo antes de guardar: el HL por unidad queda en CC ÷ 100.000, como en la hoja Fuente.`);
+    const acciones = crear('div', 'cd-alta-acciones');
+    const cancelar = crear('button', 'pv-btn fm-btn-sec', 'Cancelar');
+    cancelar.type = 'button'; cancelar.disabled = estado.guardando;
+    cancelar.addEventListener('click', () => { estado.abierto = null; estado.error = ''; rehacer(idBoton); });
+    const guardar = crear('button', 'pv-btn pv-btn-primary', estado.guardando ? 'Guardando…' : 'Guardar en Base Datos');
+    guardar.type = 'button'; guardar.id = 'cdAltaGuardar'; guardar.disabled = estado.guardando;
+    guardar.addEventListener('click', () => {
+      if (estado.guardando) return;
+      const alta = { ...borrador, material: x.material, descripcion: x.descripcion };
+      const problemas = problemasAlta(alta);
+      if (problemas.length) { estado.error = `Falta: ${problemas.join('; ')}.`; rehacer('cdAltaError'); return; }
+      // La revisión de este archivo: si se cierra (o se abre la de otro) mientras se guarda, no se toca la ventana.
+      const revision = elegirDias;
+      const sigue = () => dialogo.open && elegirDias === revision;
+      const etiqueta = `${x.material}${x.descripcion ? ` (${x.descripcion})` : ''}`;
+      estado.guardando = true; estado.error = '';
+      botonGuardar.disabled = true;
+      rehacer();
+      guardandoBase = (async () => {
+        try {
+          guardados.columnasBase = await guardarAltasFuente([alta as AltaFuente]);
+          altasDeLaSubida.push(etiqueta);
+          estado.guardando = false;
+          if (!sigue()) return;
+          estado.agregados.push(etiqueta);
+          estado.abierto = null;
+          estado.borradores.delete(x.material);
+          alCambiar(true);
+          document.getElementById('cdAltaListo')?.focus();
+        } catch (e) {
+          estado.guardando = false;
+          if (!sigue()) return;
+          estado.error = `No se guardó en Base Datos: ${e instanceof TypeError ? SIN_CONEXION : (e as Error).message}`;
+          alCambiar(false);
+          document.getElementById('cdAltaError')?.focus();
+        }
+      })();
+    });
+    acciones.append(cancelar, guardar);
+    f.append(grupo, campos, nota);
+    if (estado.error) {
+      const error = crear('p', 'wip-rev-nota cd-alta-error', estado.error);
+      error.id = 'cdAltaError'; error.tabIndex = -1; error.setAttribute('role', 'alert');
+      f.append(error);
+    }
+    f.append(acciones);
+    return f;
+  }
+  return caja;
 }
 
 /** El campo de fecha de las ventanas de revisión (aplica al salir del campo o con Enter). */
@@ -1146,8 +1410,9 @@ function campoFecha(id: string, etiqueta: string, valor: number, alCambiar: (dia
  * del 2.1 con las fórmulas del Excel (calcularPlantasSap). Ese día queda con lo de este archivo.
  */
 async function revisarPlantasSap(nombre: string, sap: LecturaSap, guardados: Guardados, aviso: string, referencias: Promise<ReferenciasPlantas | null>): Promise<Eleccion | null> {
-  const refs = await referencias;
+  let refs = await referencias;
   const fuentes = { guardado: guardados.columnas, plantas: guardados.columnasPlantas, tablas: guardados.columnasTablas, baseDatos: guardados.columnasBase };
+  const altas = altasNuevas();
   const ya = guardados.plantas;
   const fechasArchivo = [...new Set(sap.filas.map(f => f.fecha).filter((d): d is number => d !== null))].sort((a, b) => a - b);
   const delNombre = fechasArchivo.length ? null : diaDelNombre(nombre, hoyLocal());
@@ -1169,11 +1434,17 @@ async function revisarPlantasSap(nombre: string, sap: LecturaSap, guardados: Gua
     zona.append(campoFecha('cdRevDiaPlantas', 'Fecha para la que se montan los datos', v.dia, dia => { v.dia = dia; pintar(); }),
       notaFecha(fechasArchivo.at(-1) ?? null, delNombre, v.dia, 'El archivo', ya.has(v.dia) ? 'Ese día ya tiene inventario de plantas: se cambia por el de este archivo (los demás días no se tocan).' : ''));
     const sinBase = sinBaseDatos(guardados);
+    // Los productos que no están en la hoja Fuente, con su formulario para registrarlos en Base Datos.
+    const alCambiar = (baseNueva: boolean) => {
+      if (baseNueva) { fuentes.baseDatos = guardados.columnasBase; refs = refs ? conBaseDatos(refs, guardados.columnasBase) : refs; calculadoPara = NaN; }
+      pintar();
+    };
+    const seccion = sinBase ? null : seccionSinFuente(sap.filas, guardados, altas, alCambiar);
     if (sinBase || error || !calculo) {
       const p = crear('p', 'wip-rev-rango wip-rev-seleccion', sinBase || error || 'No se pudo armar el inventario de las plantas.');
       p.dataset.tipo = 'aviso';
       zona.append(p);
-      cuerpoDialogo.append(zona);
+      cuerpoDialogo.append(zona, ...(seccion ? [seccion] : []));
       botonGuardar.disabled = true;
       textoGuardar.textContent = 'No hay nada para guardar';
       return;
@@ -1199,13 +1470,13 @@ async function revisarPlantasSap(nombre: string, sap: LecturaSap, guardados: Gua
     if (completadas.length) punto(`Datos que faltaban y se completaron con lo ya guardado: ${completadas.map(([d, n]) => `${d} en ${plural(n, 'fila', 'filas')}`).join(', ')}.`);
     if (c.sinFuente.length) punto(textoSinFuente(c.sinFuente));
     if (c.conversion.sinFactor) punto(`${plural(c.conversion.sinFactor, 'fila sin CC queda', 'filas sin CC quedan')} en 0 HL (en el Excel saldrían con #N/D).`, true);
-    cuerpoDialogo.append(zona, crear('p', 'cd-rev-subtitulo', 'De dónde sale cada columna de la hoja ZEXI del 2.1'), lista);
-    botonGuardar.disabled = false;
+    cuerpoDialogo.append(zona, ...(seccion ? [seccion] : []), crear('p', 'cd-rev-subtitulo', 'De dónde sale cada columna de la hoja ZEXI del 2.1'), lista);
+    botonGuardar.disabled = altas.guardando;
     textoGuardar.textContent = `Guardar el ${fecha(v.dia)}`;
   }
   elegirDias = () => ({
     inventario: [], transitos: [], tablas: [], plantas: [v.dia], plantasSap: calculo?.lectura.columnas,
-    confirmacion: `Listo: se montó el inventario de las plantas del ${fechaLarga(v.dia)}: ${plural(calculo?.lectura.filas ?? 0, 'registro', 'registros')}. Ya se ve en el Inventario, pestaña Plantas.`,
+    confirmacion: `Listo: se montó el inventario de las plantas del ${fechaLarga(v.dia)}: ${plural(calculo?.lectura.filas ?? 0, 'registro', 'registros')}. Ya se ve en el Inventario, pestaña Plantas.${textoAgregados(altas.agregados)}`,
   });
   pintar();
   return abrirRevision();
@@ -1274,15 +1545,39 @@ function notasConversionSap(sap: LecturaSap, dia: number | null): HTMLElement {
   return caja;
 }
 
-/** Base Datos: sus hojas y cuántas filas trae cada una; reemplaza entera la guardada. */
-function revisarBaseDatos(nombre: string, base: LecturaBaseDatos, aviso: string): Promise<Eleccion | null> {
+/**
+ * Base Datos: sus hojas y cuántas filas trae cada una; reemplaza entera la guardada. Si la hoja Fuente guardada tiene
+ * productos que el archivo no trae (los registrados en la app desde la revisión de SAP), se elige si se conservan.
+ */
+function revisarBaseDatos(nombre: string, base: LecturaBaseDatos, aviso: string, guardada: ColumnasBaseDatos | null): Promise<Eleccion | null> {
   porId('cdRevisarDetalle').textContent = `${nombre} · nada se guarda hasta que confirmes.`;
   cuerpoDialogo.replaceChildren(bloqueFormato(nombreFormato('base_datos'),
     'Se toman todas sus hojas tal cual (con sus nombres, también las ocultas). La hoja ZEXI del inventario de SAP busca aquí, como en el Excel: Fuente (Factor, CC, Canal, Categoría y Empaque de cada material), CDs (CD y Regional de cada centro), Producción SKUs y Semanas.',
     aviso, ACTUALIZA.base_datos));
   const zona = crear('div', 'wip-rev-fecha');
+  const faltan = faltanEnFuente(base.columnas, guardada);
+  const v = { conservar: faltan.length > 0 };
   const seleccion = crear('p', 'wip-rev-rango wip-rev-seleccion');
-  seleccion.append(crear('b', undefined, 'Se guarda: '), `${plural(base.hojas.filter(h => h.filas).length, 'hoja', 'hojas')} (${plural(base.columnas.fecha.length, 'fila', 'filas')}).${cargaBase ? ` Reemplaza la Base Datos guardada (${cargaBase.archivo}, ${formatoMomento.format(new Date(cargaBase.creado_en))}).` : ''}`);
+  const pintarSeleccion = () => {
+    const filas = base.columnas.fecha.length + (v.conservar ? faltan.length : 0);
+    seleccion.replaceChildren(crear('b', undefined, 'Se guarda: '), `${plural(base.hojas.filter(h => h.filas).length, 'hoja', 'hojas')} (${plural(filas, 'fila', 'filas')}${v.conservar ? `, con ${plural(faltan.length, 'producto conservado', 'productos conservados')} en la hoja Fuente` : ''}).${cargaBase ? ` Reemplaza la Base Datos guardada (${cargaBase.archivo}, ${formatoMomento.format(new Date(cargaBase.creado_en))}).` : ''}`);
+  };
+  pintarSeleccion();
+  if (faltan.length) {
+    const ejemplos = faltan.slice(0, 8).map(x => `${x.material}${x.descripcion ? ` (${x.descripcion})` : ''}`).join(', ');
+    const nota = crear('p', 'wip-rev-rango wip-rev-seleccion', `Este archivo no trae ${faltan.length > 1 ? `${faltan.length} productos que se registraron` : 'un producto que se registró'} en la app desde la revisión de SAP (aún no ${faltan.length > 1 ? 'están' : 'está'} en el Excel): ${ejemplos}${faltan.length > 8 ? '…' : ''}. Si no se conservan, SAP deja de montarlos hasta que estén en el Excel.`);
+    nota.dataset.tipo = 'aviso';
+    const marca = crear('label', 'wip-rev-check');
+    const casilla = crear('input');
+    casilla.type = 'checkbox'; casilla.id = 'cdRevConservar'; casilla.checked = v.conservar;
+    casilla.addEventListener('change', () => { v.conservar = casilla.checked; pintarSeleccion(); });
+    marca.append(casilla, `Conservar ${faltan.length > 1 ? 'esos productos' : 'ese producto'} en la hoja Fuente`);
+    zona.append(nota, marca);
+  } else if (cargaBase && !guardada) {
+    const nota = crear('p', 'wip-rev-rango wip-rev-seleccion', 'No se pudo traer la Base Datos guardada para ver si tiene productos registrados en la app que este archivo no trae: si los hay, se pierden. Si no estás seguro, cancela y vuelve a subirlo.');
+    nota.dataset.tipo = 'aviso';
+    zona.append(nota);
+  }
   zona.append(seleccion);
   const tabla = crear('table', 't1-tabla wip-rev-tabla cd-rev-actualiza');
   tabla.createCaption().textContent = 'Hojas de Base Datos';
@@ -1299,7 +1594,7 @@ function revisarBaseDatos(nombre: string, base: LecturaBaseDatos, aviso: string)
   cuerpoDialogo.append(zona, tabla);
   botonGuardar.disabled = false;
   textoGuardar.textContent = 'Guardar Base Datos';
-  elegirDias = () => ({ inventario: [], transitos: [], tablas: [], plantas: [], base: true });
+  elegirDias = () => ({ inventario: [], transitos: [], tablas: [], plantas: [], base: true, baseColumnas: v.conservar && faltan.length ? conservarEnFuente(base.columnas, faltan) : undefined });
   return abrirRevision();
 }
 
@@ -1353,7 +1648,7 @@ async function partesDe(l: LecturaFormato, dias: Eleccion): Promise<Parte[]> {
     const plantas = l.lectura;
     return armarPartes('plantas', dias.plantas, s => inventarioDeDias(plantas.columnas, s));
   }
-  if (l.formato === 'base_datos') return dias.base ? [{ tipo: 'base_datos', nombre: 'Base Datos', gzip: await comprimir(JSON.stringify(l.base.columnas)), dias: [0] }] : [];
+  if (l.formato === 'base_datos') return dias.base ? [{ tipo: 'base_datos', nombre: 'Base Datos', gzip: await comprimir(JSON.stringify(dias.baseColumnas ?? l.base.columnas)), dias: [0] }] : [];
   if (l.formato === 'sap') {
     const calculado = dias.sap;
     return calculado ? armarPartes('inventario', dias.inventario, s => inventarioDeDias(calculado, s)) : [];
@@ -1405,6 +1700,7 @@ const TABLAS_DEL_DIA = ['zltic', 'tms_cd', 'tms_plantas'] as const;
 async function subir(archivo: File | undefined): Promise<ResultadoSubida | null> {
   if (subiendo || !archivo) return null;
   subiendo = true;
+  altasDeLaSubida = [];
   pintarFormatos();
   const boton = pedido;
   let problema = '', listo = '', faltante = '', cancelado = false;
@@ -1431,7 +1727,7 @@ async function subir(archivo: File | undefined): Promise<ResultadoSubida | null>
       : lectura.formato === 'tablas_jefa' ? await revisarTablasJefa(archivo.name, lectura.tablas, guardados, aviso, lectura.datosRegional)
         : lectura.formato === 'sap' ? await revisarSap(archivo.name, lectura.sap, guardados, aviso)
         : lectura.formato === 'plantas_sap' ? await revisarPlantasSap(archivo.name, lectura.sap, guardados, aviso, referencias)
-        : lectura.formato === 'base_datos' ? await revisarBaseDatos(archivo.name, lectura.base, aviso)
+        : lectura.formato === 'base_datos' ? await revisarBaseDatos(archivo.name, lectura.base, aviso, guardados.columnasBase)
         : lectura.formato === 'plantas' ? await revisarPlantas(archivo.name, lectura.lectura, guardados.plantas, aviso, lectura.conversion)
           : await revisar(archivo.name, lectura.lectura, guardados, aviso);
     if (!dias) cancelado = true;
@@ -1472,10 +1768,12 @@ async function subir(archivo: File | undefined): Promise<ResultadoSubida | null>
     pedido = null;
     entradaArchivo.value = '';
   }
+  await guardandoBase;
+  const enBase = textoAgregados(altasDeLaSubida);
   await refrescar();
-  if (!cancelado) recargarVistas(problema ? null : verDia);
-  return problema ? { texto: `No se guardó ${archivo.name}: ${problema}`, tipo: 'error' }
-    : cancelado ? { texto: `No se guardó nada de ${archivo.name}: cancelaste la revisión.`, tipo: 'aviso' }
+  if (!cancelado || enBase) recargarVistas(problema || cancelado ? null : verDia);
+  return problema ? { texto: `No se guardó ${archivo.name}: ${problema}${enBase}`, tipo: 'error' }
+    : cancelado ? { texto: `No se guardó ${enBase ? 'el inventario de' : 'nada de'} ${archivo.name}: cancelaste la revisión.${enBase}`, tipo: 'aviso' }
       : listo ? { texto: [listo, faltante].filter(Boolean).join(' '), tipo: faltante ? 'aviso' : 'ok', sap } : null;
 }
 
