@@ -484,6 +484,9 @@ function revisar(nombre: string, lectura: LecturaExcelInventario, guardadosTodos
     else if (deCampo.length) nota(`Capacidad tomada del campo «Capacidad» del ZEXI (no está en la hoja «Ocupación»): ${deCampo.join(', ')}.`);
     if (lectura.origen === 'zexi' && !tr) nota('El Excel no trae la hoja «Tránsitos» (bloque ZLTIC): no se guardan tránsitos.');
     if (tr?.otrasRegionales) nota(`Tránsitos: ${plural(tr.otrasRegionales, 'registro es', 'registros son')} de centros de otras regionales (${tr.sinCentro.join(', ')}): se guardan como en el Excel, sin CD.`);
+    // Fechas que Excel volteó al pegarlas (día y mes cambiados: 08/12 quedó como 12/08): se guardan corregidas.
+    const volteadas = [...(tr?.corregidas ? [`ZLTIC ${tr.corregidas}`] : []), ...(tb?.tablas ?? []).filter(t => t.corregidas).map(t => `${t.nombre} ${t.corregidas}`)];
+    if (volteadas.length) nota(`Hoja Tránsitos: se corrigieron fechas con el día y el mes volteados al pegarlas en Excel (por ejemplo, 08/12 había quedado como 12/08): ${volteadas.join(', ')}. Se guardan con su fecha correcta.`);
     if (lectura.vacios || lectura.otrasRegionales) nota(`No se guardan ${[lectura.vacios ? plural(lectura.vacios, 'fila vacía', 'filas vacías') : '', lectura.otrasRegionales ? plural(lectura.otrasRegionales, 'registro de otras regionales', 'registros de otras regionales') : ''].filter(Boolean).join(' ni ')} de la ${lectura.origen === 'zexi' ? 'hoja ZEXI' : 'tabla dinámica'}.`);
     cuerpoDialogo.append(notas);
 
@@ -712,7 +715,13 @@ async function revisarTablasJefa(nombre: string, tablas: readonly LecturaTablaJe
   const fechaListado = listados[0]?.listado?.fechaListado ?? null;
   const listadoDelNombre = fechaListado === null ? diaDelNombre(nombre, hoyLocal()) : null;
   const diaListado = { dia: fechaListado ?? listadoDelNombre ?? hoyLocal() };
-  const ponerDia = () => { for (const l of listados) l.dia.fill(diaListado.dia); };
+  // TMS CD y TMS Plantas del plan TMS del correo: todas sus filas van con la fecha del plan (la de su primera fila, como
+  // hace la jefa); se puede elegir otra.
+  const planes = tablas.filter(l => l.plan);
+  const plan = planes[0]?.plan ?? null;
+  const planDelNombre = plan ? diaDelNombre(nombre, hoyLocal()) : null;
+  const diaPlan = { dia: plan?.fechaPlan ?? planDelNombre ?? hoyLocal() };
+  const ponerDia = () => { for (const l of listados) l.dia.fill(diaListado.dia); for (const l of planes) l.dia.fill(diaPlan.dia); };
   ponerDia();
   const elegidos = (l: LecturaTablaJefa) => { const s = ya(l.tipo); return diasDe(l).filter(d => !v.soloNuevos || !s.has(d)); };
   porId('cdRevisarDetalle').textContent = `${nombre} · nada se guarda hasta que confirmes.`;
@@ -784,7 +793,9 @@ async function revisarTablasJefa(nombre: string, tablas: readonly LecturaTablaJe
   function pintar() {
     const elegidas = tablas.map(l => ({ l, dias: elegidos(l) }));
     const nombres = tablas.map(l => TABLAS_JEFA[l.tipo].archivo);
-    const como = listados.length && listados[0].listado?.origen === 'data'
+    const como = plan
+      ? 'Se toma la hoja Data TMS del plan de cargue del día (correo «Programa de Carga Cerveza T1 …», adjunto «TMS Shipment Plan T1 …»), como lo hacía la jefa en el libro TMS H2 2026: todas las filas con la fecha del plan y solo producto terminado (TIPO = PT). TMS CD es la tabla dinámica DRYS (HL por destino + SKU, solo CD de la Regional Norte) y TMS Plantas la tabla Plantas (HL por origen + SKU, todas las regionales). La app las pone en la hoja ZEXI con las mismas fórmulas del Excel.'
+      : listados.length && listados[0].listado?.origen === 'data'
       ? 'Se toma la hoja DATA del libro Tránsito Regional Norte. ZLTIC suma Hectolitros por CD Destino + Material y deja elegir el día del reporte.'
       : listados.length ? 'Se toma el listado de tránsitos de SAP (MATERIAL, DESCRIPCION, DESTINO, CANTIDAD, UMB…) y se convierte a la tabla ZLTIC de la hoja Tránsitos del 1.1 (Fecha, Llave Tránsitos y Hl). La app la pone en la hoja ZEXI con las mismas fórmulas del Excel.'
         : `Se toma${tablas.length > 1 ? 'n las tablas' : ' la tabla'} ${tablas.map(l => `«${TABLAS_JEFA[l.tipo].archivo}» (${l.conTitulos ? `columnas ${TABLAS_JEFA[l.tipo].columnas}` : `sin títulos: se reconoció por el contenido, ${TABLAS_JEFA[l.tipo].columnas}`})`).join(', ')}: lo mismo que se pegaba en la hoja Tránsitos del 1.1. La app las pone en la hoja ZEXI con las mismas fórmulas del Excel, solo en los días que traen.`;
@@ -798,12 +809,26 @@ async function revisarTablasJefa(nombre: string, tablas: readonly LecturaTablaJe
     const delArchivo = crear('div', 'wip-rev-rango');
     delArchivo.append(crear('b', undefined, 'En el archivo:'));
     const lista = crear('ul', 'cd-rev-conversion');
+    const avisoLista = (texto: string) => { const x = crear('li', undefined, texto); x.dataset.tipo = 'aviso'; lista.append(x); };
+    if (plan) {
+      lista.append(crear('li', undefined, `Es el plan TMS${plan.fechaPlan !== null ? ` del ${fecha(plan.fechaPlan)}` : ''}: ${plural(plan.filas, 'renglón', 'renglones')}, ${plural(plan.pt, 'de producto terminado (PT)', 'de producto terminado (PT)')}. Los demás (envase, EVSE…) no suman, como en las tablas dinámicas de la jefa.`));
+      if (plan.otraFecha) lista.append(crear('li', undefined, `${plural(plan.otraFecha, 'renglón PT trae', 'renglones PT traen')} otra fecha o ninguna (viajes de los días siguientes): como en el Excel, van con la fecha del plan.`));
+      if (!plan.baseDatos) {
+        avisoLista(cargaBase && !guardados.columnasBase ? 'No se pudo traer «Base Datos» guardada: la regional de cada destino se tomó de la columna Region del plan. Para usar la de Base Datos (como el Excel), cancela y vuelve a subir el archivo.'
+          : guardados.columnasBase ? '«Base Datos» no trae la regional de los CD (hoja CDs): la regional de cada destino se tomó de la columna Region del plan.'
+            : 'No hay «Base Datos» guardada: la regional de cada destino se tomó de la columna Region del plan.');
+      }
+      if (plan.regionalDelPlan.length) avisoLista(`No ${plan.regionalDelPlan.length > 1 ? 'están' : 'está'} en Base Datos (hoja CDs): ${enLista(plan.regionalDelPlan)}. Su regional se tomó de la columna Region del plan.`);
+      if (plan.sinRegional.length) avisoLista(`Sin regional (no ${plan.sinRegional.length > 1 ? 'están' : 'está'} en Base Datos y el plan no la trae): ${enLista(plan.sinRegional)}. Sus renglones no entran en TMS CD.`);
+    }
     for (const l of tablas) {
       const total = l.valor.reduce((a, b) => a + b, 0);
       const extras = [
         l.repetidas ? `${plural(l.repetidas, 'fila repetida no se toma', 'filas repetidas no se toman')} (como el BUSCARV, vale la primera)` : '',
-        l.enCero ? `${plural(l.enCero, 'valor con texto cuenta', 'valores con texto cuentan')} 0, como en el Excel` : '',
-        l.descartadas ? `no se usan ${plural(l.descartadas, 'fila', 'filas')} sin ${TABLAS_JEFA[l.tipo].semanal ? 'semana' : 'fecha'} o sin llave` : '',
+        l.enCero ? `${plural(l.enCero, l.plan ? 'HL con texto cuenta' : 'valor con texto cuenta', l.plan ? 'HL con texto cuentan' : 'valores con texto cuentan')} 0, como en el Excel` : '',
+        l.descartadas ? `no se usan ${plural(l.descartadas, 'fila', 'filas')} sin ${l.plan ? 'origen, destino o SKU' : TABLAS_JEFA[l.tipo].semanal ? 'semana' : 'fecha'}${l.plan ? '' : ' o sin llave'}` : '',
+        l.corregidas ? `${plural(l.corregidas, 'fecha con el día y el mes volteados (al pegarla en Excel) se corrigió', 'fechas con el día y el mes volteados (al pegarlas en Excel) se corrigieron')}` : '',
+        l.plan ? (l.tipo === 'tms_cd' ? `PT a CD de la Regional Norte (${plural(l.plan.ptNorte, 'renglón', 'renglones')}), por destino + SKU` : 'PT de todas las regionales, por origen + SKU') : '',
       ].filter(Boolean);
       const li = l.listado;
       if (li) {
@@ -832,6 +857,30 @@ async function revisarTablasJefa(nombre: string, tablas: readonly LecturaTablaJe
       zona.append(campoFecha('cdRevDiaListado', 'Fecha para la que se montan los datos', diaListado.dia, dia => { diaListado.dia = dia; ponerDia(); pintar(); }),
         notaFecha(fechaListado, listadoDelNombre, diaListado.dia, 'El listado', ya('zltic').has(diaListado.dia) ? 'Ese día ya tiene ZLTIC: se cambia por el de este archivo (los demás días no se tocan).' : ''));
     }
+    if (plan) {
+      marca.hidden = listados.length + planes.length === tablas.length;
+      const otroNombre = planDelNombre !== null && plan.fechaPlan !== null && planDelNombre !== plan.fechaPlan ? `Ojo: el nombre del archivo dice el ${fecha(planDelNombre)} y la primera fila del plan, el ${fecha(plan.fechaPlan)}.` : '';
+      const reemplaza = planes.some(l => ya(l.tipo).has(diaPlan.dia)) ? 'Ese día ya tiene TMS: se cambia por el de este plan (los demás días no se tocan).' : '';
+      const nota = notaFecha(plan.fechaPlan, planDelNombre, diaPlan.dia, 'El plan', [otroNombre, reemplaza].filter(Boolean).join(' '));
+      if (otroNombre) nota.dataset.tipo = 'aviso';
+      zona.append(campoFecha('cdRevDiaPlan', 'Fecha del plan TMS', diaPlan.dia, dia => { diaPlan.dia = dia; ponerDia(); pintar(); }), nota);
+      // Las dos tablas como van en la hoja Tránsitos del 1.1 (Llave 2, Fecha, Llave, Hl), con la fecha como fecha de
+      // verdad: así no se voltean el día y el mes al pegarlas en el Excel.
+      const descargar = crear('button', 'pv-btn pv-btn-sec', 'Descargar TMS CD y TMS Plantas (para el 1.1)');
+      descargar.type = 'button';
+      descargar.addEventListener('click', () => {
+        const libro = XLSX.utils.book_new();
+        for (const t of planes) {
+          const titulo = t.tipo === 'tms_cd' ? 'Llave TMS' : 'Llave TMS Plantas';
+          const hoja = XLSX.utils.aoa_to_sheet([['Llave 2', 'Fecha', titulo, 'Hl'], ...t.clave.map((k, i) => [`${k}${t.dia[i]}`, t.dia[i], k, t.valor[i]])]);
+          for (let i = 0; i < t.clave.length; i++) { const celda = hoja[XLSX.utils.encode_cell({ r: i + 1, c: 1 })]; if (celda) celda.z = 'dd/mm/yyyy'; }
+          hoja['!cols'] = [{ wch: 18 }, { wch: 12 }, { wch: 18 }, { wch: 12 }];
+          XLSX.utils.book_append_sheet(libro, hoja, TABLAS_JEFA[t.tipo].archivo);
+        }
+        XLSX.writeFile(libro, `TMS ${isoDeDia(diaPlan.dia)}.xlsx`, { compression: true });
+      });
+      zona.append(descargar);
+    }
     if (datosRegional?.length && listados.some(l => l.listado?.origen === 'data')) {
       const descargar = crear('button', 'pv-btn pv-btn-sec', 'Descargar plantilla depurada');
       descargar.type = 'button';
@@ -857,7 +906,7 @@ async function revisarTablasJefa(nombre: string, tablas: readonly LecturaTablaJe
       zona.append(descargar);
     }
     zona.append(marca, delArchivo, seleccion);
-    cuerpoDialogo.replaceChildren(bloqueFormato(listados.length ? 'ZLTIC (listado de tránsitos de SAP)' : nombres.join(', '), como, aviso, actualiza), zona);
+    cuerpoDialogo.replaceChildren(bloqueFormato(plan ? 'TMS CD y TMS Plantas (plan TMS del correo)' : listados.length ? 'ZLTIC (listado de tránsitos de SAP)' : nombres.join(', '), como, aviso, actualiza), zona);
 
     // En qué días del inventario se ve (el día que aún no tiene ZEXI se actualiza cuando se suba).
     const notas = crear('div', 'wip-rev-notas');
@@ -1322,10 +1371,15 @@ async function partesDe(l: LecturaFormato, dias: Eleccion): Promise<Parte[]> {
   ];
 }
 
-/** Lo guardado como referencia, con los datos de cada material de Base Datos (hoja Fuente) por encima, como el Excel. */
+/**
+ * Lo guardado como referencia, con los datos de cada material de Base Datos (hoja Fuente) por encima, como el Excel, y
+ * la regional de cada centro (hoja CDs), con la que el plan TMS sabe qué destinos son de la Regional Norte.
+ */
 function conBaseDatos(r: ReferenciasPlantas, base: ColumnasBaseDatos | null): ReferenciasPlantas {
   const m = maestrosBaseDatos(base);
   if (!m) return r;
+  const regionales: Record<string, string> = {};
+  for (const [k, x] of m.centro) if (x.regional) regionales[k.toUpperCase()] = x.regional;
   const materiales = { ...r.materiales };
   for (const [k, x] of m.material) {
     const y = { ...materiales[k] };
@@ -1336,7 +1390,7 @@ function conBaseDatos(r: ReferenciasPlantas, base: ColumnasBaseDatos | null): Re
     if (x.empaque) y.empaque = x.empaque;
     materiales[k] = y;
   }
-  return { ...r, materiales };
+  return { ...r, materiales, regionales };
 }
 
 /** Sube un archivo (con su revisión) y devuelve el mensaje de cómo terminó. */
@@ -1403,7 +1457,7 @@ async function subir(archivo: File | undefined): Promise<ResultadoSubida | null>
           const noTrae = TABLAS_DEL_DIA.filter(t => !trae.has(t)).map(t => TABLAS_JEFA[t].archivo);
           const sinDias = TABLAS_DEL_DIA.filter(t => trae.has(t) && !dias.jefa?.[t]?.length).map(t => TABLAS_JEFA[t].archivo);
           faltante = [
-            noTrae.length ? `No se guardó ${enLista(noTrae)}: este archivo no ${noTrae.length > 1 ? 'las trae' : 'la trae'}${lectura.tablas.some(t => t.listado) ? ' (el Tran de SAP solo trae ZLTIC; TMS CD y TMS Plantas salen del reporte de despachos TMS)' : ''}. Súbe${noTrae.length > 1 ? 'las' : 'la'} con el botón de Tránsitos cuando ${noTrae.length > 1 ? 'las tengas' : 'la tengas'}.` : '',
+            noTrae.length ? `No se guardó ${enLista(noTrae)}: este archivo no ${noTrae.length > 1 ? 'las trae' : 'la trae'}${lectura.tablas.some(t => t.listado) ? ' (el Tran de SAP solo trae ZLTIC; TMS CD y TMS Plantas salen del plan TMS del correo, «TMS Shipment Plan T1 dd de <Mes>.xlsb»)' : lectura.tablas.some(t => t.plan) ? ' (el plan TMS trae TMS CD y TMS Plantas; ZLTIC sale del Tran de SAP)' : ''}. Súbe${noTrae.length > 1 ? 'las' : 'la'} con ${noTrae.length > 1 ? 'sus botones' : 'su botón'} cuando ${noTrae.length > 1 ? 'las tengas' : 'la tengas'}.` : '',
             sinDias.length ? `No se guardó ${enLista(sinDias)}: esos días ya tenían datos y elegiste no reemplazarlos.` : '',
           ].filter(Boolean).join(' ');
         }

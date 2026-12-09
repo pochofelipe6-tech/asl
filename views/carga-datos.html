@@ -42,7 +42,7 @@
 
 <!-- Tránsitos: los bloques de la hoja Tránsitos tal cual, con sus colores, de a 2 o 3 tablas por vista. -->
 <div id="cdPanelTransitos" class="in-panel" role="tabpanel" aria-labelledby="cdTabTransitos" hidden>
-<div class="cd-tablas" role="group" aria-labelledby="cdTrTablasEt"><span class="t1-etiqueta" id="cdTrTablasEt">Tablas montadas · Tránsito Regional Norte</span><div id="cdTrTablas" class="t1-chips in-chips cd-chips-tablas"></div></div><p class="cd-transito-ayuda">Aquí se consultan las llaves y valores guardados de ZLTIC, TMS CD y TMS Plantas. Sube cada archivo desde sus tarjetas en ZEXI; la app depura los datos y conserva las fechas que no reemplaces.</p>
+<div class="cd-tablas" role="group" aria-labelledby="cdTrTablasEt"><span class="t1-etiqueta" id="cdTrTablasEt">Tablas montadas · Tránsito Regional Norte</span><div id="cdTrTablas" class="t1-chips in-chips cd-chips-tablas"></div></div><p class="cd-transito-ayuda">Aquí se consultan las llaves y valores guardados de ZLTIC, TMS CD y TMS Plantas. ZLTIC sale del Tran de SAP; TMS CD y TMS Plantas salen juntos del plan TMS del correo («TMS Shipment Plan T1 dd de Mes.xlsb», se sube tal como llega). Sube cada archivo desde sus tarjetas en ZEXI; la app depura los datos y conserva las fechas que no reemplaces.</p>
 <article class="t1-card cd-hoja" id="cdTrOtra" aria-labelledby="cdTrOtraT"><div class="t1-card-cabeza in-cabeza-tabla"><span class="t1-circulo" aria-hidden="true"><svg class="t1-ico" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M3 9.5h18M3 14.5h18M9 9.5V20"/></svg></span><div><h3 id="cdTrOtraT">Tabla</h3><p id="cdTrOtraS"></p></div><label class="bj-buscar"><svg class="t1-ico" viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="6.5"/><path d="m16 16 4.5 4.5"/></svg><input id="cdTrOtraBuscar" type="search" placeholder="Buscar en la tabla" aria-label="Buscar en la tabla"></label></div><div id="cdTrOtraTabla" class="cd-grupo"></div></article>
 </div>
 
@@ -58,7 +58,7 @@
 <div class="cd-tablas" role="group" aria-labelledby="cdBdHojasEt"><span class="t1-etiqueta" id="cdBdHojasEt">Hojas de Base Datos</span><div id="cdBdHojas" class="t1-chips in-chips cd-chips-tablas"></div></div>
 <article class="t1-card cd-hoja" aria-labelledby="cdBdT"><div class="t1-card-cabeza in-cabeza-tabla"><span class="t1-circulo" aria-hidden="true"><svg class="t1-ico" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M3 9.5h18M3 14.5h18M9 9.5V20"/></svg></span><div><h3 id="cdBdT">Base Datos</h3><p id="cdBdS"></p></div><label class="bj-buscar"><svg class="t1-ico" viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="6.5"/><path d="m16 16 4.5 4.5"/></svg><input id="cdBdBuscar" type="search" placeholder="Buscar en la hoja" aria-label="Buscar en la hoja"></label></div><div id="cdBd"></div></article>
 </div>
-<input id="cdArchivo" type="file" multiple accept=".xlsx,.xls,.txt,.csv,.htm,.html,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet,application/vnd.ms-excel,text/plain" hidden>
+<input id="cdArchivo" type="file" multiple accept=".xlsx,.xlsb,.xls,.txt,.csv,.htm,.html,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet,application/vnd.ms-excel.sheet.binary.macroEnabled.12,application/vnd.ms-excel,text/plain" hidden>
 </main>
 
 <!-- Revisión antes de guardar (carga-datos.ts): fechas a guardar y la ocupación por CD de un día del archivo. -->

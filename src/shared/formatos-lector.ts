@@ -1,7 +1,7 @@
 // Lee un archivo de Carga de datos según su formato (ver formatos-carga.ts). Sirve en el navegador (inventario-worker)
 // y en Node (pruebas y scripts).
 import * as XLSX from 'xlsx';
-import { entradasZip, recorrerTexto } from './zip.ts';
+import { bytesEntrada, entradasZip, recorrerTexto } from './zip.ts';
 import type { EntradaZip } from './zip.ts';
 import { LectorHoja } from './hoja-xml.ts';
 import type { ValorCelda } from './hoja-xml.ts';
@@ -19,6 +19,7 @@ import type { ConversionPlantas, ReferenciasPlantas } from './formato-plantas.ts
 import { esSapDePlantas, leerSap, ubicarSap, ubicarSapSinTitulos } from './formato-sap.ts';
 import type { LecturaSap } from './formato-sap.ts';
 import { HOJAS_BASE_DATOS, leerBaseDatos } from './base-datos.ts';
+import { ACUMULADO_TMS, esAcumuladoTms, leerPlanTms, ubicarPlanTms } from './formato-tms.ts';
 import type { LecturaBaseDatos } from './base-datos.ts';
 
 export type LecturaFormato =
@@ -52,6 +53,9 @@ export async function leerFormatoCarga(archivo: Blob, nombreArchivo: string, alA
   // Los listados de SAP se guardan como texto (con tabulaciones, «|» o «;») aunque digan .XLS, como HTML o como Excel
   // viejo (.xls): no son un Excel (ZIP). Se pasan a filas y se reconoce el listado de tránsitos o el inventario de SAP.
   const zip = await entradasZip(archivo).catch(() => null);
+  // Excel binario (.xlsb): así llega el plan TMS del correo, de donde salen TMS CD y TMS Plantas.
+  const libroBinario = zip?.find(e => e.nombre === 'xl/workbook.bin');
+  if (libroBinario) return leerXlsb(archivo, libroBinario, opciones, alAvance);
   if (!zip || !zip.some(e => e.nombre === 'xl/workbook.xml')) {
     const datos = await archivo.arrayBuffer();
     const filas: ValorCelda[][] = esXlsOHtml(datos) ? filasConXlsx(datos) : filasDeTexto(datos);
@@ -68,6 +72,12 @@ export async function leerFormatoCarga(archivo: Blob, nombreArchivo: string, alA
   const partes = new Map(zip.map(e => [e.nombre, e]));
   const hojas = await hojasDelLibro(archivo, partes);
   if (HOJAS_BASE_DATOS.every(h => hojas.has(h))) return { formato: 'base_datos', base: await leerBaseDatos(archivo, partes, alAvance) };
+  // El plan TMS guardado como .xlsx (hoja Data TMS).
+  const dataTms = hojas.get('data tms');
+  if (dataTms) {
+    if (esAcumuladoTms(hojas.keys())) throw new Error(ACUMULADO_TMS);
+    return planTmsLeido(await todasLasFilas(archivo, partes, dataTms, COLUMNAS_PLAN_TMS, alAvance), opciones);
+  }
   const formato = identificarFormato(new Set(hojas.keys()), nombreArchivo);
   // Lo de SAP (columnas A a J de la hoja ZEXI, sin las calculadas): por sus títulos o, sin títulos, si las filas solo
   // traen esas columnas. Puede venir en una hoja «ZEXI» sin la hoja Tránsitos (lo que si no se leería como el 2.1).
@@ -169,6 +179,76 @@ function zlticDeListado(c: LecturaComplemento): LecturaFormato {
     repetidas: 0, descartadas: c.conversion?.descartadas ?? 0, enCero: 0, conTitulos: true, listado: c.conversion,
   };
   return { formato: 'tablas_jefa', tablas: [tabla] };
+}
+
+/** Hasta qué columna se lee la hoja Data TMS del plan (la última que se usa, Region, es la BI). */
+const COLUMNAS_PLAN_TMS = 80;
+const PLAN_DEL_CORREO = 'Sube el plan del día que llega por correo: asunto «Programa de Carga Cerveza T1 dd de <Mes> aaaa», adjunto «TMS Shipment Plan T1 dd de <Mes>.xlsb».';
+
+/**
+ * Un Excel binario (.xlsb). Solo llega así el plan TMS del correo: se lee su hoja Data TMS (con SheetJS, que abre el
+ * libro entero; el plan pesa unos 10 MB). Los nombres de las hojas se sacan antes del libro (xl/workbook.bin) para no
+ * abrir de más el acumulado «TMS H2 2026» (más de 100 MB) si lo suben por error.
+ */
+async function leerXlsb(archivo: Blob, libro: EntradaZip, opciones: OpcionesLectura, alAvance?: (f: number) => void): Promise<LecturaFormato> {
+  const hojas = nombresHojasXlsb(await bytesEntrada(archivo, libro));
+  const dataTms = hojas.find(h => normal(h) === 'data tms');
+  if (!dataTms) throw new Error(`Este archivo es un Excel binario (.xlsb) y no trae la hoja Data TMS. En .xlsb la app solo lee el plan TMS del correo («TMS Shipment Plan T1 dd de <Mes>.xlsb»). Si es otro formato, ábrelo en Excel, guárdalo como «Libro de Excel (.xlsx)» y súbelo de nuevo. ${NO_RECONOCIDO}`);
+  if (esAcumuladoTms(hojas)) throw new Error(ACUMULADO_TMS);
+  if (archivo.size > 60e6) throw new Error(`El archivo pesa ${Math.round(archivo.size / 1e6)} MB, mucho más que el plan TMS del día (unos 10 MB): parece el libro acumulado del TMS. ${PLAN_DEL_CORREO}`);
+  alAvance?.(0.05);
+  const leido = XLSX.read(new Uint8Array(await archivo.arrayBuffer()), { type: 'array', sheets: [dataTms], dense: true, cellDates: false, cellFormula: false, cellHTML: false, cellText: false, cellStyles: false });
+  alAvance?.(0.8);
+  const hoja = leido.Sheets[dataTms];
+  if (!hoja) throw new Error('No se pudo leer la hoja Data TMS del plan.');
+  const filas = XLSX.utils.sheet_to_json<ValorCelda[]>(hoja, { header: 1, raw: true, defval: null, blankrows: false });
+  alAvance?.(1);
+  return planTmsLeido(filas, opciones);
+}
+
+/**
+ * Los nombres de las hojas de un .xlsb, en orden: los registros BrtBundleSh (tipo 156) de xl/workbook.bin. Cada
+ * registro empieza con su tipo y su largo en bytes (de a 7 bits); el nombre es el segundo texto del registro (UTF-16).
+ */
+function nombresHojasXlsb(b: Uint8Array): string[] {
+  const nombres: string[] = [];
+  const vista = new DataView(b.buffer, b.byteOffset, b.byteLength);
+  const utf16 = new TextDecoder('utf-16le');
+  let p = 0;
+  const numero = (bytes: number) => {
+    let v = 0;
+    for (let i = 0; i < bytes && p < b.length; i++) { const x = b[p++]; v += (x & 0x7f) * 2 ** (7 * i); if (!(x & 0x80)) break; }
+    return v;
+  };
+  while (p < b.length) {
+    const tipo = numero(2), largo = numero(4), fin = p + largo;
+    if (fin > b.length) break;
+    if (tipo === 156 && largo >= 16) {
+      let q = p + 8;
+      const rel = vista.getUint32(q, true);
+      q += 4 + (rel === 0xffffffff ? 0 : rel * 2);
+      if (q + 4 <= fin) {
+        const n = vista.getUint32(q, true);
+        if (q + 4 + n * 2 <= fin) nombres.push(utf16.decode(b.subarray(q + 4, q + 4 + n * 2)));
+      }
+    }
+    p = fin;
+  }
+  return nombres;
+}
+
+/** TMS CD y TMS Plantas del plan TMS (formato-tms.ts), con la regional de cada CD según Base Datos. */
+async function planTmsLeido(filas: readonly (readonly ValorCelda[])[], opciones: OpcionesLectura): Promise<LecturaFormato> {
+  const u = ubicarPlanTms(filas);
+  if (!u) throw new Error('La hoja Data TMS no trae los títulos del plan TMS (Shipment Origin Location ID, Shipment Destination Location ID, SKU, Fecha, HL, TIPO…).');
+  // El acumulado guardado de otra forma: muchos días en la columna Fecha (el plan trae su día y retornos de 1 o 2 días más).
+  const dias = new Set<number>();
+  for (let r = u.titulos + 1; r < filas.length && dias.size <= 10; r++) { const f = filas[r][u.col.fecha]; if (typeof f === 'number' && Number.isFinite(f)) dias.add(Math.floor(f)); }
+  if (dias.size > 10) throw new Error(`La hoja Data TMS trae viajes de muchos días: no es el plan de un día. ${PLAN_DEL_CORREO}`);
+  const referencias = (await opciones.referencias?.().catch(() => null)) ?? null;
+  const tablas = leerPlanTms(filas, u, referencias);
+  if (!tablas.length) throw new Error('El plan TMS no trae renglones de producto terminado (TIPO = PT) con origen, destino y SKU: no hay TMS CD ni TMS Plantas que montar.');
+  return { formato: 'tablas_jefa', tablas };
 }
 
 /** Excel viejo (.xls binario) o una tabla HTML guardada como .xls (así exporta SAP a veces). */

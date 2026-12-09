@@ -3,6 +3,7 @@
 // material en una fecha, en HL. La "Llave Tránsitos" es Ce. + material (AV112511 = centro AV11, material 2511); el CD
 // sale de la hoja "Capacidades" (centro → CD) y la descripción del material, de la hoja ZEXI. Solo Regional Norte.
 import { isoDeDia } from './t1.ts';
+import { correctorFechas } from './fecha-volteada.ts';
 import type { ValorCelda } from './hoja-xml.ts';
 
 export const MAX_FILAS_TRANSITOS = 400_000;
@@ -22,13 +23,14 @@ export const ESQUEMA_TRANSITOS = { filas: ['fecha', 'hl'], indices: INDICES };
 const texto = (v: unknown) => String(v ?? '').normalize('NFD').replace(/[̀-ͯ]/g, '').trim().toLowerCase();
 const redondear = (v: number) => Math.round(v * 1e6) / 1e6 || 0;
 
-export interface LecturaTransitos { columnas: ColumnasTransitos; filas: number; desde: number | null; hasta: number | null; otrasRegionales: number; sinCentro: string[] }
+/** «corregidas»: fechas con el día y el mes volteados al pegarlas que se corrigieron (fecha-volteada.ts). */
+export interface LecturaTransitos { columnas: ColumnasTransitos; filas: number; desde: number | null; hasta: number | null; otrasRegionales: number; sinCentro: string[]; corregidas: number }
 
 /**
  * Arma los tránsitos con las filas de la hoja (las entrega LectorHoja). Busca el encabezado del bloque ZLTIC (Fecha,
  * Llave Tránsitos, Hl) en las primeras filas y desde ahí lee las columnas de ese bloque.
  */
-export function armadorTransitos(cdDeCentro: ReadonlyMap<string, string>, descripciones: ReadonlyMap<string, string>) {
+export function armadorTransitos(cdDeCentro: ReadonlyMap<string, string>, descripciones: ReadonlyMap<string, string>, hoy?: number) {
   const c: ColumnasTransitos = { tipo: 'transitos', version: 1, fecha: [], cd: [], cds: [], centro: [], centros: [], material: [], materiales: [], hl: [] };
   const dic = new Map<string, Map<string, number>>();
   const indice = (col: keyof typeof INDICES, valor: string) => {
@@ -42,6 +44,7 @@ export function armadorTransitos(cdDeCentro: ReadonlyMap<string, string>, descri
   let columnas: { fecha: number; llave: number; hl: number } | null = null;
   let otras = 0, desde: number | null = null, hasta: number | null = null;
   const sinCentro = new Set<string>();
+  const fechas = correctorFechas(hoy);
 
   function agregar(fila: number, v: readonly ValorCelda[]) {
     if (!columnas) {
@@ -59,7 +62,7 @@ export function armadorTransitos(cdDeCentro: ReadonlyMap<string, string>, descri
     const cd = cdDeCentro.get(centro) ?? '';
     if (!cd) { otras++; sinCentro.add(centro); }
     if (c.fecha.length >= MAX_FILAS_TRANSITOS) throw new Error('La hoja de tránsitos tiene demasiadas filas.');
-    const d = Math.floor(dia);
+    const d = fechas.dia(Math.floor(dia));
     c.fecha.push(d);
     c.cd.push(indice('cd', cd));
     c.centro.push(indice('centro', centro));
@@ -70,7 +73,7 @@ export function armadorTransitos(cdDeCentro: ReadonlyMap<string, string>, descri
   }
   function terminar(): LecturaTransitos | null {
     if (!columnas || !c.fecha.length) return null;
-    return { columnas: c, filas: c.fecha.length, desde, hasta, otrasRegionales: otras, sinCentro: [...sinCentro].sort() };
+    return { columnas: c, filas: c.fecha.length, desde, hasta, otrasRegionales: otras, sinCentro: [...sinCentro].sort(), corregidas: fechas.corregidas };
   }
   return { agregar, terminar };
 }

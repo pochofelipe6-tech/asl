@@ -70,6 +70,11 @@ export async function flujoEntrada(archivo: Blob, e: EntradaZip): Promise<Readab
   return crudo.pipeThrough(new DecompressionStream('deflate-raw') as unknown as TransformStream<Uint8Array, Uint8Array>);
 }
 
+/** Una parte completa como bytes (para las pequeñas, como el libro de un .xlsb). */
+export async function bytesEntrada(archivo: Blob, e: EntradaZip): Promise<Uint8Array> {
+  return new Uint8Array(await new Response(await flujoEntrada(archivo, e)).arrayBuffer());
+}
+
 /** Una parte completa como texto (para las pequeñas: libro, hojas, textos compartidos). */
 export async function textoEntrada(archivo: Blob, e: EntradaZip): Promise<string> {
   return new Response(await flujoEntrada(archivo, e)).text();

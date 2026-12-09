@@ -1675,8 +1675,8 @@ var COMPLEMENTOS = {
 var TIPOS_COMPLEMENTO = Object.keys(COMPLEMENTOS);
 var TABLAS_JEFA = {
   zltic: { archivo: "ZLTIC", titulo: "llave transitos", columnas: "Fecha, Llave Tr\xE1nsitos y Hl", que: "Tr\xE1nsitos de cada producto y CD (a diario)", semanal: false },
-  tms_cd: { archivo: "TMS CD", titulo: "llave tms", columnas: "Fecha, Llave TMS y Hl", que: "TMS de cada producto y CD (a diario)", semanal: false },
-  tms_plantas: { archivo: "TMS Plantas", titulo: "llave tms plantas", columnas: "Fecha, Llave TMS Plantas y Hl", que: "TMS de cada producto en las plantas (a diario)", semanal: false },
+  tms_cd: { archivo: "TMS CD", titulo: "llave tms", columnas: "Fecha, Llave TMS y Hl", que: "TMS de cada producto y CD (a diario). Sale del plan TMS del correo (\xABTMS Shipment Plan T1 dd de <Mes>.xlsb\xBB), que trae tambi\xE9n TMS Plantas", semanal: false },
+  tms_plantas: { archivo: "TMS Plantas", titulo: "llave tms plantas", columnas: "Fecha, Llave TMS Plantas y Hl", que: "TMS de cada producto en las plantas (a diario). Sale del mismo plan TMS del correo que TMS CD", semanal: false },
   frc_semanal: { archivo: "FRC Semanal", titulo: "llave 3", columnas: "Semana, Llave 3 y Forecast Semanal", que: "Forecast de la semana de cada producto y CD (cada lunes)", semanal: true }
 };
 var TIPOS_TABLA_JEFA = Object.keys(TABLAS_JEFA);
@@ -2195,6 +2195,7 @@ var limiteRegistro = rateLimit({
   message: { error: "Demasiados registros desde esta red. Int\xE9ntalo m\xE1s tarde." }
 });
 var dbFrescura = process.env.SUPABASE_DB_URL ? new pg.Pool({ connectionString: process.env.SUPABASE_DB_URL, max: 3, connectionTimeoutMillis: 15e3 }) : null;
+dbFrescura?.on("error", (error) => console.error("Conexi\xF3n a Supabase cerrada:", error.message));
 var abrirSesion = (res, sesion) => {
   const token = jwt.sign({ sub: sesion.sub, cedula: sesion.cedula, nombre: sesion.nombre, rol: sesion.rol }, JWT_SECRET, { expiresIn: DURACION_SESION / 1e3 });
   res.cookie(COOKIE, token, {

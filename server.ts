@@ -89,6 +89,9 @@ const limiteRegistro = rateLimit({
 });
 
 const dbFrescura = process.env.SUPABASE_DB_URL ? new pg.Pool({ connectionString: process.env.SUPABASE_DB_URL, max: 3, connectionTimeoutMillis: 15000 }) : null;
+// Supabase corta las conexiones que quedan quietas (ECONNRESET). Sin este aviso, el pool lanza el error sin dueño y
+// tumba el servidor; con él, la conexión rota se descarta y la próxima consulta abre otra.
+dbFrescura?.on('error', error => console.error('Conexión a Supabase cerrada:', error.message));
 
 const abrirSesion = (res: Response, sesion: Sesion) => {
   const token = jwt.sign({ sub: sesion.sub, cedula: sesion.cedula, nombre: sesion.nombre, rol: sesion.rol }, JWT_SECRET, { expiresIn: DURACION_SESION / 1000 });

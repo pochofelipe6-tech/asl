@@ -8,6 +8,9 @@ import type { ColumnasComplemento, LecturaTablaJefa } from '../src/shared/format
 import type { ColumnasInventario } from '../src/shared/inventario.ts';
 import { leerFormatoCarga } from '../src/shared/formatos-lector.ts';
 import { sonFilasPlantas } from '../src/shared/formato-plantas.ts';
+import type { ReferenciasPlantas } from '../src/shared/formato-plantas.ts';
+import { armadorTablasTransitos, tablasTransitos } from '../src/shared/transitos-tablas.ts';
+import { correctorFechas, diaVolteado } from '../src/shared/fecha-volteada.ts';
 import { filasInventario } from '../src/shared/inventario.ts';
 import type { FilaInventario } from '../src/shared/inventario.ts';
 import { diaDeIso } from '../src/shared/t1.ts';
@@ -330,4 +333,114 @@ test('Llave TSO toma los tránsitos del ZLTIC del día, salvo que la fila traiga
   const archivo4 = columnasComplemento('transitos_llave', D2, { valores: [{ clave: 'AV133617', valor: 200.38 }], titulo: '', repetidas: 0, fechaArchivo: null, canal: null });
   aplicarComplementos(base, { zltic: juntas, transitos_llave: archivo4 });
   assert.deepEqual(base.map(f => f.transitosLlave), [160, 99, 200.38], 'ZLTIC el 03/12; la del 3.1 se queda; el 04/12 manda el 4. Tránsitos (con decimales)');
+});
+
+// ---------- Plan TMS del correo (TMS CD y TMS Plantas) ----------
+
+/** Un libro .xlsb de prueba (así llega el plan TMS por correo). */
+function libroXlsb(hojas: Record<string, Celda[][]>): Blob {
+  const l = XLSX.utils.book_new();
+  for (const [nombre, filas] of Object.entries(hojas)) XLSX.utils.book_append_sheet(l, XLSX.utils.aoa_to_sheet(filas), nombre);
+  return new Blob([XLSX.write(l, { type: 'buffer', bookType: 'xlsb', compression: true })]);
+}
+/** Títulos de la hoja Data TMS del plan, en sus columnas (F, H, AD, AE, AN, BB, BD, BF, BG, BI). */
+const TITULOS_TMS: Record<number, string> = {
+  0: 'Shipment ID', 1: 'Load ID', 5: 'Shipment Origin Location ID', 7: 'Shipment Destination Location ID', 29: 'SKU', 30: 'SKU', 39: 'Fecha', 53: 'LLAVE', 55: 'HL', 57: 'TIPO', 58: 'llave', 60: 'Region',
+};
+const filaTms = (o: Record<number, Celda>) => Array.from({ length: 66 }, (_, i) => o[i] ?? null);
+/** Un renglón del plan: origen, destino, SKU, fecha, HL, TIPO y Region (con LLAVE y llave del plan, que no se usan). */
+const viaje = (origen: string, destino: string, sku: number | null, fecha: number, hl: Celda, tipo: string, region: string) =>
+  filaTms({ 0: `FG${origen}${destino}`, 1: 20732466, 5: origen, 7: destino, 29: sku, 30: 'descripción', 39: fecha, 53: '14594744FG', 55: hl, 57: tipo, 58: `496071${origen}${destino}${tipo}`, 60: region });
+const D9 = d('2026-12-09');
+const DATA_TMS: Celda[][] = [
+  filaTms(TITULOS_TMS),
+  viaje('BA26', 'AV10', 3617, D9, 36, 'PT', 'Norte'),
+  viaje('BA26', 'AV10', 3617, D9, 10.5, 'PT', 'Norte'),
+  viaje('BA26', 'AV17', 3128, D9, 22, 'PT', 'Sur'),
+  viaje('AV17', 'BA26', 3500162, D9 + 1, null, 'EVSE', 'Centro'),
+  viaje('AG01', 'AV11', 2512, D9 + 1, 5, 'PT', 'Norte'),
+  viaje('BA28', 'ZZ99', 9508, D9, 7, 'PT', 'Norte'),
+  viaje('BA28', 'AV10', 9508, D9, '-', 'PT', 'Norte'),
+  viaje('BA28', 'AV10', null, D9, 4, 'PT', 'Norte'),
+  viaje('BA02', 'AV98', 1111, D9, 3, 'PT', '#N/A'),
+];
+const REFERENCIAS_TMS: ReferenciasPlantas = { materiales: {}, centros: {}, regionales: { AV10: 'Norte', AV11: 'Norte', AV17: 'Sur', BA26: 'Centro' } };
+
+test('plan TMS del correo (.xlsb): TMS CD = HL por destino + SKU (PT, Regional Norte) y TMS Plantas = HL por origen + SKU (PT), con la fecha del plan', async () => {
+  const l = await leerFormatoCarga(libroXlsb({ 'Data TMS': DATA_TMS, BASE: [['x']], Dash: [['x']] }), 'TMS Shipment Plan T1 09 de Diciembre.xlsb', undefined, { referencias: async () => REFERENCIAS_TMS });
+  assert.equal(l.formato, 'tablas_jefa');
+  if (l.formato !== 'tablas_jefa') return;
+  const [cd, plantas] = l.tablas;
+  assert.deepEqual([cd.tipo, plantas.tipo], ['tms_cd', 'tms_plantas']);
+  assert.deepEqual(cd.clave, ['AV103617', 'AV109508', 'AV112512', 'ZZ999508'], 'llave = destino & SKU; AV17 es Sur y AV98 no tiene regional');
+  assert.deepEqual(cd.valor, [46.5, 0, 5, 7], 'se suman los HL de la llave; el «-» cuenta 0');
+  assert.deepEqual(plantas.clave, ['AG012512', 'BA021111', 'BA263128', 'BA263617', 'BA289508'], 'llave = origen & SKU, de todas las regionales');
+  assert.deepEqual(plantas.valor, [5, 3, 22, 46.5, 7]);
+  assert.ok([...cd.dia, ...plantas.dia].every(x => x === D9), 'todas con la fecha de la primera fila, también la del día siguiente');
+  assert.deepEqual(cd.plan, { filas: 8, pt: 7, ptNorte: 5, fechaPlan: D9, otraFecha: 1, sinRegional: ['AV98'], regionalDelPlan: ['ZZ99'], baseDatos: true });
+  assert.deepEqual([cd.enCero, cd.descartadas, cd.conTitulos], [1, 1, true], 'un HL con texto y una fila sin SKU');
+});
+
+test('plan TMS guardado como .xlsx y sin Base Datos: la regional sale de la columna Region del plan', async () => {
+  const l = await leerFormatoCarga(libro({ 'Data TMS': DATA_TMS, BASE: [['x']] }), 'TMS Shipment Plan T1 09 de Diciembre.xlsx');
+  assert.equal(l.formato, 'tablas_jefa');
+  if (l.formato !== 'tablas_jefa') return;
+  const cd = l.tablas.find(t => t.tipo === 'tms_cd')!;
+  assert.deepEqual(cd.clave, ['AV103617', 'AV109508', 'AV112512', 'ZZ999508']);
+  assert.deepEqual([cd.plan?.baseDatos, cd.plan?.regionalDelPlan, cd.plan?.sinRegional], [false, [], ['AV98']]);
+});
+
+test('el acumulado TMS H2 2026, un .xlsb sin Data TMS o un Data TMS de muchos días no se toman como el plan del día', async () => {
+  await assert.rejects(leerFormatoCarga(libroXlsb({ 'Data TMS': DATA_TMS, BASE: [['x']], Llave: [['x']], Consolidado: [['x']], VTTP: [['x']] }), 'TMS H2 2026.xlsb'), /acumulado del TMS/);
+  await assert.rejects(leerFormatoCarga(libro({ 'Data TMS': DATA_TMS, Llave: [['x']], 'Plan Diario': [['x']] }), 'TMS H2 2026.xlsx'), /acumulado del TMS/);
+  await assert.rejects(leerFormatoCarga(libroXlsb({ Hoja1: [['x']] }), 'otro.xlsb'), /no trae la hoja Data TMS/);
+  const muchos = [filaTms(TITULOS_TMS), ...Array.from({ length: 12 }, (_, i) => viaje('BA26', 'AV10', 3617, D9 - i, 1, 'PT', 'Norte'))];
+  await assert.rejects(leerFormatoCarga(libro({ 'Data TMS': muchos }), 'otro.xlsx'), /muchos días/);
+  const sinHl = DATA_TMS.map((f, i) => (i === 0 ? f.map((t, k) => (k === 55 ? 'Hectolitros' : t)) : f));
+  await assert.rejects(leerFormatoCarga(libro({ 'Data TMS': sinHl }), 'plan.xlsx'), /«HL» \(columna BD\)/);
+});
+
+// ---------- Hoja Tránsitos del 1.1: bloques renombrados y fechas volteadas ----------
+
+test('fechas volteadas al pegar (08/12 quedó como 12/08): se corrigen solo si así quedan junto a las anteriores', () => {
+  assert.equal(diaVolteado(d('2026-08-12')), d('2026-12-08'));
+  assert.equal(diaVolteado(d('2026-12-13')), null, 'con día 13 o más Excel no la voltea');
+  assert.equal(diaVolteado(d('2026-05-05')), null);
+  const c = correctorFechas(d('2026-12-09'));
+  const leidas = ['2026-12-06', '2026-12-07', '2026-08-12', '2026-09-12', '2026-11-03', '2026-12-20'].map(x => c.dia(d(x)));
+  assert.deepEqual(leidas, ['2026-12-06', '2026-12-07', '2026-12-08', '2026-12-09', '2026-11-03', '2026-12-20'].map(d), 'el 03/11 volteado (11/03) no queda cerca: se deja; el 20/12 no se puede voltear');
+  assert.equal(c.corregidas, 2);
+  const año = correctorFechas(d('2027-01-05'));
+  assert.deepEqual(['2026-12-30', '2026-12-31', '2027-05-01'].map(x => año.dia(d(x))), ['2026-12-30', '2026-12-31', '2027-01-05'].map(d), 'también hacia adelante: 05/01/2027 quedó como 1 de mayo (en el futuro)');
+  // Una tabla que se retoma tras una pausa (como TMS D+1): el día retomado no está en el futuro y no se voltea.
+  const pausa = correctorFechas(d('2026-12-12'));
+  assert.deepEqual(['2026-11-14', '2026-11-19', '2026-12-11', '2026-12-12'].map(x => pausa.dia(d(x))), ['2026-11-14', '2026-11-19', '2026-12-11', '2026-12-12'].map(d));
+  const otra = correctorFechas(d('2026-11-10'));
+  assert.deepEqual(['2026-10-11', '2026-11-10'].map(x => otra.dia(d(x))), ['2026-10-11', '2026-11-10'].map(d));
+  assert.equal(pausa.corregidas + otra.corregidas, 0);
+});
+
+test('bloques de la hoja Tránsitos: «TMS DRY» es TMS CD (por su columna Llave TMS) y las fechas volteadas o en texto se corrigen', () => {
+  const a = armadorTablasTransitos(undefined, d('2026-12-09'));
+  const fila = (cd: Celda[], plantas: Celda[]) => [null, null, null, null, null, ...cd, null, ...plantas];
+  a.agregar(1, ['ZLTIC', null, null, null, null, 'TMS DRY', null, null, null, null, 'TMS Plantas']);
+  a.agregar(3, ['Llave 2', 'Fecha', 'Llave Tránsitos', 'Hl', null, 'Llave 2', 'Fecha', 'Llave TMS', 'Hl', null, 'Llave 2', 'Fecha', 'Llave TMS Plantas', 'Hl']);
+  const dias = [46362, 46363, 46246, 46277];
+  dias.forEach((x, i) => a.agregar(4 + i, fila([`AV103617${x}`, x, 'AV103617', 10 + i], [`AG013617${x}`, i === 3 ? '09/12/2026' : x, 'AG013617', 100 + i])));
+  const l = a.terminar()!;
+  assert.deepEqual(l.tablas.map(t => [t.nombre, t.desde, t.hasta, t.corregidas]), [['TMS CD', 46362, 46365, 2], ['TMS Plantas', 46362, 46365, 1]]);
+  const tablas = tablasTransitos(l.columnas);
+  assert.deepEqual(tablas.find(t => t.nombre === 'TMS CD')!.filas.map(f => [f.fecha, f.valores[1]]), [[46362, 46362], [46363, 46363], [46364, 46364], [46365, 46365]], 'la celda de la fecha también queda corregida');
+  assert.deepEqual(tablas.find(t => t.nombre === 'TMS Plantas')!.filas.map(f => f.fecha), [46362, 46363, 46364, 46365], 'la fecha en texto dd/mm/aaaa también sirve');
+  // Lo guardado antes con el título «TMS DRY» se ve y se busca como TMS CD.
+  const viejo = { ...l.columnas, bloques: l.columnas.bloques.map(b => b.replace('"TMS CD"', '"TMS DRY"')) };
+  assert.ok(tablasTransitos(viejo).some(t => t.nombre === 'TMS CD'));
+});
+
+test('una tabla de la jefa con fechas volteadas al pegarla: se corrigen y se cuentan', async () => {
+  const archivo = libro({ Hoja1: [['Llave 2', 'Fecha', 'Llave TMS', 'Hl'], [null, 46362, 'AV103617', 1], [null, 46363, 'AV103617', 2], [null, 46246, 'AV103617', 3]] });
+  const l = await leerFormatoCarga(archivo, 'tms.xlsx', undefined, { hoy: 46365 });
+  assert.equal(l.formato, 'tablas_jefa');
+  if (l.formato !== 'tablas_jefa') return;
+  assert.deepEqual([l.tablas[0].dia, l.tablas[0].corregidas], [[46362, 46363, 46364], 1]);
 });

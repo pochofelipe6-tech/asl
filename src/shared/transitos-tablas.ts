@@ -5,6 +5,8 @@
 // Se guardan fila por fila con su fecha (la de la columna "Fecha" del bloque, o 0 si el bloque no tiene fecha): así una
 // carga nueva reemplaza los días que trae (sin duplicar) y las tablas sin fecha se reemplazan con la más reciente.
 import type { ValorCelda } from './hoja-xml.ts';
+import { correctorFechas } from './fecha-volteada.ts';
+import { diaDeIso, isoDeDia } from './t1.ts';
 
 export const MAX_COLUMNAS_TABLA = 8;
 export const MAX_FILAS_TABLAS = 600_000;
@@ -26,10 +28,18 @@ export interface DefinicionBloque { titulo: string; columnas: string[]; orden?: 
 const texto = (v: unknown) => String(v ?? '').normalize('NFD').replace(/[̀-ͯ]/g, '').trim().toLowerCase();
 const limpio = (v: unknown) => String(v ?? '').replace(/\s+/g, ' ').trim();
 
-/** Nombre de un bloque: su título de la fila 1 o, si no tiene, uno según sus encabezados. */
-function nombreBloque(titulo: string, columnas: readonly string[]): string {
-  if (titulo) return titulo;
+/**
+ * Los bloques que la app busca por su nombre (formato-sap.ts y las vistas) se reconocen por el título de su columna de
+ * llave, aunque la jefa les cambie el título de la fila 1: el 09/12/2026 «TMS CD» pasó a llamarse «TMS DRY».
+ */
+const POR_LLAVE: Readonly<Record<string, string>> = { 'llave tms': 'TMS CD', 'llave tms plantas': 'TMS Plantas', 'llave tms+1': 'TMS D+1' };
+
+/** Nombre de un bloque: el fijo de los que se buscan por nombre, su título de la fila 1 o uno según sus encabezados. */
+export function nombreBloque(titulo: string, columnas: readonly string[]): string {
   const c = columnas.map(texto);
+  const fijo = c.map(x => POR_LLAVE[x]).find(x => x !== undefined);
+  if (fijo) return fijo;
+  if (titulo) return titulo;
   if (c.includes('focos sai')) return 'Focos SAI';
   if (c.includes('focos')) return 'Focos';
   if (c.some(x => x.includes('min doi'))) return 'DOI (Min, Máx, TGT)';
@@ -38,16 +48,28 @@ function nombreBloque(titulo: string, columnas: readonly string[]): string {
   return columnas.join(' · ');
 }
 
-export interface LecturaTablas { columnas: ColumnasTablasTransitos; filas: number; tablas: { nombre: string; filas: number; desde: number | null; hasta: number | null }[] }
+/** «corregidas»: fechas con el día y el mes volteados que se corrigieron (fecha-volteada.ts). */
+export interface LecturaTablas { columnas: ColumnasTablasTransitos; filas: number; tablas: { nombre: string; filas: number; desde: number | null; hasta: number | null; corregidas: number }[] }
+
+/** El día de Excel de la celda de fecha: número, o texto dd/mm/aaaa (como se escribe en Colombia); si no, 0. */
+function diaDeCelda(f: ValorCelda | undefined): number {
+  if (typeof f === 'number') return Number.isFinite(f) && f > 0 ? Math.floor(f) : 0;
+  const m = typeof f === 'string' ? /^\s*(\d{1,2})\/(\d{1,2})\/(\d{4})\s*$/.exec(f) : null;
+  if (!m) return 0;
+  const iso = `${m[3]}-${m[2].padStart(2, '0')}-${m[1].padStart(2, '0')}`;
+  const d = diaDeIso(iso);
+  return Number.isFinite(d) && d > 0 && isoDeDia(d) === iso ? d : 0;
+}
 
 /**
  * Arma las tablas con las filas de la hoja (las entrega LectorHoja): fila 1 = títulos, fila 3 = encabezados. Con
- * formato (el de formatosLibro) guarda también el fondo y la negrita de las celdas de los bloques sin fecha.
+ * formato (el de formatosLibro) guarda también el fondo y la negrita de las celdas de los bloques sin fecha. «hoy»
+ * (por defecto, el de hoy) acota la corrección de fechas volteadas (fecha-volteada.ts).
  */
-export function armadorTablasTransitos(formato?: (estilo: number) => string | null) {
+export function armadorTablasTransitos(formato?: (estilo: number) => string | null, hoy?: number) {
   const c = { tipo: 'transitos_tablas', version: 1, fecha: [], bloque: [], bloques: [], ...Object.fromEntries(COLUMNAS.map(k => [k, []])) } as unknown as ColumnasTablasTransitos;
   let titulos: readonly ValorCelda[] = [];
-  let bloques: { desde: number; hasta: number; colFecha: number; indice: number; nombre: string; filas: number; min: number | null; max: number | null }[] | null = null;
+  let bloques: { desde: number; hasta: number; colFecha: number; indice: number; nombre: string; filas: number; min: number | null; max: number | null; fechas: ReturnType<typeof correctorFechas> }[] | null = null;
 
   const estilos: (string | null)[] = [];
   function agregar(fila: number, v: readonly ValorCelda[], estilosFila: readonly number[] = []) {
@@ -70,7 +92,7 @@ export function armadorTablasTransitos(formato?: (estilo: number) => string | nu
         const colFecha = columnas.findIndex(x => texto(x).startsWith('fecha'));
         const definicion: DefinicionBloque = { titulo: nombre, columnas, orden: r.desde };
         c.bloques.push(JSON.stringify(definicion));
-        bloques.push({ ...r, colFecha, indice: c.bloques.length - 1, nombre, filas: 0, min: null, max: null });
+        bloques.push({ ...r, colFecha, indice: c.bloques.length - 1, nombre, filas: 0, min: null, max: null, fechas: correctorFechas(hoy) });
       }
       return;
     }
@@ -78,8 +100,11 @@ export function armadorTablasTransitos(formato?: (estilo: number) => string | nu
       const valores = v.slice(b.desde, b.desde + MAX_COLUMNAS_TABLA).slice(0, b.hasta - b.desde + 1);
       if (!valores.some(x => x !== null && x !== '')) continue;
       if (c.fecha.length >= MAX_FILAS_TABLAS) throw new Error('La hoja Tránsitos tiene demasiadas filas.');
+      // La fecha como texto (dd/mm/aaaa) o volteada al pegar se corrige; la celda queda con el día corregido.
       const f = b.colFecha >= 0 ? valores[b.colFecha] : null;
-      const dia = typeof f === 'number' && Number.isFinite(f) && f > 0 ? Math.floor(f) : 0;
+      const leido = diaDeCelda(f);
+      const dia = leido ? b.fechas.dia(leido) : 0;
+      if (dia && (dia !== leido || typeof f !== 'number')) valores[b.colFecha] = dia;
       c.fecha.push(dia);
       c.bloque.push(b.indice);
       const codigos = formato && BLOQUES_CON_FORMATO.has(b.nombre) ? valores.map((_, i) => formato(estilosFila[b.desde + i] ?? 0)) : [];
@@ -95,7 +120,7 @@ export function armadorTablasTransitos(formato?: (estilo: number) => string | nu
   function terminar(): LecturaTablas | null {
     if (!bloques || !c.fecha.length) return null;
     if (estilos.some(x => x)) c.estilo = estilos;
-    return { columnas: c, filas: c.fecha.length, tablas: bloques.map(b => ({ nombre: b.nombre, filas: b.filas, desde: b.min, hasta: b.max })) };
+    return { columnas: c, filas: c.fecha.length, tablas: bloques.map(b => ({ nombre: b.nombre, filas: b.filas, desde: b.min, hasta: b.max, corregidas: b.fechas.corregidas })) };
   }
   return { agregar, terminar };
 }
@@ -135,7 +160,8 @@ export interface TablaTransitos { nombre: string; columnas: string[]; filas: { f
 /** Las tablas guardadas, cada una con sus filas (en el orden en que se guardaron, por fecha). */
 export function tablasTransitos(c: ColumnasTablasTransitos): TablaTransitos[] {
   const tablas = new Map<string, TablaTransitos & { orden: number }>();
-  const definiciones = c.bloques.map(b => JSON.parse(b) as DefinicionBloque);
+  // El nombre fijo también para lo guardado antes (un bloque «TMS DRY» se ve y se busca como TMS CD).
+  const definiciones = c.bloques.map(b => { const d = JSON.parse(b) as DefinicionBloque; return { ...d, titulo: nombreBloque(d.titulo, d.columnas) }; });
   c.fecha.forEach((fecha, i) => {
     const def = definiciones[c.bloque[i]];
     let t = tablas.get(def.titulo);

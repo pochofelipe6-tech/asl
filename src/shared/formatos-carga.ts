@@ -14,7 +14,8 @@
 //   que no sea posterior a ese día.
 // - Las tablas que la jefa pega en la hoja «Tránsitos» del 1.1 (TABLAS_JEFA): ZLTIC, TMS CD y TMS Plantas a diario, y
 //   FRC Semanal cada lunes. Se guardan con su día (FRC Semanal, con el lunes de su semana) y la app las pone en la hoja
-//   ZEXI solo en esos días, con las mismas fórmulas del Excel (aplicarComplementos).
+//   ZEXI solo en esos días, con las mismas fórmulas del Excel (aplicarComplementos). ZLTIC sale del listado «Tran» de
+//   SAP; TMS CD y TMS Plantas, del plan TMS que llega por correo (formato-tms.ts), como las arma la jefa.
 // La lectura de los archivos está en formatos-lector.ts y formato-tablas-jefa.ts (solo la usa Carga de datos).
 import { CDS_PLANTA } from './inventario.ts';
 import type { FilaInventario } from './inventario.ts';
@@ -36,8 +37,8 @@ export const TIPOS_COMPLEMENTO = Object.keys(COMPLEMENTOS) as TipoComplemento[];
  */
 export const TABLAS_JEFA = {
   zltic: { archivo: 'ZLTIC', titulo: 'llave transitos', columnas: 'Fecha, Llave Tránsitos y Hl', que: 'Tránsitos de cada producto y CD (a diario)', semanal: false },
-  tms_cd: { archivo: 'TMS CD', titulo: 'llave tms', columnas: 'Fecha, Llave TMS y Hl', que: 'TMS de cada producto y CD (a diario)', semanal: false },
-  tms_plantas: { archivo: 'TMS Plantas', titulo: 'llave tms plantas', columnas: 'Fecha, Llave TMS Plantas y Hl', que: 'TMS de cada producto en las plantas (a diario)', semanal: false },
+  tms_cd: { archivo: 'TMS CD', titulo: 'llave tms', columnas: 'Fecha, Llave TMS y Hl', que: 'TMS de cada producto y CD (a diario). Sale del plan TMS del correo («TMS Shipment Plan T1 dd de <Mes>.xlsb»), que trae también TMS Plantas', semanal: false },
+  tms_plantas: { archivo: 'TMS Plantas', titulo: 'llave tms plantas', columnas: 'Fecha, Llave TMS Plantas y Hl', que: 'TMS de cada producto en las plantas (a diario). Sale del mismo plan TMS del correo que TMS CD', semanal: false },
   frc_semanal: { archivo: 'FRC Semanal', titulo: 'llave 3', columnas: 'Semana, Llave 3 y Forecast Semanal', que: 'Forecast de la semana de cada producto y CD (cada lunes)', semanal: true },
 } as const;
 export type TipoTablaJefa = keyof typeof TABLAS_JEFA;
@@ -174,11 +175,36 @@ export interface LecturaTablaJefa {
   enCero: number;
   /** Si el archivo traía los títulos de la tabla (si no, se reconoció por el contenido). */
   conTitulos: boolean;
+  /** Fechas con el día y el mes volteados al pegarlas en el Excel (12/08 en vez de 08/12) que se corrigieron. */
+  corregidas?: number;
   /**
    * ZLTIC armado del listado de SAP de tránsitos (archivo «Tran»): trae los viajes en tránsito, no la fecha del ZLTIC.
    * El día se elige al revisar (por defecto, el del encabezado del listado o hoy) y se pone en todas sus filas.
    */
   listado?: NonNullable<LecturaComplemento['conversion']>;
+  /**
+   * TMS CD y TMS Plantas armados con el plan TMS del correo (hoja Data TMS, formato-tms.ts). Todas sus filas van con
+   * la fecha del plan (la de su primera fila, como hace la jefa); al revisar se puede elegir otra.
+   */
+  plan?: PlanTms;
+}
+
+/** Lo leído del plan TMS del correo («TMS Shipment Plan T1 dd de <Mes>.xlsb», hoja Data TMS), para la revisión. */
+export interface PlanTms {
+  /** Renglones del plan (con origen, destino y SKU) y los de producto terminado (TIPO = PT), los únicos que suman. */
+  filas: number; pt: number;
+  /** Renglones PT que van a un CD de la Regional Norte (los de TMS CD). */
+  ptNorte: number;
+  /** La fecha de la primera fila: la del plan (la jefa la copia en toda la columna Fecha). */
+  fechaPlan: number | null;
+  /** Renglones PT con otra fecha o sin fecha (viajes de los días siguientes): como en el Excel, van con la del plan. */
+  otraFecha: number;
+  /** Destinos sin regional en Base Datos ni en el plan: sus renglones no entran en TMS CD. */
+  sinRegional: string[];
+  /** Destinos que no están en Base Datos (hoja CDs): su regional sale de la columna Region del plan. */
+  regionalDelPlan: string[];
+  /** Si había Base Datos guardada para la regional de los destinos (si no, todas salen de la columna Region del plan). */
+  baseDatos: boolean;
 }
 
 export const normal = (s: unknown) => String(s ?? '').normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/\s+/g, ' ').trim().toLowerCase();

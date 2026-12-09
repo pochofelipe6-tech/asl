@@ -25,6 +25,8 @@ export const CENTROS_PLANTA: Readonly<Record<string, string>> = { AG01: 'Barranq
 export interface ReferenciasPlantas {
   materiales: Record<string, { factor?: number; cc?: number; canal?: string; categoria?: string; empaque?: string }>;
   centros: Record<string, { cd?: string; regional?: string }>;
+  /** Regional de cada centro según Base Datos (hoja CDs), por código en mayúscula (AV10 → Norte): la usa el plan TMS. */
+  regionales?: Record<string, string>;
 }
 
 /** Qué se hizo para dejar el archivo en el formato original (se muestra antes de guardar). */

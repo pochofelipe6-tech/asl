@@ -6,6 +6,7 @@ import type { ValorCelda } from './hoja-xml.ts';
 import { TABLAS_JEFA, TIPOS_TABLA_JEFA, lunesDeSemana, normal } from './formatos-carga.ts';
 import type { LecturaTablaJefa, TipoTablaJefa } from './formatos-carga.ts';
 import { diaDeIso } from './t1.ts';
+import { correctorFechas } from './fecha-volteada.ts';
 
 /** Columnas de una tabla en la hoja (desde 0) y la fila de sus títulos (−1 si no trae). */
 export interface UbicacionTabla { tipo: TipoTablaJefa; titulos: number; periodo: number; llave: number; valor: number }
@@ -82,6 +83,8 @@ export function leerTablaJefa(filas: readonly (readonly ValorCelda[])[], u: Ubic
   const semanal = TABLAS_JEFA[u.tipo].semanal;
   const lunes = new Map<number, number>();
   const vistas = new Set<string>();
+  // Las fechas que Excel volteó al pegarlas (día y mes cambiados) se corrigen (fecha-volteada.ts).
+  const fechas = correctorFechas(referencia);
   for (let r = u.titulos + 1; r < filas.length; r++) {
     const v = filas[r];
     const p = v[u.periodo] ?? null, k = v[u.llave] ?? null, x = v[u.valor] ?? null;
@@ -91,7 +94,10 @@ export function leerTablaJefa(filas: readonly (readonly ValorCelda[])[], u: Ubic
     if (semanal) {
       const s = semanaDeValor(p);
       if (s !== null) { dia = lunes.get(s) ?? lunesDeSemana(s, referencia); lunes.set(s, dia); }
-    } else dia = diaDeValor(p);
+    } else {
+      dia = diaDeValor(p);
+      if (dia !== null) dia = fechas.dia(dia);
+    }
     if (dia === null || clave.length < 5) { l.descartadas++; continue; }
     const id = `${dia}|${normal(clave)}`;
     if (vistas.has(id)) { l.repetidas++; continue; }
@@ -100,5 +106,6 @@ export function leerTablaJefa(filas: readonly (readonly ValorCelda[])[], u: Ubic
     if (typeof x !== 'number' && x !== null && x !== '') l.enCero++;
     l.dia.push(dia); l.clave.push(clave); l.valor.push(valor);
   }
+  if (fechas.corregidas) l.corregidas = fechas.corregidas;
   return l;
 }

@@ -150,7 +150,7 @@ function agregarTablaUnidades(l: LecturaTablas, filas: readonly UnidadesTabla[])
     c.estilo?.push(null);
   }
   l.filas = c.fecha.length;
-  l.tablas.push({ nombre: TABLA_TD_UNIDADES, filas: filas.length, desde: null, hasta: null });
+  l.tablas.push({ nombre: TABLA_TD_UNIDADES, filas: filas.length, desde: null, hasta: null, corregidas: 0 });
 }
 
 // ---------- Reporte "Inventario Regional Norte" (tabla dinámica) ----------
