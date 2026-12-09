@@ -208,6 +208,11 @@ export interface ColumnasInventario {
    */
   /** Tránsitos de la llave (Ce.+Material) según el archivo de tránsitos enlazado al reporte (hoja Llave TSO); último día. */
   hojaTransitos?: (number | null)[];
+  /**
+   * 1 en las filas leídas de un Excel de la jefa (3.1 o 1.1): ya traen sus Tránsitos, TMS y FRC, y las tablas que se
+   * suben aparte (ZLTIC, TMS CD, FRC Semanal) no se les ponen encima. Las del ZEXI de SAP y las cargas anteriores, null.
+   */
+  deExcel?: (number | null)[];
   hojaPiso?: (number | null)[]; hojaDescargaT1?: (number | null)[]; hojaDescargaT1D1?: (number | null)[]; hojaNoShow?: (number | null)[]; hojaNoShowD1?: (number | null)[]; hojaInventario?: (number | null)[];
   // Columnas de la hoja ZEXI que solo se muestran tal cual (Carga de datos → ZEXI). Las cargas anteriores no las traen.
   libre?: (number | null)[]; inControl?: (number | null)[]; bloqueado1?: (number | null)[]; brr?: (number | null)[]; factor?: (number | null)[]; cc?: (number | null)[];
@@ -224,6 +229,8 @@ const DATOS_OCUPACION = ['inventarioFiscal', 'preventaRegional'] as const;
 export const DATOS_PISO = ['hojaPiso', 'hojaDescargaT1', 'hojaDescargaT1D1', 'hojaNoShow', 'hojaNoShowD1', 'hojaInventario'] as const;
 /** Lo del día que trae el reporte de otros archivos: la segunda tabla de Ocupación y los tránsitos por llave. */
 const DATOS_DIA = [...DATOS_PISO, 'hojaTransitos'] as const;
+/** Marcas por fila (ver ColumnasInventario.deExcel). */
+const MARCAS = ['deExcel'] as const;
 const INDICES = { cd: 'cds', centro: 'centros', material: 'materiales', canal: 'canales', categoria: 'categorias', empaque: 'empaques', portafolio: 'portafolios' } as const;
 /** Columnas de la hoja ZEXI que solo se muestran: Libre Util, In control-cal, Bloqueado 1 (en la unidad de SAP), Factor, CC, Preventa, FRC W y Bajas YTD. */
 export const ZEXI_NUMEROS = ['libre', 'inControl', 'bloqueado1', 'brr', 'factor', 'cc', 'capacidadZexi', 'preventa', 'frcW', 'bajasYtd'] as const;
@@ -232,7 +239,7 @@ export const ZEXI_INDICES = { alm: 'alms', um: 'ums', produccion: 'producciones'
 const TODOS_INDICES = { ...INDICES, ...ZEXI_INDICES } as const;
 /** Cómo se juntan las cargas día por día (src/server/cargas.ts). */
 export const ESQUEMA_INVENTARIO = {
-  filas: ['fecha', ...NUMEROS, ...OPCIONALES, ...ZEXI_NUMEROS, ...DATOS_OCUPACION, ...DATOS_DIA], indices: TODOS_INDICES,
+  filas: ['fecha', ...NUMEROS, ...OPCIONALES, ...ZEXI_NUMEROS, ...DATOS_OCUPACION, ...DATOS_DIA, ...MARCAS], indices: TODOS_INDICES,
   conservarSiFalta: Object.fromEntries(DATOS_OCUPACION.map(campo => [campo, { indice: 'cd', lista: 'cds' }])) as Record<typeof DATOS_OCUPACION[number], { indice: 'cd'; lista: 'cds' }>,
 };
 
@@ -378,7 +385,7 @@ export function validarColumnasInventario(datos: unknown): string | null {
   for (const k of OPCIONALES) if (!numeros(d[k], true)) return `La columna ${k} no es válida.`;
   // Las columnas que solo muestra la hoja ZEXI pueden faltar (cargas anteriores); si vienen, deben estar completas.
   for (const k of ZEXI_NUMEROS) if (d[k] !== undefined && !numeros(d[k], true)) return `La columna ${k} no es válida.`;
-  for (const k of [...DATOS_OCUPACION, ...DATOS_DIA]) if (d[k] !== undefined && !numeros(d[k], true)) return `La columna ${k} no es válida.`;
+  for (const k of [...DATOS_OCUPACION, ...DATOS_DIA, ...MARCAS]) if (d[k] !== undefined && !numeros(d[k], true)) return `La columna ${k} no es válida.`;
   const indices = (Object.entries(INDICES) as [string, string][]).concat(Object.entries(ZEXI_INDICES).filter(([col, lista]) => d[col as keyof typeof ZEXI_INDICES] !== undefined || d[lista as (typeof ZEXI_INDICES)[keyof typeof ZEXI_INDICES]] !== undefined));
   for (const [col, lista] of indices as [keyof typeof TODOS_INDICES, (typeof TODOS_INDICES)[keyof typeof TODOS_INDICES]][]) {
     const valores = d[lista];
@@ -398,7 +405,7 @@ export function inventarioDeDias(c: ColumnasInventario, dias: ReadonlySet<number
   for (const k of NUMEROS) r[k] = filas.map(i => c[k][i]);
   for (const k of OPCIONALES) r[k] = filas.map(i => c[k][i]);
   for (const k of ZEXI_NUMEROS) { const col = c[k]; if (col) r[k] = filas.map(i => col[i]); }
-  for (const k of [...DATOS_OCUPACION, ...DATOS_DIA]) { const col = c[k]; if (col) r[k] = filas.map(i => col[i]); }
+  for (const k of [...DATOS_OCUPACION, ...DATOS_DIA, ...MARCAS]) { const col = c[k]; if (col) r[k] = filas.map(i => col[i]); }
   for (const [col, lista] of Object.entries(TODOS_INDICES) as [keyof typeof TODOS_INDICES, (typeof TODOS_INDICES)[keyof typeof TODOS_INDICES]][]) {
     const idx = c[col], valores = c[lista];
     if (!idx || !valores) continue;
@@ -422,6 +429,8 @@ export interface FilaInventario {
   /** La segunda tabla de la hoja Ocupación del Excel para el CD (solo en el último día que trajo el reporte). */
   /** Tránsitos de su llave en el archivo de tránsitos que usa la hoja Llave TSO (solo el último día del reporte). */
   transitosLlave: number | null;
+  /** Viene de un Excel de la jefa (3.1 o 1.1): sus Tránsitos, TMS y FRC se quedan como en el Excel. */
+  deExcel: boolean;
   hojaPiso: { piso: number | null; descargaT1: number | null; descargaT1D1: number | null; noShow: number | null; noShowD1: number | null; inventario: number | null } | null;
   /** Columnas que solo muestra la hoja ZEXI (null o '' si la carga es anterior y no las trae). */
   zexi: {
@@ -451,7 +460,7 @@ export function filasInventario(c: ColumnasInventario): FilaInventario[] {
       frc: c.frc[i], tms: c.tms[i], tmsD1: c.tmsD1[i], so: c.so[i], noShow: c.noShow[i], soMtd: c.soMtd[i], noShowMtd: c.noShowMtd[i],
       unidades: c.unidades[i], capacidad: c.capacidad[i], safety: c.safety[i], maximo: c.maximo[i],
       inventarioFiscal: c.inventarioFiscal?.[i] ?? null, preventaRegional: c.preventaRegional?.[i] ?? null,
-      hojaPiso: hojaPiso(i), transitosLlave: c.hojaTransitos?.[i] ?? null,
+      hojaPiso: hojaPiso(i), transitosLlave: c.hojaTransitos?.[i] ?? null, deExcel: c.deExcel?.[i] === 1,
       zexi: {
         alm: alm(i), um: um(i), produccion: produccion(i), focosSai: focosSai(i),
         libre: libre(i), inControl: inControl(i), bloqueado1: bloqueado1(i), brr: brr(i), factor: factor(i), cc: cc(i), capacidadZexi: capacidadZexi(i), preventa: preventa(i), frcW: frcW(i), bajasYtd: bajasYtd(i),

@@ -90,6 +90,8 @@ async function leerDatosZexi(archivo: Blob, partes: Map<string, EntradaZip>, hoj
   await recorrerTexto(archivo, zexi, (trozo, leidos) => { lector.agregar(trozo); avisar((leidos / Math.max(1, zexi.tamano)) * pesoZexi); });
   if (!armador) throw new Error('La hoja ZEXI no trae las columnas del inventario (Fecha, Material, CD, Regional, PT Piso, Calidad, Bloqueado, FRC).');
   const inventario = (armador as ReturnType<typeof armadorInventario>).terminar();
+  // Filas del Excel de la jefa: sus Tránsitos, TMS y FRC se quedan como en el Excel (ver ColumnasInventario.deExcel).
+  inventario.columnas.deExcel = inventario.columnas.fecha.map(() => 1);
 
   // Hoja Tránsitos: el bloque ZLTIC.
   let lecturaTransitos: LecturaTransitos | null = null, lecturaTablas: LecturaTablas | null = null;
@@ -285,6 +287,8 @@ async function leerReporte(archivo: Blob, partes: Map<string, EntradaZip>, hojas
   const avisar = (leidos: number) => { const fraccion = total ? leidos / total : 0; if (alAvance && fraccion - ultimo >= 0.01) { ultimo = fraccion; alAvance(Math.min(1, fraccion)); } };
   await recorrerTexto(archivo, registros, (trozo, leidos) => { lector.agregar(trozo); avisar(leidos); });
   const lectura = armador.terminar();
+  // Filas del 3.1: sus Tránsitos, TMS y FRC se quedan como en el Excel (ver ColumnasInventario.deExcel).
+  lectura.columnas.deExcel = lectura.columnas.fecha.map(() => 1);
   let lecturaPlantas: LecturaInventario | null = null;
   if (plantas) {
     const armadorPlantas = armadorInventario(plantas.def, new Map(), false);

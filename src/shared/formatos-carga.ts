@@ -409,7 +409,9 @@ function aplicarFotos(filas: FilaInventario[], guardados: ComplementosGuardados)
  * - Tránsitos de Llave TSO = ZLTIC de Ce.+Material (en todas las filas de la llave), si la fila no trae los suyos del
  *   reporte 3.1 y ese día no se subió el archivo 4. Tránsitos: es la misma cifra (el 03/12/2026, las 1.252 llaves),
  *   aunque el ZLTIC trae algunas redondeadas a HL enteros.
- * TMS Plantas no se usa: la hoja ZEXI no lo busca. Las filas sin almacén (cargas viejas) se quedan como estaban.
+ * TMS Plantas no se usa: la hoja ZEXI no lo busca. Las filas sin almacén (cargas viejas) se quedan como estaban, y las
+ * que vienen de un Excel de la jefa (deExcel) también: ya traen los Tránsitos, TMS y FRC con los que ella armó el Excel,
+ * y un ZLTIC descargado a otra hora los cambiaría (el 09/12/2026, 223 filas).
  * Con esas reglas sale igual a todas las filas guardadas de julio a diciembre de 2026.
  */
 function aplicarTablasJefa(filas: FilaInventario[], guardados: ComplementosGuardados): void {
@@ -425,7 +427,7 @@ function aplicarTablasJefa(filas: FilaInventario[], guardados: ComplementosGuard
     const llave = normal(`${f.centro}${f.codigo}`);
     const z = zltic.get(f.fecha);
     if (z && f.transitosLlave === null && !conArchivo4.has(f.fecha)) f.transitosLlave = z.get(llave) ?? 0;
-    if (!f.zexi.alm) continue;
+    if (!f.zexi.alm || f.deExcel) continue;
     if (z) { const alm = f.zexi.alm.slice(-2); f.transitos = alm === '01' || alm === '28' ? z.get(llave) ?? 0 : 0; }
     const t = tms.get(f.fecha);
     if (t) f.tms = filas[i + 1]?.zexi.alm.slice(-2) === '01' ? t.get(llave) ?? 0 : 0;

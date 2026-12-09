@@ -11,7 +11,7 @@ import { sonFilasPlantas } from '../src/shared/formato-plantas.ts';
 import type { ReferenciasPlantas } from '../src/shared/formato-plantas.ts';
 import { armadorTablasTransitos, tablasTransitos } from '../src/shared/transitos-tablas.ts';
 import { correctorFechas, diaVolteado } from '../src/shared/fecha-volteada.ts';
-import { filasInventario } from '../src/shared/inventario.ts';
+import { ESQUEMA_INVENTARIO, filasInventario, inventarioDeDias, validarColumnasInventario } from '../src/shared/inventario.ts';
 import type { FilaInventario } from '../src/shared/inventario.ts';
 import { diaDeIso } from '../src/shared/t1.ts';
 
@@ -321,6 +321,44 @@ test('ZLTIC, TMS CD y FRC Semanal se ponen en la hoja ZEXI con sus fórmulas, so
   assert.deepEqual(filas.map(f => f.transitos), [100, 200, 0, 0, 5, 5, 5], 'Tránsitos solo en almacenes 01 y 28; la llave que no está da 0; los otros días no cambian');
   assert.deepEqual(filas.map(f => f.tms), [10, 0, 20, 30, 6, 6, 6], 'TMS si la fila de abajo es de un almacén 01 (como la fórmula del Excel), aunque sea del día siguiente');
   assert.deepEqual(filas.map(f => f.zexi.frcW), [1000, 2000, 2000, 0, 1000, 7, 7], 'FRC W en toda la semana 49; la semana 50 y la fila sin almacén no cambian');
+});
+
+test('las filas que vienen del Excel de la jefa (3.1 o 1.1) se quedan con sus Tránsitos, TMS y FRC aunque se suba otro ZLTIC, TMS o FRC', () => {
+  const D = d('2026-12-09');
+  // Dos filas del 3.1 y una del ZEXI de SAP, el mismo día y la misma llave.
+  const columnas = {
+    tipo: 'inventario', version: 1, fecha: [D, D, D], cd: [0, 0, 0], cds: ['La Arenosa'], centro: [0, 0, 0], centros: ['AV16'],
+    material: [0, 0, 0], materiales: ['3128|Aguila RN 330cc X 30'], canal: [0, 0, 0], canales: [''], categoria: [0, 0, 0], categorias: [''],
+    empaque: [0, 0, 0], empaques: [''], portafolio: [0, 0, 0], portafolios: [''], piso: [1, 1, 1], calidad: [0, 0, 0], bloqueado: [0, 0, 0],
+    transitos: [0, 0, 0], frc: [437, 437, 437], tms: [143, 0, 0], tmsD1: [0, 0, 0], so: [0, 0, 0], noShow: [0, 0, 0], soMtd: [0, 0, 0], noShowMtd: [0, 0, 0],
+    unidades: [1, 1, 1], capacidad: [1, 1, 1], safety: [null, null, null], maximo: [null, null, null], alm: [0, 1, 0], alms: ['AV01', 'AV03'], frcW: [3059, 3059, 3059],
+    deExcel: [1, 1, null],
+  } as unknown as ColumnasInventario;
+  const filas = filasInventario(columnas);
+  const tabla = (tipo: ColumnasComplemento['tipo'], dia: number, valores: [string, number][]): ColumnasComplemento => ({ tipo, version: 1, fecha: valores.map(() => dia), clave: valores.map(x => x[0]), valor: valores.map(x => x[1]) });
+  aplicarComplementos(filas, {
+    zltic: tabla('zltic', D, [['AV163128', 98]]),
+    tms_cd: tabla('tms_cd', D, [['AV163128', 200]]),
+    frc_semanal: tabla('frc_semanal', d('2026-12-07'), [['AV16312850', 4000]]),
+  });
+  assert.deepEqual(filas.map(f => f.deExcel), [true, true, false]);
+  assert.deepEqual(filas.map(f => f.transitos), [0, 0, 98], 'el ZLTIC subido solo cambia la fila del ZEXI de SAP');
+  assert.deepEqual(filas.map(f => f.tms), [143, 0, 0], 'el TMS de las filas del Excel no cambia');
+  assert.deepEqual(filas.map(f => f.zexi.frcW), [3059, 3059, 4000], 'el FRC W de las filas del Excel no cambia');
+});
+
+test('la marca de las filas del Excel se guarda, se valida y se conserva al elegir días', () => {
+  const D = d('2026-12-07'), D2 = d('2026-12-09');
+  const columnas = {
+    tipo: 'inventario', version: 1, fecha: [D, D2], cd: [0, 0], cds: ['Corozal'], centro: [0, 0], centros: ['AV13'], material: [0, 0], materiales: ['3617|a'],
+    canal: [0, 0], canales: [''], categoria: [0, 0], categorias: [''], empaque: [0, 0], empaques: [''], portafolio: [0, 0], portafolios: [''], piso: [1, 1], calidad: [0, 0], bloqueado: [0, 0],
+    transitos: [0, 0], frc: [0, 0], tms: [0, 0], tmsD1: [0, 0], so: [0, 0], noShow: [0, 0], soMtd: [0, 0], noShowMtd: [0, 0], unidades: [1, 1], capacidad: [1, 1],
+    safety: [null, null], maximo: [null, null], deExcel: [1, null],
+  } as unknown as ColumnasInventario;
+  assert.equal(validarColumnasInventario(columnas), null);
+  assert.deepEqual(inventarioDeDias(columnas, new Set([D2])).deExcel, [null]);
+  assert.ok(ESQUEMA_INVENTARIO.filas.includes('deExcel'), 'sin la marca en el esquema, el servidor no podría juntar las cargas');
+  assert.match(validarColumnasInventario({ ...columnas, deExcel: [1] }) ?? '', /deExcel/);
 });
 
 test('Llave TSO toma los tránsitos del ZLTIC del día, salvo que la fila traiga los del 3.1 o ese día se haya subido el 4. Tránsitos', () => {
