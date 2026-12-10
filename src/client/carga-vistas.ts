@@ -67,9 +67,9 @@ function elegir(v: Vista, foco = false) {
   vista = v;
   if (v === 'unidades') filtrosUnidades.append(filtrosPanel);
   else filtrosAncla.after(filtrosPanel);
-  // ZEXI, Base Datos y 4. Tránsitos no tienen filtros (en ZEXI ni el recuadro: solo sale si hay un aviso).
+  // ZEXI, Base Datos y 4. Tránsitos no tienen filtros (en ZEXI y 4. Tránsitos ni el recuadro: solo sale si hay un aviso).
   filtrosPanel.classList.toggle('cd-sin-filtros', v === 'base' || v === 'zexi' || v === 'viajes');
-  filtrosPanel.hidden = v === 'zexi';
+  filtrosPanel.hidden = v === 'zexi' || v === 'viajes';
   for (const k of ORDEN) {
     const [tab, panel] = PESTANAS[k];
     porId(tab).setAttribute('aria-selected', String(k === v));
@@ -181,6 +181,7 @@ async function mostrar(v: Datos) {
         : 'Aún no hay inventario guardado: súbelo con «Subir Excel» (arriba, en la pestaña ZEXI).';
       if (v === 'zexi') { hojaZexi.hidden = true; filtrosPanel.hidden = false; }
       else porId(PESTANAS[v][1]).hidden = true;
+      if (v === 'viajes') filtrosPanel.hidden = false;
       return;
     }
     porId(PESTANAS[v][1]).hidden = false;

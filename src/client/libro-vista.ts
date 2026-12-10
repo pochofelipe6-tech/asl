@@ -13,6 +13,12 @@ import { formatoExcel } from '../shared/formato-excel';
 import { MESES } from '../shared/t1';
 
 export interface Celda { f: number; c: number }
+/**
+ * Celdas sueltas del «4. Tránsitos» que el usuario pidió no ver: por hoja, todas («*», solo quedan las tablas dinámicas)
+ * o el grupo que empieza en esa celda (la fecha de A1 con su diferencia).
+ */
+const CELDAS_OCULTAS: Record<string, readonly string[]> = { 'San Andrés': ['*'], 'TD Tránsitos SKU': ['A1'], 'Validación ETA': ['A1'], 'Arribos': ['A1'] };
+
 export interface VistaLibro {
   compuesta: HojaCompuesta;
   filtros: readonly FiltroLibro[];
@@ -96,6 +102,53 @@ const el = <K extends keyof HTMLElementTagNameMap>(tag: K, clase?: string, texto
   if (texto !== undefined) x.textContent = texto;
   return x;
 };
+
+const FLECHA = { arriba: 'm7 14 5-5 5 5', abajo: 'm7 10 5 5 5-5', izquierda: 'm14 7-5 5 5 5', derecha: 'm10 7 5 5-5 5' } as const;
+/**
+ * La ventana de una tabla sin barras de desplazamiento: flechas a la derecha (arriba / abajo) y debajo (izquierda /
+ * derecha) que mueven casi una pantalla de la tabla. Solo salen si hay más filas o columnas que ver.
+ */
+function conFlechas(ventana: HTMLElement, tabla: HTMLTableElement): HTMLElement {
+  const marco = el('div', 'lb-marco');
+  const boton = (lado: keyof typeof FLECHA, texto: string) => {
+    const b = el('button', `lb-mover lb-mover-${lado}`);
+    b.type = 'button';
+    b.title = texto;
+    b.setAttribute('aria-label', texto);
+    b.innerHTML = `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="${FLECHA[lado]}"/></svg>`;
+    return b;
+  };
+  const arriba = boton('arriba', 'Ver las filas de arriba'), abajo = boton('abajo', 'Ver más filas abajo');
+  const izquierda = boton('izquierda', 'Ver las columnas de la izquierda'), derecha = boton('derecha', 'Ver más columnas a la derecha');
+  const vertical = el('div', 'lb-flechas lb-flechas-v'), horizontal = el('div', 'lb-flechas lb-flechas-h');
+  vertical.append(arriba, abajo);
+  horizontal.append(izquierda, derecha);
+  marco.append(ventana, vertical, horizontal);
+  // Una pantalla menos el encabezado y el total (que quedan fijos), para no saltarse filas.
+  const fijo = () => (tabla.tHead?.offsetHeight ?? 0) + (tabla.tFoot?.offsetHeight ?? 0);
+  const mover = (dx: number, dy: number) => ventana.scrollBy({
+    left: dx * Math.max(80, ventana.clientWidth * 0.8), top: dy * Math.max(48, (ventana.clientHeight - fijo()) * 0.85), behavior: 'smooth',
+  });
+  arriba.addEventListener('click', () => mover(0, -1));
+  abajo.addEventListener('click', () => mover(0, 1));
+  izquierda.addEventListener('click', () => mover(-1, 0));
+  derecha.addEventListener('click', () => mover(1, 0));
+  const actualizar = () => {
+    const maxY = ventana.scrollHeight - ventana.clientHeight, maxX = ventana.scrollWidth - ventana.clientWidth;
+    vertical.hidden = maxY <= 1;
+    horizontal.hidden = maxX <= 1;
+    arriba.disabled = ventana.scrollTop <= 1;
+    abajo.disabled = ventana.scrollTop >= maxY - 1;
+    izquierda.disabled = ventana.scrollLeft <= 1;
+    derecha.disabled = ventana.scrollLeft >= maxX - 1;
+  };
+  ventana.addEventListener('scroll', actualizar, { passive: true });
+  // Al cambiar de tamaño (o al dibujar más filas); se suelta cuando la tabla sale de la página.
+  const obs = new ResizeObserver(() => { if (!marco.isConnected) { obs.disconnect(); return; } actualizar(); });
+  obs.observe(ventana);
+  obs.observe(tabla);
+  return marco;
+}
 
 interface Pintado {
   b: Bloque;
@@ -244,7 +297,8 @@ export function pintarLibro(destino: HTMLElement, v: VistaLibro) {
   }
 
   // ---------- Las tablas de la hoja ----------
-  const bloques = bloquesDeHoja(v.compuesta);
+  const ocultas = CELDAS_OCULTAS[v.compuesta.hoja.nombre] ?? [];
+  const bloques = bloquesDeHoja(v.compuesta).filter(b => b.tipo !== 'celdas' || !ocultas.some(x => x === '*' || x === nombreCelda({ f: b.f1, c: b.c1 })));
   const ocupada = (f: number, c: number) => bloques.some(b => f >= b.f1 && f <= b.f2 && c >= b.c1 && c <= b.c2);
   const pintados: Pintado[] = [];
   const contenedor = el('div', 'lb-bloques');
@@ -370,7 +424,7 @@ export function pintarLibro(destino: HTMLElement, v: VistaLibro) {
       const obs = new IntersectionObserver(es => { if (es.some(e => e.isIntersecting)) { p.tanda(); if (p.hechas >= cuerpoFilas.length) obs.disconnect(); } }, { root: ventana, rootMargin: '400px' });
       obs.observe(centinela);
     }
-    seccion.append(ventana);
+    seccion.append(conFlechas(ventana, tabla));
     contenedor.append(seccion);
     pintados.push(p);
   }

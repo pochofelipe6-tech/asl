@@ -18,7 +18,7 @@ import { mesesAtras, ventana, ventanaDelArchivo } from '../shared/libro-transito
 import type { Registro } from '../shared/libro-tablas';
 import { MESES } from '../shared/t1';
 import { columnasTablaJefa } from '../shared/formatos-carga';
-import { crear, fecha, formatoMomento, hl, pedirBaseDatos, pedirViajes, pedirVttp, plural } from './inventario-comun';
+import { crear, fecha, hl, pedirBaseDatos, pedirViajes, pedirVttp, plural } from './inventario-comun';
 import type { EstadosInventario } from './inventario-comun';
 import { pintarLibro } from './libro-vista';
 import type { Celda } from './libro-vista';
@@ -125,8 +125,10 @@ export function pintarViajes(resumen: HTMLElement) {
   const dias = d ? [...d.porDia.keys()].filter(x => x > 0).sort((a, b) => b - a) : [];
   if (diaElegido === null || !dias.includes(diaElegido)) diaElegido = dias[0] ?? null;
   pintarSelector(dias);
+  // El recuadro del resumen solo sale con un aviso (error o falta de datos); con todo en orden no se muestra.
+  const avisar = (texto: string) => { resumen.textContent = texto; const caja = resumen.closest<HTMLElement>('.t1-filtros'); if (caja) caja.hidden = !texto; };
   if (!l) {
-    resumen.textContent = errorLibro || 'Aún no está guardado el libro «4. Tránsitos Regional Norte» de tu jefa.';
+    avisar(errorLibro);
     barra.replaceChildren(botonSubirLibro('Subir su «4. Tránsitos» (.xlsx)'));
     pestanas.replaceChildren();
     estado.textContent = aviso;
@@ -143,13 +145,8 @@ export function pintarViajes(resumen: HTMLElement) {
     dia: l.libro.datos.diaArchivo, data: l.hojas.get('DATA')?.datos.filas.filter(f => f[0] >= 1) ?? [], registros: [], vttp: null, elegidos: elegidosDe(l.libro.datos), atras: null,
   };
   const compuesta = componerHoja(l.libro.datos, plantilla, datosDia, n => l.hojas.get(n)?.datos);
-  const plantillaDe = ` · plantilla: ${l.libro.datos.archivo}${l.libro.usuario_nombre && l.libro.actualizado_en ? ` (${l.libro.usuario_nombre}, ${formatoMomento.format(new Date(l.libro.actualizado_en))})` : ''}`;
   resumen.dataset.tipo = '';
-  if (dia) {
-    const arriba = dia.datos.data.length - dia.tran.length;
-    resumen.textContent = `${fecha(dia.dia)} · DATA: ${plural(dia.tran.length, 'fila', 'filas')} del Tran y ${plural(arriba, 'fila', 'filas')} de los viajes que ella mantiene · ZLTIC ${hl(dia.total)} HL`
-      + (dia.diaVttp !== null ? ` · VTTP del ${fecha(dia.diaVttp)}` : ' · sin VTTP') + plantillaDe;
-  } else resumen.textContent = `Aún no hay ningún Tran guardado viaje por viaje: sube el Tran de SAP con la tarjeta ZLTIC. Se ve el libro tal como lo subió${plantillaDe}`;
+  avisar(dia ? '' : 'Aún no hay ningún Tran guardado viaje por viaje: sube el Tran de SAP con la tarjeta ZLTIC. Se ve el libro tal como lo subió su jefa.');
   pintarBarra(l, barra, compuesta, dia);
   const nombreHoja = hojaActiva;
   const registrosDia = datosDia.registros;

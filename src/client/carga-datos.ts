@@ -125,14 +125,56 @@ function icono(trazos: string, clase: string, caja = '0 0 24 24'): SVGSVGElement
 const HOJA = '<path d="M13 5h16l9 9v26a3 3 0 0 1-3 3H13a3 3 0 0 1-3-3V8a3 3 0 0 1 3-3z"/><path d="M29 5v9h9"/>';
 /** El dibujo de cada formato pedido (caja de 48). */
 const DIBUJOS: Partial<Record<FormatoPedido, string>> = {
-  sap: `${HOJA}<rect class="cd-ico-sap" x="5" y="20" width="38" height="14" rx="3"/><text x="24" y="30.6" text-anchor="middle">SAP</text>`,
   plantas: '<path d="M5 41V21l10 6v-6l10 6v-6l10 6V8h6v33z"/><path d="M5 41h38M11 34h4M19 34h4M27 34h4"/>',
-  zltic: `${HOJA}<circle cx="24" cy="27" r="8.5"/><path d="M20.5 23.5h7l-7 7h7"/>`,
-  tms_cd: `${HOJA}<path d="M16 21h12M16 27h7"/><circle class="cd-ico-tapa" cx="33" cy="35" r="9"/><circle cx="33" cy="35" r="2.6"/>`,
-  tms_plantas: `${HOJA}<path class="cd-ico-lleno" d="M16 36c0-10 6.5-16 17-16 0 10.5-6.5 16-17 16z"/><path class="cd-ico-vena" d="M17.5 34.5 27 25"/>`,
-  vttp: '<path d="M4 14h22v17H4z"/><path d="M26 19h8l6 7v5H26z"/><circle class="cd-ico-tapa" cx="12" cy="34" r="4"/><circle class="cd-ico-tapa" cx="32" cy="34" r="4"/><path d="M9 20h12M9 25h8"/>',
-  frc_semanal: '<rect x="5" y="9" width="31" height="29" rx="4"/><path d="M5 17h31M13 5v7M28 5v7M11 23h3M17.5 23h3M24 23h3M11 29h3M17.5 29h3"/><circle class="cd-ico-tapa" cx="35" cy="35" r="9"/><path d="M35 30.5V35l3 2"/>',
 };
+/**
+ * Íconos a color de las tarjetas (caja de 48), con el estilo de los módulos de la app: caja, documentos, impresora y
+ * camión con relleno degradado. «§» se cambia por un id propio de cada ícono para que sus degradados no choquen.
+ */
+const DOC_COLOR = '<path d="M11 4h17.5L37 12.5V41a3 3 0 0 1-3 3H11a3 3 0 0 1-3-3V7a3 3 0 0 1 3-3z" fill="url(#§p)" stroke="#2b3447" stroke-width="2" stroke-linejoin="round"/><path d="M28.5 4.5v6a2 2 0 0 0 2 2h6" fill="#d3dae9" stroke="#2b3447" stroke-width="2" stroke-linejoin="round"/>';
+const PAPEL = '<linearGradient id="§p" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#ffffff"/><stop offset="1" stop-color="#e2e8f4"/></linearGradient>';
+const NARANJA = '<linearGradient id="§o" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#ffd166"/><stop offset="1" stop-color="#f59e0b"/></linearGradient>';
+const AZUL = '<linearGradient id="§b" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#5b9bff"/><stop offset="1" stop-color="#1d4ed8"/></linearGradient>';
+const SOMBRA = (rx: number) => `<ellipse cx="24" cy="45" rx="${rx}" ry="1.9" fill="#1b2a4a" opacity=".16"/>`;
+const LINEAS = (d: string) => `<path d="${d}" fill="none" stroke="#8f9bb5" stroke-width="2.2" stroke-linecap="round"/>`;
+const ICONOS_COLOR: Partial<Record<FormatoPedido, string>> = {
+  // Caja de cartón (inventario).
+  sap: `<defs><linearGradient id="§t" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#ffdc8f"/><stop offset="1" stop-color="#f7b23f"/></linearGradient><linearGradient id="§l" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#fbae3c"/><stop offset="1" stop-color="#e8861a"/></linearGradient><linearGradient id="§r" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#e2881e"/><stop offset="1" stop-color="#c6690c"/></linearGradient></defs>${SOMBRA(16)}`
+    + '<path d="M6 14 24 6l18 8-18 8z" fill="url(#§t)" stroke="#c06a0c" stroke-width=".9" stroke-linejoin="round"/>'
+    + '<path d="M6 14l18 8v21L6 35z" fill="url(#§l)" stroke="#c06a0c" stroke-width=".9" stroke-linejoin="round"/>'
+    + '<path d="M24 22l18-8v21l-18 8z" fill="url(#§r)" stroke="#c06a0c" stroke-width=".9" stroke-linejoin="round"/>'
+    + '<path d="M13.2 10.8 16.8 9.2l18 8-3.6 1.6z" fill="#fde7b4"/><path d="M31.2 18.8l3.6-1.6v6l-3.6 1.6z" fill="#efb35c"/>'
+    + '<path d="M28.5 34.9 38 30.7v5.2l-9.5 4.2z" fill="#fff"/><path d="M30 35.1v3.6M31.4 34.5v3.6M33.1 33.7v3.6M34.4 33.2v3.6M36.2 32.4v3.6" stroke="#3a3f4b" stroke-width=".8"/>',
+  // Documento con monedas (ZLTIC).
+  zltic: `<defs>${PAPEL}${NARANJA}</defs>${SOMBRA(13)}${DOC_COLOR}<text x="22.5" y="23.5" text-anchor="middle" font-size="10" font-weight="900" fill="#263043" font-family="inherit">ZLT</text>${LINEAS('M13 29h12')}`
+    + '<ellipse cx="34" cy="41.3" rx="7.5" ry="2.8" fill="#c9650c"/><path d="M26.5 38.5h15v2.8h-15z" fill="#e98410"/><ellipse cx="34" cy="38.5" rx="7.5" ry="2.8" fill="#ffb547"/>'
+    + '<ellipse cx="34" cy="36" rx="7.5" ry="2.8" fill="#c9650c"/><path d="M26.5 33h15v3h-15z" fill="#e98410"/><ellipse cx="34" cy="33" rx="7.5" ry="2.8" fill="url(#§o)"/>',
+  // Documento con reloj (TMS CD).
+  tms_cd: `<defs>${PAPEL}${NARANJA}</defs>${SOMBRA(13)}${DOC_COLOR}${LINEAS('M13 15h10M13 21h14M13 27h9')}`
+    + '<circle cx="33" cy="35" r="9" fill="url(#§o)" stroke="#2b3447" stroke-width="2"/><path d="M33 30.3V35h3.6" fill="none" stroke="#2b3447" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/>',
+  // Documento con lapicero (TMS Plantas).
+  tms_plantas: `<defs>${PAPEL}${AZUL}</defs>${SOMBRA(13)}${DOC_COLOR}${LINEAS('M13 15h12M13 21h14M13 27h8')}`
+    + '<g transform="rotate(40 31 25)"><rect x="28" y="10" width="7" height="21" rx="1.5" fill="url(#§b)" stroke="#1e2b4a" stroke-width="1.6"/><path d="M28 10h7v4h-7z" fill="#1e3a8a"/><path d="M28 31h7l-3.5 6z" fill="#f6d7a7" stroke="#1e2b4a" stroke-width="1.6" stroke-linejoin="round"/><path d="M30.4 34.6h2.2l-1.1 2.2z" fill="#1e2b4a"/></g>',
+  // Impresora con visto (FRC Semanal).
+  frc_semanal: `<defs><linearGradient id="§g" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#5b6577"/><stop offset="1" stop-color="#262d3a"/></linearGradient>${NARANJA}</defs>${SOMBRA(16)}`
+    + '<rect x="14" y="5" width="20" height="14" rx="1.5" fill="#fff" stroke="#2b3447" stroke-width="2"/><path d="M18 10h12M18 14h8" stroke="#9aa6bf" stroke-width="2" stroke-linecap="round"/>'
+    + '<rect x="5" y="17" width="38" height="17" rx="4.5" fill="url(#§g)"/><rect x="8.5" y="19.5" width="31" height="3" rx="1.5" fill="#fff" opacity=".22"/><circle cx="37.5" cy="26" r="1.6" fill="#ffd166"/><rect x="11" y="28.5" width="26" height="3" rx="1.5" fill="#11151c"/>'
+    + '<path d="M13 30.5h22V42a2 2 0 0 1-2 2H15a2 2 0 0 1-2-2z" fill="#fff" stroke="#2b3447" stroke-width="2" stroke-linejoin="round"/><path d="M17 35h10M17 39h6" stroke="#9aa6bf" stroke-width="2" stroke-linecap="round"/>'
+    + '<circle cx="37" cy="37.5" r="7.5" fill="url(#§o)" stroke="#fff" stroke-width="2"/><path d="M33.8 37.6l2.2 2.2 4.2-4.4" fill="none" stroke="#fff" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/>',
+  // Camión (VTTP).
+  vttp: `<defs>${AZUL}<linearGradient id="§c" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#3b82f6"/><stop offset="1" stop-color="#1e40af"/></linearGradient></defs>${SOMBRA(18)}`
+    + '<path d="M2 17h6M1 22h7M3 27h5" stroke="#f59e0b" stroke-width="2.4" stroke-linecap="round"/>'
+    + '<rect x="9" y="11" width="22" height="22" rx="2.5" fill="url(#§b)" stroke="#1e3a8a" stroke-width="1.6"/><rect x="12" y="14" width="16" height="3" rx="1.5" fill="#fff" opacity=".28"/>'
+    + '<path d="M31 17h7.5a2 2 0 0 1 1.7 1l3.3 5.5a2 2 0 0 1 .3 1V33H31z" fill="url(#§c)" stroke="#1e3a8a" stroke-width="1.6" stroke-linejoin="round"/><path d="M33 19.5h5l2.8 4.8H33z" fill="#cfe3ff"/>'
+    + '<rect x="8" y="31.5" width="36" height="3" rx="1.5" fill="#1e2b4a"/>'
+    + '<circle cx="16" cy="35.5" r="4.6" fill="#1f2937" stroke="#fff" stroke-width="1.4"/><circle cx="16" cy="35.5" r="1.8" fill="#cbd5e1"/><circle cx="36" cy="35.5" r="4.6" fill="#1f2937" stroke="#fff" stroke-width="1.4"/><circle cx="36" cy="35.5" r="1.8" fill="#cbd5e1"/>',
+};
+let iconosColor = 0;
+/** El ícono a color de un formato (o null si no tiene), con ids propios para sus degradados. */
+function iconoColor(formato: FormatoPedido): SVGSVGElement | null {
+  const dibujo = ICONOS_COLOR[formato];
+  return dibujo ? icono(dibujo.split('§').join(`cdi${++iconosColor}`), 'cd-formato-icono', '0 0 48 48') : null;
+}
 /** La flecha en un círculo oscuro al final de los botones (diseño de la app). */
 function flechaBoton(): HTMLElement {
   const s = crear('span', 'cd-flecha');
@@ -233,7 +275,7 @@ function pintarFormatos() {
     } else botones.append(subir('cd-formato-boton cd-formato-subir', 'Subir'));
     const archivoTarjeta = ARCHIVO_TARJETA[f.formato];
     const recuadro = crear('span', 'cd-formato-recuadro');
-    recuadro.append(icono(DIBUJOS[f.formato] ?? HOJA, 'cd-formato-dibujo', '0 0 48 48'));
+    recuadro.append(iconoColor(f.formato) ?? icono(DIBUJOS[f.formato] ?? HOJA, 'cd-formato-dibujo', '0 0 48 48'));
     li.append(marca, recuadro, crear('strong', 'cd-formato-nombre', nombre),
       ...(archivoTarjeta ? [crear('small', 'cd-formato-archivo', archivoTarjeta.corto)] : []), botones);
     return li;
