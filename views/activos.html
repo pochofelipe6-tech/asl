@@ -2,7 +2,16 @@
 <header class="header pv-header"><a class="brand" href="/modulos"><img class="cc-logo" src="/img/comando/logo-comando.png" alt="Comando Central · Team WH North Regional"><span><strong>TORRE CONTROL</strong><small>Regional Norte</small></span></a>
 <div class="account"><a class="cc-boton-inicio" href="/modulos"><svg class="pv-ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 11.5 12 4l9 7.5"/><path d="M5.5 10v10h4.5v-6h4v6h4.5V10"/></svg>Inicio</a><button id="themeToggle" class="theme-toggle" type="button" aria-pressed="false"><span class="theme-bulb" aria-hidden="true"><svg viewBox="0 0 32 32"><g class="bulb-rays"><path d="M16 1v3M5.4 5.5l2.1 2.1M1.5 15h3M26.5 15h3M24.5 7.6l2.1-2.1"/></g><path class="bulb-glass" d="M10 20c0-1.8-2.4-3.1-2.4-6.7a8.4 8.4 0 0 1 16.8 0C24.4 16.9 22 18.2 22 20z"/><path class="bulb-base" d="M10.5 23h11M11.5 26h9M14 29h4"/><path class="bulb-filament" d="M13 20v-5l3 2 3-2v5"/></svg></span><span id="themeLabel">Modo claro</span></button><span class="pv-user"><svg class="pv-ico" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="8" r="3.6"/><path d="M5 20.5v-1a7 7 0 0 1 14 0v1"/></svg><span id="userName">Usuario</span></span><button class="logout" id="logout" type="button">Cerrar sesión</button></div></header><p id="sessionStatus" class="session-status" role="status"></p>
 <main class="preventa-app pv-anim aa-app">
-<section class="pv-hero aa-hero" aria-labelledby="aaTitulo"><h1 id="aaTitulo">Inventario de <em>activos</em></h1><div class="aa-hero-acciones"><a class="aa-boton aa-boton-hero" href="/formularios"><svg class="aa-ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 4h6v3H9z"/><path d="M9 5.5H6v15h12v-15h-3M9 12h6M9 16h4"/></svg>Llenar formulario de inventario</a></div></section>
+<section class="pv-hero aa-hero" aria-labelledby="aaTitulo"><h1 id="aaTitulo">Inventario de <em>activos</em></h1><div class="aa-hero-acciones"><a class="aa-boton aa-boton-hero" href="/formularios"><svg class="aa-ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 4h6v3H9z"/><path d="M9 5.5H6v15h12v-15h-3M9 12h6M9 16h4"/></svg>Llenar formulario de inventario</a><button type="button" id="aaSubir" class="aa-boton aa-boton-hero-sec"><svg class="aa-ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 15V4m0 0-4.2 4.2M12 4l4.2 4.2M5 20h14"/></svg>Subir Excel</button><input id="aaArchivo" type="file" accept=".xlsx,.xls,.xlsb,.csv" hidden></div></section>
+
+<!-- Subir un Excel de conteos: antes de guardar se muestra qué trae y se avisa que reemplaza todo lo guardado. -->
+<dialog id="aaSubirDialogo" class="aa-subir" aria-labelledby="aaSubirTitulo">
+<div class="dialog-heading"><h2 id="aaSubirTitulo">Reemplazar los conteos con el Excel</h2><button type="button" id="aaSubirCerrar" class="aa-boton-sec aa-subir-cerrar" aria-label="Cerrar">×</button></div>
+<p id="aaSubirArchivo" class="aa-subir-archivo"></p>
+<div id="aaSubirCuerpo"></div>
+<p id="aaSubirError" class="aa-subir-error" role="alert" hidden></p>
+<div class="dialog-footer"><button type="button" id="aaSubirCancelar" class="aa-boton-sec">Cancelar</button><button type="button" id="aaSubirGuardar" class="aa-boton aa-subir-guardar">Borrar y guardar</button></div>
+</dialog>
 
 <!-- Filtros: mandan sobre todo lo de abajo (tarjetas, donas, gráficos y tabla). Por defecto, el último día con conteos. -->
 <section class="aa-filtros aa-anima" style="--i:0" aria-labelledby="aaFiltrosTitulo">

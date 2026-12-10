@@ -60,6 +60,55 @@ export function rutasFormularios(pool: pg.Pool | null, sesion: (req: Request) =>
     }
   });
 
+  /**
+   * Reemplaza todas las respuestas del formulario por las de un Excel (módulo Inventario activos): borra las guardadas
+   * y guarda las nuevas en una sola transacción. «esperadas» es cuántas había cuando se revisó el archivo; si cambiaron
+   * mientras tanto (por ejemplo, un CD envió un conteo), no se toca nada.
+   */
+  router.post('/respuestas/reemplazar', async (req, res) => {
+    const formulario = buscarFormulario(req.body?.formulario);
+    if (!formulario) { res.status(404).json({ error: 'El formulario no existe.' }); return; }
+    if (!pool) { res.status(503).json({ error: 'Configura la conexión de Supabase para guardar.' }); return; }
+    const lista: unknown = req.body?.respuestas;
+    if (!Array.isArray(lista) || !lista.length) { res.status(400).json({ error: 'El archivo no trae conteos para guardar.' }); return; }
+    if (lista.length > MAX_RESPUESTAS_LISTADO) { res.status(400).json({ error: `Se pueden subir hasta ${MAX_RESPUESTAS_LISTADO.toLocaleString('es-CO')} conteos por archivo.` }); return; }
+    const esperadas: unknown = req.body?.esperadas;
+    if (esperadas !== undefined && (!Number.isInteger(esperadas) || (esperadas as number) < 0)) { res.status(400).json({ error: 'La solicitud no es válida.' }); return; }
+    const filas: { creado_en: string; respuestas: unknown }[] = [];
+    for (let i = 0; i < lista.length; i++) {
+      const x = lista[i] as { creado_en?: unknown; respuestas?: unknown } | null;
+      const ms = typeof x?.creado_en === 'string' ? Date.parse(x.creado_en) : NaN;
+      const anio = new Date(ms).getUTCFullYear();
+      if (!Number.isFinite(ms) || anio < 2000 || anio > 2100) { res.status(400).json({ error: `Conteo ${i + 1}: la fecha no es válida.` }); return; }
+      try { filas.push({ creado_en: new Date(ms).toISOString(), respuestas: normalizarRespuestas(formulario, x?.respuestas) }); }
+      catch (error) { res.status(400).json({ error: `Conteo ${i + 1}: ${(error as Error).message}` }); return; }
+    }
+    const usuario = sesion(req)!;
+    let client: pg.PoolClient | null = null;
+    try {
+      client = await pool.connect();
+      await client.query('begin');
+      const borradas = await client.query('delete from public.formularios_respuestas where formulario = $1', [formulario.id]);
+      if (esperadas !== undefined && borradas.rowCount !== esperadas) {
+        await client.query('rollback');
+        res.status(409).json({ error: 'Mientras revisabas el archivo cambiaron los conteos guardados (llegó o se borró alguno). No se borró nada: vuelve a subir el archivo para ver la información actual.' });
+        return;
+      }
+      await client.query(
+        `insert into public.formularios_respuestas (formulario, respuestas, usuario_id, usuario_nombre, creado_en)
+         select $1, x.respuestas, $3, $4, x.creado_en from jsonb_to_recordset($2::jsonb) as x(respuestas jsonb, creado_en timestamptz)`,
+        [formulario.id, JSON.stringify(filas), usuario.sub, `${usuario.nombre} (Excel)`],
+      );
+      await client.query('commit');
+      res.json({ borradas: borradas.rowCount ?? 0, guardadas: filas.length });
+    } catch (error) {
+      await client?.query('rollback').catch(() => undefined);
+      fallo(res, error, 'Reemplazo', 'No se pudo guardar el archivo. No se borró nada; reintenta en un momento.');
+    } finally {
+      client?.release();
+    }
+  });
+
   /** Busca la respuesta por su id. Si no existe, responde el error y devuelve null. */
   async function buscarRespuesta(req: Request, res: Response, db: pg.Pool) {
     const id = req.params.id;

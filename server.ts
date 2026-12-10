@@ -34,6 +34,8 @@ type Sesion = SesionUsuario;
 const app = express();
 app.use('/api/excel', express.json({ limit: '2mb' }));
 app.use('/api/preventas', express.json({ limit: '20mb' }));
+// Un Excel de conteos de Inventario activos (hasta 5.000 conteos).
+app.use('/api/formularios/respuestas/reemplazar', express.json({ limit: '5mb' }));
 app.use(express.json());
 app.use(cookieParser());
 app.use('/api', (_req, res, next) => {

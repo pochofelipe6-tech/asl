@@ -340,3 +340,28 @@ html[data-tema="claro"] .aa-page{--aa-tc-cabeza:#161616;--aa-tc-sub:#2c2c2c}
 .aa-hl-total{display:inline-flex;align-items:center;justify-content:center;gap:7px;min-width:100%;padding:6px 12px;border-radius:10px;background:#111;color:#fff;box-sizing:border-box}
 .aa-hl-total .aa-ico{width:15px;height:15px;color:#ffd100}
 .aa-hl-total b{font-size:14px;font-weight:800}
+
+/* ---------- Subir Excel de conteos (botón de la portada y ventana de confirmación) ---------- */
+.aa-boton-hero-sec{min-height:46px;padding:0 22px;font-size:15px;border-color:#ffffffa6;background:#000a;color:#fff;backdrop-filter:blur(6px)}
+.aa-boton-hero-sec:hover{border-color:var(--cc-amarillo);background:#000d}
+.aa-boton-hero-sec:disabled{opacity:.6;cursor:progress}
+.aa-boton-hero-sec .aa-ico{width:20px;height:20px;stroke-width:2}
+.aa-subir{width:min(640px,94vw);box-sizing:border-box;border-color:var(--aa-borde);background:var(--aa-card);color:var(--aa-texto)}
+.aa-subir .dialog-heading h2{font-size:21px;line-height:1.3}
+.aa-subir-cerrar{min-width:40px;padding:0;font-size:22px}
+.aa-subir .aa-subir-archivo{margin:0 0 14px;color:var(--aa-suave);font-weight:700;overflow-wrap:anywhere}
+.aa-subir-bloque{margin:0 0 14px;padding:14px 16px;border:1px solid var(--aa-borde);border-radius:14px;background:var(--aa-card-2)}
+.aa-subir-bloque h3{margin:0 0 10px;font-size:13.5px;font-weight:800;letter-spacing:.05em;text-transform:uppercase}
+.aa-subir-datos{display:grid;grid-template-columns:max-content 1fr;gap:8px 18px;margin:0;font-size:14px}
+.aa-subir-datos dt{color:var(--aa-suave);font-weight:700}
+.aa-subir-datos dd{margin:0;font-weight:800;font-variant-numeric:tabular-nums}
+.aa-subir-fecha-caja{display:flex;flex-direction:column;gap:6px}
+.aa-subir-fecha-caja small{color:var(--aa-suave);font-weight:600}
+.aa-subir-fecha{width:max-content;height:38px;padding:0 10px;border:1px solid var(--aa-borde-campo);border-radius:10px;background:var(--aa-campo);color:var(--aa-texto);font:inherit;font-weight:700}
+.aa-subir-fecha:focus-visible{outline:3px solid var(--cc-foco);outline-offset:2px}
+.aa-subir-problemas ul{margin:0;padding-left:18px;max-height:28vh;overflow:auto;font-size:13px;line-height:1.6}
+.aa-subir .aa-subir-problema,.aa-subir .aa-subir-error{color:var(--aa-error);font-size:14px;font-weight:700}
+.aa-subir-aviso{display:flex;flex-direction:column;gap:4px;margin:0 0 6px;padding:14px 16px;border-left:4px solid var(--cc-amarillo);border-radius:10px;background:var(--aa-suave-amarillo);font-size:14px;line-height:1.55}
+.aa-subir-aviso strong{font-size:15px}
+.aa-resumen-ok{background:#1f9d55;color:#fff;font-weight:700}
+@media(max-width:600px){.aa-subir{padding:20px}.aa-subir-datos{grid-template-columns:1fr;gap:2px}.aa-subir-datos dd{margin-bottom:8px}}

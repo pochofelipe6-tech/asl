@@ -3,8 +3,11 @@
 // con un solo conteo por CD y por día: el último de ese día (ver src/shared/activos.ts).
 // Muestra 4 totales, 3 donas, 4 gráficos de columnas por CD, la tabla por CD y 4 gráficos por día.
 // Gráficos en SVG propio; cada uno trae "Ver tabla" con las mismas cifras. Tema, usuario y salida: modulos.ts.
+import * as XLSX from 'xlsx';
 import { porId } from './dom';
 import { CDS_REGIONAL_NORTE } from '../shared/formularios';
+import { FORMULARIO_ACTIVOS, leerConteosExcel } from '../shared/activos-excel';
+import type { LecturaConteos } from '../shared/activos-excel';
 import {
   CAJAS, ESTIBAS, HL, ISOTANQUES, diaColombia, diasEntre, finDeMes, mesesConConteos, primerDiaConConteos,
   resumirActivos, sumarDias, totalCajas, totalEstibas, totalIsotanques, ultimoDiaConConteos,
@@ -737,6 +740,184 @@ function cargar(): Promise<void> {
   })();
   return cargando;
 }
+
+// ---------- Subir un Excel de conteos (reemplaza todo lo guardado) ----------
+
+const MAX_ARCHIVO = 15 * 1024 * 1024;
+const botonSubir = porId<HTMLButtonElement>('aaSubir');
+const campoArchivo = porId<HTMLInputElement>('aaArchivo');
+const dialogo = porId<HTMLDialogElement>('aaSubirDialogo');
+const cuerpoSubir = porId('aaSubirCuerpo');
+const errorSubir = porId('aaSubirError');
+const botonGuardar = porId<HTMLButtonElement>('aaSubirGuardar');
+/** El archivo elegido: sus hojas ya leídas, para volver a leerlas si cambia el día de los conteos. */
+let subida: { nombre: string; hojas: unknown[][][]; dia: string; lectura: LecturaConteos } | null = null;
+let guardando = false;
+
+/** La primera hoja con la fila de títulos de los conteos (si ninguna la tiene, lo que diga la primera). */
+function leerHojas(hojas: unknown[][][], dia: string): LecturaConteos {
+  const lecturas = hojas.map(filas => leerConteosExcel(filas, dia));
+  return lecturas.find(l => l.conteos.length) ?? lecturas.find(l => !l.faltan.length) ?? lecturas[0] ?? leerConteosExcel([], dia);
+}
+
+const periodo = (desde: string, hasta: string) => (desde === hasta ? `el ${fecha(desde)}` : `del ${fecha(desde)} al ${fecha(hasta)}`);
+
+function filaDato(lista: HTMLElement, nombre: string, valor: string | Node) {
+  const dd = crear('dd');
+  dd.append(valor);
+  lista.append(crear('dt', undefined, nombre), dd);
+}
+
+function pintarSubida() {
+  if (!subida) return;
+  const { lectura } = subida;
+  porId('aaSubirArchivo').textContent = subida.nombre;
+  const hijos: Node[] = [];
+  if (lectura.faltan.length) {
+    hijos.push(crear('p', 'aa-subir-problema', `El archivo no trae ${lectura.faltan.length === 1 ? 'la columna' : 'las columnas'}: ${lectura.faltan.join(', ')}.`),
+      crear('p', undefined, 'Sirve el Excel que descarga Microsoft Forms del formulario «Control de inventarios», o uno con las columnas CD, Fecha, Tipo A, Tipo B, Tipo C, HL pendientes por verter, Isotanques vacíos, Isotanques llenos, Necesidad de isotanques y las de estibas plásticas (330cc x 30, 750cc x 16, 1000cc x 13, 250cc x 38, 225cc x 38).'));
+  } else {
+    // Lo nuevo: cuántos conteos, de qué días y cuánto suman (con la misma regla de la página: el último por CD y día).
+    const nuevo = crear('section', 'aa-subir-bloque');
+    nuevo.append(crear('h3', undefined, 'Información nueva'));
+    const datos = crear('dl', 'aa-subir-datos');
+    const cds = new Set(lectura.conteos.map(c => c.respuestas.cd)).size;
+    filaDato(datos, 'Conteos', `${plural(lectura.conteos.length, 'conteo', 'conteos')} de ${plural(cds, 'CD', 'CD')}`);
+    if (lectura.conFecha) {
+      if (lectura.desde && lectura.hasta) filaDato(datos, lectura.desde === lectura.hasta ? 'Fecha' : 'Fechas', mayuscula(periodo(lectura.desde, lectura.hasta)));
+    } else {
+      const campo = Object.assign(crear('input', 'aa-subir-fecha'), { type: 'date', value: subida.dia, max: hoy(), required: true });
+      campo.setAttribute('aria-label', 'Fecha de los conteos');
+      campo.addEventListener('change', () => {
+        if (!subida || !campo.value) return;
+        subida.dia = campo.value;
+        subida.lectura = leerHojas(subida.hojas, campo.value);
+        pintarSubida();
+        cuerpoSubir.querySelector<HTMLInputElement>('.aa-subir-fecha')?.focus();
+      });
+      const caja = crear('span', 'aa-subir-fecha-caja');
+      caja.append(campo, crear('small', undefined, 'El archivo no trae fecha: todos los conteos se guardan con este día.'));
+      filaDato(datos, 'Fecha', caja);
+    }
+    if (lectura.conteos.length) {
+      const r = resumirActivos(lectura.conteos, {});
+      filaDato(datos, 'Estibas', cifra(totalEstibas(r.total)));
+      filaDato(datos, 'Estibas plásticas', cifra(totalCajas(r.total)));
+      filaDato(datos, 'Isotanques', cifra(totalIsotanques(r.total)));
+      filaDato(datos, 'HL por verter', cifraHl(r.total.hl_pendientes_verter));
+    }
+    nuevo.append(datos);
+    hijos.push(nuevo);
+    if (lectura.filasConError) {
+      const problemas = crear('section', 'aa-subir-bloque aa-subir-problemas');
+      problemas.append(crear('h3', undefined, `${plural(lectura.filasConError, 'fila no se guarda', 'filas no se guardan')}`));
+      const lista = crear('ul');
+      lista.append(...lectura.errores.map(e => crear('li', undefined, e)));
+      if (lectura.filasConError > lectura.errores.length) lista.append(crear('li', undefined, `Y ${plural(lectura.filasConError - lectura.errores.length, 'fila más', 'filas más')}.`));
+      problemas.append(lista);
+      hijos.push(problemas);
+    }
+    if (!lectura.conteos.length) hijos.push(crear('p', 'aa-subir-problema', 'El archivo no trae ningún conteo que se pueda guardar.'));
+  }
+  // La advertencia: lo que se borra.
+  if (lectura.conteos.length) {
+    const aviso = crear('div', 'aa-subir-aviso');
+    const guardados = registros?.length ?? 0;
+    const primero = registros && primerDiaConConteos(registros), ultimo = registros && ultimoDiaConConteos(registros);
+    aviso.append(crear('strong', undefined, 'Atención: se borra la información anterior.'),
+      crear('span', undefined, guardados
+        ? `Al guardar se ${truncado ? 'borran más de' : guardados === 1 ? 'borra' : 'borran'} ${plural(guardados, 'conteo guardado', 'conteos guardados')}${primero && ultimo ? ` (${periodo(primero, ultimo)})` : ''}, también los registrados con el formulario. Solo quedan los ${plural(lectura.conteos.length, 'conteo', 'conteos')} de este archivo. No se puede deshacer.`
+        : `No hay conteos guardados: solo quedan los ${plural(lectura.conteos.length, 'conteo', 'conteos')} de este archivo.`));
+    hijos.push(aviso);
+  }
+  cuerpoSubir.replaceChildren(...hijos);
+  botonGuardar.hidden = !lectura.conteos.length;
+  botonGuardar.textContent = `Borrar y guardar ${plural(lectura.conteos.length, 'conteo', 'conteos')}`;
+  botonGuardar.disabled = guardando;
+}
+
+async function abrirArchivo(archivo: File) {
+  errorSubir.hidden = true;
+  if (archivo.size > MAX_ARCHIVO) { avisarSubida(`El archivo pesa más de ${MAX_ARCHIVO / 1024 / 1024} MB.`); return; }
+  botonSubir.disabled = true;
+  try {
+    // El CSV se lee como texto: si no, «10/12/2026» se tomaría como 12 de octubre.
+    const libro = XLSX.read(await archivo.arrayBuffer(), { type: 'array', dense: true, cellFormula: false, cellHTML: false, raw: /\.csv$/i.test(archivo.name) });
+    const hojas = libro.SheetNames.map(n => XLSX.utils.sheet_to_json<unknown[]>(libro.Sheets[n], { header: 1, raw: true, defval: null, blankrows: false }));
+    // Para decir qué se borra, hacen falta los conteos guardados.
+    if (!registros) await cargar();
+    if (!registros) { avisarSubida('No se pudieron consultar los conteos guardados, y sin ellos no se puede decir qué se borra. Pulsa Actualizar y vuelve a subir el archivo.'); return; }
+    const dia = hoy();
+    subida = { nombre: archivo.name, hojas, dia, lectura: leerHojas(hojas, dia) };
+    pintarSubida();
+    dialogo.showModal();
+  } catch {
+    avisarSubida('No se pudo leer el archivo. Revisa que sea un Excel (.xlsx, .xls, .xlsb) o un .csv.');
+  } finally {
+    botonSubir.disabled = false;
+  }
+}
+
+/** Un aviso sobre la subida, en el resumen de los filtros (fuera de la ventana). */
+function avisarSubida(texto: string, tipo: 'error' | 'ok' = 'error') {
+  if (tipo === 'error') {
+    resumenTexto.dataset.tipo = 'error';
+    resumenTexto.textContent = texto;
+  } else resumenTexto.append(crear('span', 'aa-resumen-nota aa-resumen-ok', texto));
+  anuncio.textContent = texto;
+}
+
+async function guardarSubida() {
+  if (!subida || guardando || !subida.lectura.conteos.length) return;
+  guardando = true;
+  botonGuardar.disabled = true;
+  botonGuardar.textContent = 'Guardando…';
+  errorSubir.hidden = true;
+  const { lectura } = subida;
+  try {
+    const respuesta = await fetch('/api/formularios/respuestas/reemplazar', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ formulario: FORMULARIO_ACTIVOS, respuestas: lectura.conteos, ...(registros && !truncado ? { esperadas: registros.length } : {}) }),
+    });
+    if (respuesta.status === 401) { location.replace('/'); return; }
+    const datos = await respuesta.json().catch(() => ({}));
+    if (respuesta.status === 409) {
+      // Llegó o se borró un conteo mientras se revisaba: se muestra de nuevo lo que se va a borrar.
+      guardando = false;
+      await cargar();
+      pintarSubida();
+      errorSubir.textContent = 'Mientras revisabas cambiaron los conteos guardados (llegó o se borró alguno). No se borró nada: arriba está actualizado lo que se borraría; si está bien, vuelve a guardar.';
+      errorSubir.hidden = false;
+      return;
+    }
+    if (!respuesta.ok) throw new Error(datos.error || 'No se pudo guardar el archivo. No se borró nada; reintenta en un momento.');
+    guardando = false;
+    dialogo.close();
+    subida = null;
+    atajo = 'ultimo';
+    await cargar();
+    avisarSubida(`Excel guardado: ${plural(datos.guardadas ?? lectura.conteos.length, 'conteo nuevo', 'conteos nuevos')}; ${datos.borradas ? `se ${datos.borradas === 1 ? 'borró' : 'borraron'} ${plural(datos.borradas, 'conteo anterior', 'conteos anteriores')}` : 'no había conteos anteriores'}.`, 'ok');
+  } catch (error) {
+    errorSubir.textContent = error instanceof TypeError ? SIN_CONEXION : (error as Error).message;
+    errorSubir.hidden = false;
+  } finally {
+    guardando = false;
+    if (subida) pintarSubida();
+  }
+}
+
+botonSubir.addEventListener('click', () => campoArchivo.click());
+campoArchivo.addEventListener('change', () => {
+  const archivo = campoArchivo.files?.[0];
+  campoArchivo.value = ''; // así se puede elegir el mismo archivo otra vez
+  if (archivo) void abrirArchivo(archivo);
+});
+botonGuardar.addEventListener('click', () => void guardarSubida());
+for (const id of ['aaSubirCancelar', 'aaSubirCerrar']) porId(id).addEventListener('click', () => { if (!guardando) dialogo.close(); });
+// Mientras se guarda, la ventana no se cierra (ni con Esc).
+dialogo.addEventListener('cancel', evento => { if (guardando) evento.preventDefault(); });
+dialogo.addEventListener('close', () => { if (!guardando) subida = null; });
 
 campoCd.append(...CDS_REGIONAL_NORTE.map(cd => new Option(cd, cd)));
 rellenarMeses();

@@ -637,6 +637,71 @@ function rutasFormularios(pool, sesion) {
       fallo(res, error, "Guardado", "No se pudo guardar la respuesta. Reintenta en un momento.");
     }
   });
+  router.post("/respuestas/reemplazar", async (req, res) => {
+    const formulario = buscarFormulario(req.body?.formulario);
+    if (!formulario) {
+      res.status(404).json({ error: "El formulario no existe." });
+      return;
+    }
+    if (!pool) {
+      res.status(503).json({ error: "Configura la conexi\xF3n de Supabase para guardar." });
+      return;
+    }
+    const lista = req.body?.respuestas;
+    if (!Array.isArray(lista) || !lista.length) {
+      res.status(400).json({ error: "El archivo no trae conteos para guardar." });
+      return;
+    }
+    if (lista.length > MAX_RESPUESTAS_LISTADO) {
+      res.status(400).json({ error: `Se pueden subir hasta ${MAX_RESPUESTAS_LISTADO.toLocaleString("es-CO")} conteos por archivo.` });
+      return;
+    }
+    const esperadas = req.body?.esperadas;
+    if (esperadas !== void 0 && (!Number.isInteger(esperadas) || esperadas < 0)) {
+      res.status(400).json({ error: "La solicitud no es v\xE1lida." });
+      return;
+    }
+    const filas = [];
+    for (let i = 0; i < lista.length; i++) {
+      const x = lista[i];
+      const ms = typeof x?.creado_en === "string" ? Date.parse(x.creado_en) : NaN;
+      const anio = new Date(ms).getUTCFullYear();
+      if (!Number.isFinite(ms) || anio < 2e3 || anio > 2100) {
+        res.status(400).json({ error: `Conteo ${i + 1}: la fecha no es v\xE1lida.` });
+        return;
+      }
+      try {
+        filas.push({ creado_en: new Date(ms).toISOString(), respuestas: normalizarRespuestas(formulario, x?.respuestas) });
+      } catch (error) {
+        res.status(400).json({ error: `Conteo ${i + 1}: ${error.message}` });
+        return;
+      }
+    }
+    const usuario = sesion(req);
+    let client = null;
+    try {
+      client = await pool.connect();
+      await client.query("begin");
+      const borradas = await client.query("delete from public.formularios_respuestas where formulario = $1", [formulario.id]);
+      if (esperadas !== void 0 && borradas.rowCount !== esperadas) {
+        await client.query("rollback");
+        res.status(409).json({ error: "Mientras revisabas el archivo cambiaron los conteos guardados (lleg\xF3 o se borr\xF3 alguno). No se borr\xF3 nada: vuelve a subir el archivo para ver la informaci\xF3n actual." });
+        return;
+      }
+      await client.query(
+        `insert into public.formularios_respuestas (formulario, respuestas, usuario_id, usuario_nombre, creado_en)
+         select $1, x.respuestas, $3, $4, x.creado_en from jsonb_to_recordset($2::jsonb) as x(respuestas jsonb, creado_en timestamptz)`,
+        [formulario.id, JSON.stringify(filas), usuario.sub, `${usuario.nombre} (Excel)`]
+      );
+      await client.query("commit");
+      res.json({ borradas: borradas.rowCount ?? 0, guardadas: filas.length });
+    } catch (error) {
+      await client?.query("rollback").catch(() => void 0);
+      fallo(res, error, "Reemplazo", "No se pudo guardar el archivo. No se borr\xF3 nada; reintenta en un momento.");
+    } finally {
+      client?.release();
+    }
+  });
   async function buscarRespuesta(req, res, db) {
     const id = req.params.id;
     if (typeof id !== "string" || !UUID.test(id)) {
@@ -2148,6 +2213,7 @@ var isProd = process.env.NODE_ENV === "production";
 var app = express8();
 app.use("/api/excel", express8.json({ limit: "2mb" }));
 app.use("/api/preventas", express8.json({ limit: "20mb" }));
+app.use("/api/formularios/respuestas/reemplazar", express8.json({ limit: "5mb" }));
 app.use(express8.json());
 app.use(cookieParser());
 app.use("/api", (_req, res, next) => {
