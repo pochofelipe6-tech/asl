@@ -20,6 +20,7 @@
 import { CDS_PLANTA } from './inventario.ts';
 import type { FilaInventario } from './inventario.ts';
 import { diaDeIso, fechaDeDia } from './t1.ts';
+import type { Viaje } from './viajes.ts';
 
 /** Los datos que se guardan como foto (clave → valor) y lo que buscan en su archivo. */
 export const COMPLEMENTOS = {
@@ -49,7 +50,7 @@ export type TipoFoto = TipoComplemento | TipoTablaJefa;
 export const TIPOS_FOTO: readonly TipoFoto[] = [...TIPOS_COMPLEMENTO, ...TIPOS_TABLA_JEFA];
 
 /** Los formatos que se pueden subir en Carga de datos. */
-export type FormatoPedido = 'zexi' | 'plantas' | 'sap' | 'base_datos' | TipoComplemento | TipoTablaJefa;
+export type FormatoPedido = 'zexi' | 'plantas' | 'sap' | 'base_datos' | 'vttp' | TipoComplemento | TipoTablaJefa;
 /** Pestaña del inventario y los datos que cambian en ella. */
 export interface ActualizaInventario { pestana: string; datos: string }
 
@@ -106,6 +107,10 @@ export const ACTUALIZA: Readonly<Record<FormatoPedido | 'reporte', readonly Actu
     { pestana: PESTANAS_ZEXI, datos: 'FRC W (de toda la semana)' },
     { pestana: 'Carga de datos', datos: 'ZEXI (columna FRC W) y Tránsitos (tabla FRC Semanal)' },
   ],
+  vttp: [
+    { pestana: 'Carga de datos', datos: '4. Tránsitos (columna Load de DATA, hojas VTTP y Validación ETA)' },
+    { pestana: 'Ninguna pestaña del inventario', datos: 'El VTTP solo dice el transporte de cada entrega: no cambia los tránsitos' },
+  ],
 };
 
 interface DefinicionFormato<F extends string> {
@@ -122,6 +127,8 @@ export const FORMATOS: readonly DefinicionFormato<FormatoPedido>[] = [
   { formato: 'plantas', archivo: '2.1. Plantas', que: 'Inventario de las plantas (pestaña Plantas): el archivo «ZEXI Plantas» de SAP o el 2.1' },
   // El módulo Tránsito Regional Norte recibe las tres tablas operativas. FRC Semanal se sigue montando cada semana.
   ...TIPOS_TABLA_JEFA.map(t => ({ formato: t, archivo: TABLAS_JEFA[t].archivo, que: TABLAS_JEFA[t].que, pedido: t === 'zltic' || t === 'tms_cd' || t === 'tms_plantas' || t === 'frc_semanal', jefa: true })),
+  // El VTTP de SAP (Entrega, Sec., Transporte): la hoja VTTP del «4. Tránsitos», con el transporte de cada viaje.
+  { formato: 'vttp', archivo: 'VTTP', que: 'Transporte («Load») de cada entrega en tránsito, de SAP (Entrega, Sec. y Transporte): la hoja VTTP del «4. Tránsitos». No cambia los tránsitos', pedido: true, jefa: true },
   { formato: 'base_datos', archivo: 'Base Datos', que: 'Maestros que busca la hoja ZEXI: Fuente (Factor, CC, Canal, Categoría, Empaque), CDs (CD y Regional), Producción SKUs y Semanas. No se pide: si cambia, se sube con cualquier botón y la app la reconoce' },
   { formato: 'zexi', archivo: '1.1. Datos ZEXI', que: 'Inventario de todas las pestañas, hoja Tránsitos y TD Unidades' },
   { formato: 'transitos_llave', archivo: COMPLEMENTOS.transitos_llave.archivo, que: COMPLEMENTOS.transitos_llave.que },
@@ -158,6 +165,8 @@ export interface LecturaComplemento {
     /** La fecha del encabezado del listado de SAP («FECHA : 02.12.2026»), si la trae. */
     fechaListado?: number | null;
   };
+  /** El listado de SAP (Tran) viaje por viaje: con esto se arma la hoja DATA (viajes.ts). */
+  viajes?: Viaje[];
 }
 
 /**

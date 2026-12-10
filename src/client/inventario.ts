@@ -215,7 +215,14 @@ function encabezados(fila: HTMLTableRowElement, titulos: readonly (string | [str
   }
 }
 
-/** Tabla «OCUPACIÓN CDS REGIONAL NORTE» (filas 12 a 30 de la hoja). */
+/** El día de la semana corto, como =TEXTO(fecha;"ddd") en el Excel. */
+const DIA_CORTO = ['dom', 'lun', 'mar', 'mié', 'jue', 'vie', 'sáb'];
+const diaSemana = (d: number) => DIA_CORTO[new Date(Date.UTC(1899, 11, 30) + d * 86_400_000).getUTCDay()];
+
+/**
+ * Tabla «OCUPACIÓN CDS REGIONAL NORTE» (filas 12 a 30 de la hoja), con las columnas que se ven en el Excel: en su
+ * versión actual, Preventa (O) y Variación (T) están ocultas y se ve Día (P), el día de la semana del último inventario.
+ */
 function tablaOcupacion(r: ResultadoInventario, porCd: readonly OcupacionCd[]): HTMLTableElement {
   const t = crear('table', 'oc-tabla oc-tabla-1');
   t.createCaption().textContent = `Ocupación CDs Regional Norte, ${fecha(r.dia)}`;
@@ -226,17 +233,15 @@ function tablaOcupacion(r: ResultadoInventario, porCd: readonly OcupacionCd[]): 
   titulo.colSpan = 8;
   titulo.scope = 'colgroup';
   filaTitulo.append(titulo);
-  for (let k = 0; k < 4; k++) filaTitulo.append(crear('td', 'oc-sin-borde'));
+  for (let k = 0; k < 3; k++) filaTitulo.append(crear('td', 'oc-sin-borde'));
   encabezados(cab.insertRow(), [
     'CD', 'HL', 'Tránsitos', ['FRC', '', 'Pronóstico de venta del día'], 'TMS', 'Capacidad',
     ['% Ocupación', '', 'HL ÷ Capacidad'], ['% Ocupación + Tránsitos', '', '(HL + Tránsitos) ÷ Capacidad'], ['DC', '', 'HL ÷ FRC (días)'],
-    ['Inventarios', 'oc-cab-gris', 'Fecha del último inventario (en el Excel sale del archivo Inventario Fiscal)'], ['Preventa', 'oc-cab-gris', 'HL de preventa (en el Excel sale del archivo Preventa Regional Norte)'], ['Variación', 'oc-cab-gris', 'Preventa − FRC'],
+    ['Inventarios', 'oc-cab-gris', 'Fecha del último inventario (en el Excel sale del archivo Inventario Fiscal)'], ['Día', 'oc-cab-gris', 'Día de la semana del último inventario'],
   ]);
   const cuerpo = t.createTBody();
-  let totalPreventa = 0, conPreventa = false;
   for (const o of porCd) {
     const tr = cuerpo.insertRow();
-    const v = valoresDe(r.dia, o.cd);
     const amarilla = luz(o.ocupacion, LIMITES_OCUPACION) === 'rojo' ? 'oc-amarilla' : '';
     celda(tr, o.cd, `oc-cd ${amarilla}`, true);
     for (const x of [o.total, o.transitos, o.frc, o.tms, o.capacidad]) celda(tr, num(x), amarilla);
@@ -244,11 +249,8 @@ function tablaOcupacion(r: ResultadoInventario, porCd: readonly OcupacionCd[]): 
     celda(tr, conLuz(o.ocupacionTransitos, LIMITES_OCUPACION), amarilla);
     celda(tr, num(o.dc), `oc-negrita ${amarilla}`);
     celdaInventario(celda(tr, '', 'oc-inv'), o.cd, '1', o.inventarioFiscal);
-    const preventaCd = v.preventa ?? o.preventaRegional ?? undefined;
-    celda(tr, entrada(`pre|${o.cd}`, 'pre', preventaCd, `Preventa de ${o.cd}`, x => ponerValor(r.dia, o.cd, 'preventa', x)), 'oc-escribir');
-    const variacion = preventaCd === undefined ? null : preventaCd - o.frc;
-    celda(tr, num(variacion), variacion !== null && variacion < -1 ? 'oc-negativo' : '');
-    if (preventaCd !== undefined) { totalPreventa += preventaCd; conPreventa = true; }
+    const inventario = manual.inventarios[o.cd] ?? o.inventarioFiscal ?? null;
+    celda(tr, inventario ? diaSemana(inventario) : '', 'oc-dia');
   }
   const reg = r.ocupacion.regional;
   const pie = t.createTFoot().insertRow();
@@ -258,9 +260,7 @@ function tablaOcupacion(r: ResultadoInventario, porCd: readonly OcupacionCd[]): 
   celda(pie, conLuz(reg.ocupacionTransitos, LIMITES_OCUPACION));
   celda(pie, num(reg.dc));
   celda(pie, '');
-  celda(pie, conPreventa ? num(totalPreventa) : '');
-  const variacion = conPreventa ? totalPreventa - reg.frc : null;
-  celda(pie, num(variacion), `oc-pie-claro ${variacion !== null && variacion < -1 ? 'oc-negativo' : ''}`);
+  celda(pie, '');
   return t;
 }
 
@@ -570,6 +570,8 @@ function pintarHoja(animar = false) {
       buscar: buscarEnOtra,
       // La llave que no está en el archivo de tránsitos da 0; sin datos de tránsitos ese día, la columna queda vacía.
       transitos: llave => (transitos.size ? transitos.get(llave) ?? 0 : null),
+      // Nativa (una columna por fecha): se corre con la barra de abajo, sin flechas.
+      barra: hoja.nombre === 'Nativa',
     });
   }), ...(hoja.fijas ?? []).map(tablaFija));
   if (animar) entradaTablas([...porId('inHojaTablas').children] as HTMLElement[]);

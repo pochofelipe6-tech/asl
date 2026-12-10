@@ -14,6 +14,8 @@ import type { LecturaComplemento } from './formatos-carga.ts';
 import type { LecturaTablaJefa } from './formatos-carga.ts';
 import type { ReferenciasPlantas } from './formato-plantas.ts';
 import { numeroSap, separadorDecimal } from './numeros-sap.ts';
+import { normalEntrega } from './viajes.ts';
+import type { Viaje } from './viajes.ts';
 
 /** Columnas de la hoja DATA que se usan (A, B, E, K, N, X, Y, AA). */
 const COL = { llave: 0, material: 1, fecha: 4, cantidad: 10, destino: 13, um: 11, cc: 23, hlUnidad: 24, barr: 25, hl: 26 } as const;
@@ -117,7 +119,12 @@ function titulosListado(filas: readonly (readonly ValorCelda[])[]): { fila: numb
   for (let i = 0; i < Math.min(40, filas.length); i++) {
     const t = filas[i].map(x => texto(x).toLowerCase());
     if (!['material', 'no entrega', 'destino', 'cantidad'].every(n => t.includes(n))) continue;
-    return { fila: i, col: { material: t.indexOf('material'), descripcion: t.indexOf('descripcion'), entrega: t.indexOf('no entrega'), fecha: t.findIndex(x => /^fecha\s*s\s*[./]?\s*m\s*[./]?$/.test(x)), destino: t.indexOf('destino'), lote: t.indexOf('lote'), cantidad: t.indexOf('cantidad'), um: t.indexOf('umb') } };
+    // DESTINO y ALM salen dos veces: el primer DESTINO es el cliente (IAV13) y el segundo el almacén destino; el primer
+    // ALM es el centro origen (BA35) y el segundo el Ce. destino (AV13), como los pega la jefa en la hoja DATA.
+    const todas = (n: string) => t.flatMap((x, k) => (x === n ? [k] : []));
+    const [destino, almDest] = todas('destino'), [cdOrigen, cdDest] = todas('alm');
+    return { fila: i, col: { material: t.indexOf('material'), descripcion: t.indexOf('descripcion'), entrega: t.indexOf('no entrega'), fecha: t.findIndex(x => /^fecha\s*s\s*[./]?\s*m\s*[./]?$/.test(x)), destino, lote: t.indexOf('lote'), cantidad: t.indexOf('cantidad'), um: t.indexOf('umb'),
+      factura: t.indexOf('factura'), cdOrigen: cdOrigen ?? -1, almOrig: t.indexOf('origen'), pedido: t.indexOf('no pedido'), cdDest: cdDest ?? -1, almDest: almDest ?? -1, placa: t.indexOf('placa') } };
   }
   return null;
 }
@@ -161,6 +168,9 @@ export function convertirListadoTransitos(filas: readonly (readonly ValorCelda[]
   const fechas = new Set<number>();
   const c: NonNullable<LecturaComplemento['conversion']> = { filas: 0, descartadas: 0, limpiadas: 0, redondeadas: 0, completadas: {}, sinFactor: 0, fechas: [], origen: 'sap' };
   const completada = (dato: string) => { c.completadas[dato] = (c.completadas[dato] ?? 0) + 1; };
+  // Cada fila como viaje (para la hoja DATA y los viajes que se mantienen): las que traen entrega.
+  const viajes: Viaje[] = [];
+  const celda = (v: readonly ValorCelda[], k: number) => (k >= 0 ? texto(v[k]) : '');
   // La fecha del listado (FECHA : 02.12.2026, arriba a la derecha).
   let fechaListado: number | null = null;
   for (const v of filas.slice(0, t.fila)) { const i = v.findIndex(x => /^fecha\s*:?$/i.test(texto(x))); if (i >= 0) fechaListado = v.slice(i + 1).map(diaSap).find(d => d !== null) ?? fechaListado; }
@@ -186,6 +196,15 @@ export function convertirListadoTransitos(filas: readonly (readonly ValorCelda[]
     totales.set(llave, (totales.get(llave) ?? 0) + hl);
     const dia = diaSap(v[t.col.fecha]);
     if (dia !== null) fechas.add(dia);
+    const entrega = normalEntrega(v[t.col.entrega]);
+    if (entrega) {
+      viajes.push({
+        entrega, material, descripcion: celda(v, t.col.descripcion), salida: dia, factura: normalEntrega(celda(v, t.col.factura)),
+        cdOrig: celda(v, t.col.destino).toUpperCase(), cdOrigen: celda(v, t.col.cdOrigen), almOrig: celda(v, t.col.almOrig), lote: celda(v, t.col.lote),
+        cantidad, um, pedido: normalEntrega(celda(v, t.col.pedido)), cdDest: destino, almDest: celda(v, t.col.almDest), placa: celda(v, t.col.placa),
+        hl, origen: '', destino: '',
+      });
+    }
   }
   c.fechas = [...fechas].sort((a, b) => a - b);
   c.fechaListado = fechaListado;
@@ -193,6 +212,6 @@ export function convertirListadoTransitos(filas: readonly (readonly ValorCelda[]
     valores: [...totales].map(([clave, valor]) => ({ clave, valor })).sort((a, b) => b.valor - a.valor),
     titulo: 'Total HL (Cantidad × CC / 100000)',
     repetidas: 0, fechaArchivo: fechaListado ?? c.fechas.at(-1) ?? null, canal: null,
-    conversion: c,
+    conversion: c, viajes,
   };
 }

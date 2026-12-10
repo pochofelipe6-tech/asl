@@ -2,6 +2,7 @@ import type { Request } from 'express';
 import type pg from 'pg';
 import { rutasCargas } from './cargas.ts';
 import { rutasMontacargas } from './montacargas.ts';
+import { rutasHojasManuales } from './hojas-manuales.ts';
 import { diasReporteEspera, validarColumnas } from '../shared/t1.ts';
 import type { ColumnasAtct, ColumnasEspera } from '../shared/t1.ts';
 import { validarColumnasWip } from '../shared/wip.ts';
@@ -20,6 +21,8 @@ import { ESQUEMA_COMPLEMENTO, TIPOS_FOTO, validarColumnasComplemento } from '../
 import type { ColumnasComplemento } from '../shared/formatos-carga.ts';
 import { ESQUEMA_BASE_DATOS, validarColumnasBaseDatos } from '../shared/base-datos.ts';
 import type { ColumnasBaseDatos } from '../shared/base-datos.ts';
+import { ESQUEMA_VIAJES, ESQUEMA_VTTP, validarColumnasViajes, validarColumnasVttp } from '../shared/viajes.ts';
+import type { ColumnasViajes, ColumnasVttp } from '../shared/viajes.ts';
 
 // Rutas de datos de los módulos de Comando Central. Todas guardan en public.t1_cargas (ver src/server/cargas.ts).
 interface UsuarioSesion { sub: string; nombre: string }
@@ -79,13 +82,19 @@ export const rutasInventario = (pool: pg.Pool | null, sesion: Sesion) => {
     ...Object.fromEntries(TIPOS_FOTO.map(t => [t, { validar: validarColumnasComplemento(t), dias: (d: ColumnasComplemento) => d.fecha, esquema: ESQUEMA_COMPLEMENTO }])),
     // Base Datos (los maestros que busca la hoja ZEXI): todas sus hojas en el día 0; cada archivo reemplaza el anterior.
     base_datos: { validar: validarColumnasBaseDatos, dias: (d: ColumnasBaseDatos) => d.fecha, esquema: ESQUEMA_BASE_DATOS },
+    // Los viajes de cada Tran (uno por fila, como la hoja DATA del «4. Tránsitos») y, en el día 0, los que la jefa
+    // mantiene a mano; y el VTTP de cada día (entrega → transporte). src/shared/viajes.ts.
+    viajes: { validar: validarColumnasViajes, dias: (d: ColumnasViajes) => d.fecha, esquema: ESQUEMA_VIAJES },
+    vttp: { validar: validarColumnasVttp, dias: (d: ColumnasVttp) => d.fecha, esquema: ESQUEMA_VTTP },
   });
+  // Las hojas del «4. Tránsitos» que se editan a mano (src/server/hojas-manuales.ts).
+  router.use('/hojas', rutasHojasManuales(pool, sesion));
   router.get('/historial', async (_req, res) => {
     if (!pool) { res.status(503).json({ error: 'Configura la conexión de Supabase para consultar el inventario.' }); return; }
     try {
       const { rows } = await pool.query(
         `select tipo, archivo, filas, to_char(desde, 'YYYY-MM-DD') as desde, to_char(hasta, 'YYYY-MM-DD') as hasta, usuario_nombre, creado_en
-           from public.t1_cargas where tipo = any($1) order by creado_en desc, id desc limit 200`, [['inventario', 'plantas', 'transitos', 'transitos_tablas', 'base_datos', ...TIPOS_FOTO]]);
+           from public.t1_cargas where tipo = any($1) order by creado_en desc, id desc limit 200`, [['inventario', 'plantas', 'transitos', 'transitos_tablas', 'base_datos', 'viajes', 'vttp', ...TIPOS_FOTO]]);
       res.json({ cargas: rows });
     } catch (error) {
       if ((error as { code?: string }).code === '42P01') { res.json({ cargas: [] }); return; }

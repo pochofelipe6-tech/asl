@@ -27,15 +27,16 @@ import { letraColumna } from './hoja-excel';
 import { hojasBaseDatos } from '../shared/base-datos';
 import type { FilaBaseDatos, TablaBaseDatos } from '../shared/base-datos';
 import { formatoExcel } from '../shared/formato-excel';
+import { alCambiarViajes, asegurarViajes, pintarViajes } from './carga-viajes';
 
-type Vista = 'zexi' | 'transitos' | 'unidades' | 'base';
+type Vista = 'zexi' | 'transitos' | 'unidades' | 'base' | 'viajes';
 type Datos = Vista;
 interface Filtro { fechas: string[]; meses: string[]; cds: string[] }
 
 usarTip('cdTip');
 const vacioFiltro = (): Filtro => ({ fechas: [], meses: [], cds: [] });
-const filtros: Record<Datos, Filtro> = { zexi: vacioFiltro(), transitos: vacioFiltro(), unidades: vacioFiltro(), base: vacioFiltro() };
-const porDefecto: Record<Datos, boolean> = { zexi: true, transitos: true, unidades: true, base: true };
+const filtros: Record<Datos, Filtro> = { zexi: vacioFiltro(), transitos: vacioFiltro(), unidades: vacioFiltro(), base: vacioFiltro(), viajes: vacioFiltro() };
+const porDefecto: Record<Datos, boolean> = { zexi: true, transitos: true, unidades: true, base: true, viajes: true };
 let vista: Vista = 'zexi';
 let inventario: FilaInventario[] | null = null, transitos: FilaTransito[] | null = null;
 const version = { inventario: '', transitos: '' };
@@ -56,8 +57,9 @@ const plantas = new Set(CDS_PLANTA);
 
 const PESTANAS: Record<Vista, [string, string]> = {
   zexi: ['cdTabZexi', 'cdPanelZexi'], transitos: ['cdTabTransitos', 'cdPanelTransitos'], unidades: ['cdTabUnidades', 'cdPanelUnidades'], base: ['cdTabBase', 'cdPanelBase'],
+  viajes: ['cdTabViajes', 'cdPanelViajes'],
 };
-const ORDEN: Vista[] = ['zexi', 'transitos', 'unidades', 'base'];
+const ORDEN: Vista[] = ['zexi', 'transitos', 'unidades', 'base', 'viajes'];
 const filtrosPanel = porId('cdFiltros');
 const filtrosAncla = porId('cdFiltrosAncla');
 const filtrosUnidades = porId('cdFiltrosUnidades');
@@ -65,8 +67,8 @@ function elegir(v: Vista, foco = false) {
   vista = v;
   if (v === 'unidades') filtrosUnidades.append(filtrosPanel);
   else filtrosAncla.after(filtrosPanel);
-  // ZEXI y Base Datos no tienen filtros (en ZEXI ni el recuadro: solo sale si hay un aviso).
-  filtrosPanel.classList.toggle('cd-sin-filtros', v === 'base' || v === 'zexi');
+  // ZEXI, Base Datos y 4. Tránsitos no tienen filtros (en ZEXI ni el recuadro: solo sale si hay un aviso).
+  filtrosPanel.classList.toggle('cd-sin-filtros', v === 'base' || v === 'zexi' || v === 'viajes');
   filtrosPanel.hidden = v === 'zexi';
   for (const k of ORDEN) {
     const [tab, panel] = PESTANAS[k];
@@ -94,6 +96,7 @@ for (const v of ORDEN) {
 /** Trae (o reutiliza) los datos de la vista. Devuelve false si aún no hay nada guardado. */
 async function asegurar(v: Datos): Promise<boolean> {
   const estados = await consultarEstados();
+  if (v === 'viajes') return asegurarViajes(estados);
   if (v === 'base') {
     if (!estados.baseDatos) { base = null; versionBase = ''; return false; }
     if (versionBase !== estados.baseDatos.creado_en || !base) {
@@ -150,6 +153,7 @@ export function recargarVistas(dia: number | null = null) {
 /** Botón «Ver» de las tarjetas de «Formatos para cargar»: abre la pestaña (y la tabla) donde se ve ese formato. */
 export function verFormato(formato: string) {
   const tabla = (TIPOS_TABLA_JEFA as readonly string[]).includes(formato) ? TABLAS_JEFA[formato as TipoTablaJefa].archivo : null;
+  if (formato === 'vttp') { elegir('viajes'); porId(PESTANAS.viajes[0]).scrollIntoView({ behavior: 'smooth', block: 'start' }); return; }
   if (tabla) {
     const g = gruposDisponibles().find(x => x.bloques.includes(tabla));
     if (g) grupoElegido = g.nombre;
@@ -168,7 +172,9 @@ async function mostrar(v: Datos) {
     if (vista !== v) return;
     const hojaZexi = porId('cdZexiT').closest('article') as HTMLElement;
     if (!hay) {
-      resumen.textContent = v === 'base'
+      resumen.textContent = v === 'viajes'
+        ? 'Aún no hay viajes guardados: sube el Tran de SAP con la tarjeta ZLTIC (la app guarda cada viaje) y, para los viajes que tu jefa mantiene a mano, su «4. Tránsitos».'
+        : v === 'base'
         ? 'Aún no hay Base Datos guardada: súbela con cualquier botón de «Formatos para cargar» (pestaña ZEXI); la app la reconoce.'
         : v === 'transitos'
         ? 'Aún no hay tránsitos guardados: sube el Excel «Datos ZEXI» (trae la hoja Tránsitos) con «Subir Excel» en la pestaña ZEXI.'
@@ -242,7 +248,7 @@ function filasUnidadesExcel(): FilaUnidades[] | null {
 
 /** Filas para las listas de los filtros: las del inventario o las de los bloques de la vista elegida de Tránsitos. */
 function filasFiltro(v: Datos): readonly FilaFiltro[] {
-  if (v === 'base') return [];
+  if (v === 'base' || v === 'viajes') return [];
   if (v === 'unidades') return filasUnidadesExcel() ?? inventario ?? [];
   if (v !== 'transitos') return inventario ?? [];
   return (grupoActual()?.bloques ?? []).flatMap(b => datosBloque(b)?.filas ?? []);
@@ -281,6 +287,7 @@ function textoResumen(f: Filtro, dias: number, cds: number) {
 
 function pintar() {
   if (vista === 'base') { ocultarTip(); pintarBase(); return; }
+  if (vista === 'viajes') { ocultarTip(); pintarViajes(resumen); return; }
   if (vista === 'transitos') pintarSelectorTablas();
   pintarFiltros(vista);
   ocultarTip();
@@ -663,6 +670,8 @@ function pintarBase() {
 let esperaBase = 0;
 porId('cdBdBuscar').addEventListener('input', () => { clearTimeout(esperaBase); esperaBase = window.setTimeout(pintar, 180); });
 
-// Pestaña inicial (la dirección puede traer #zexi, #transitos, #unidades o #base).
+alCambiarViajes(() => { if (vista === 'viajes') pintar(); });
+
+// Pestaña inicial (la dirección puede traer #zexi, #transitos, #unidades, #base o #viajes).
 const inicial = location.hash.slice(1) as Vista;
 elegir(ORDEN.includes(inicial) ? inicial : 'zexi');

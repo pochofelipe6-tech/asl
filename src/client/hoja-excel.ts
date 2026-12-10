@@ -2,7 +2,8 @@
 // encabezado con los colores de la hoja, anchos de columna del Excel y celdas sin cuadrícula, con Calibri 10.
 // Sin barras de desplazamiento: se muestran las filas que caben en la pantalla y se avanza con flechas (botones o
 // teclado: ↑ ↓ por filas, ← → por columnas, Inicio/Fin). Si la tabla es más ancha que el espacio, las columnas se
-// recorren con ← →, dejando fijas las primeras (p. ej. Fecha, Material y Descripción en ZEXI).
+// recorren con ← →, dejando fijas las primeras (p. ej. Fecha, Material y Descripción en ZEXI). Con la opción «barra»,
+// las columnas se corren con una barra de desplazamiento debajo de la tabla, en lugar de las flechas (hoja Nativa).
 import { crear } from './inventario-comun';
 
 export interface EstiloCelda { fondo?: string; texto?: string; negrita?: boolean }
@@ -41,6 +42,11 @@ export interface OpcionesHoja<T> {
   encoger?: () => number;
   /** Si cabe, la tabla llena todo el ancho de su lugar (las columnas se reparten lo que sobra). */
   estirar?: boolean;
+  /**
+   * Las columnas se recorren con una barra de desplazamiento debajo de la tabla, sin flechas de columnas y sin achicar
+   * la tabla (las fijas siguen fijas). Las flechas ← → del teclado también la corren.
+   */
+  barra?: boolean;
 }
 
 /** Letra de la columna de Excel (0 → A, 26 → AA). */
@@ -156,10 +162,12 @@ export function hojaExcel<T>(o: OpcionesHoja<T>): HTMLElement {
   }
 
   // La ventana muestra la tabla sin barras: las filas y las columnas se recorren con las flechas.
-  const ventana = crear('div', 'xl-ventana');
+  const ventana = crear('div', o.barra ? 'xl-ventana xl-ventana-barra' : 'xl-ventana');
   ventana.tabIndex = 0;
   ventana.setAttribute('role', 'region');
-  ventana.setAttribute('aria-label', `${o.titulo}. Se recorre con las flechas: arriba y abajo por filas, a los lados por columnas.`);
+  ventana.setAttribute('aria-label', o.barra
+    ? `${o.titulo}. Se recorre a los lados con la barra de abajo o con las flechas del teclado; arriba y abajo, por filas.`
+    : `${o.titulo}. Se recorre con las flechas: arriba y abajo por filas, a los lados por columnas.`);
   ventana.append(t);
 
   let pagina = 0;
@@ -235,7 +243,7 @@ export function hojaExcel<T>(o: OpcionesHoja<T>): HTMLElement {
   let moviles = calcularMoviles();
   let izquierda = 0;
   const visible = () => Math.max(1, ventana.clientWidth - anchoFijas());
-  const maximo = () => Math.max(0, (t.classList.contains('xl-zexi') || t.classList.contains('xl-portafolio-cd') ? ventana.scrollWidth : t.scrollWidth) - ventana.clientWidth);
+  const maximo = () => Math.max(0, (o.barra || t.classList.contains('xl-zexi') || t.classList.contains('xl-portafolio-cd') ? ventana.scrollWidth : t.scrollWidth) - ventana.clientWidth);
   function rotularColumnas() {
     const fin = izquierda + visible();
     let primera = moviles.findIndex(c => c.desde + c.ancho > izquierda + 0.5);
@@ -259,7 +267,7 @@ export function hojaExcel<T>(o: OpcionesHoja<T>): HTMLElement {
    * por tramos.
    */
   function moverColumnas(dir: 1 | -1) {
-    if (navColumnas.hidden) return;
+    if (!ventana.classList.contains('xl-ventana-corre')) return;
     const ancho = visible();
     let x = izquierda;
     if (dir > 0) {
@@ -293,13 +301,14 @@ export function hojaExcel<T>(o: OpcionesHoja<T>): HTMLElement {
     let escala = 1;
     // En una tarjeta (estirar) el espacio es el de la ventana de la tabla, que ocupa toda la tarjeta, y la tabla se achica
     // lo que haga falta para verse completa (sin flechas de columnas); fuera de tarjetas, solo si le falta poco.
-    const disponible = o.estirar ? ventana.clientWidth : o.encoger?.() ?? 0;
+    // Con barra no se achica: se ve a tamaño completo y se corre con la barra.
+    const disponible = o.barra ? 0 : o.estirar ? ventana.clientWidth : o.encoger?.() ?? 0;
     const minimo = o.estirar ? 0.45 : 0.7;
     if (disponible > 0 && anchoTotal > disponible + 1 && disponible / anchoTotal >= minimo) escala = Math.floor((disponible / anchoTotal) * 1000) / 1000;
     t.style.zoom = escala < 1 ? String(escala) : '';
     t.style.width = o.estirar && escala === 1 && anchoTotal <= ventana.clientWidth + 1 ? '100%' : `${anchoTotal}px`;
     const sobra = anchoTotal * escala > ventana.clientWidth + 1;
-    navColumnas.hidden = !sobra;
+    navColumnas.hidden = !sobra || !!o.barra;
     ventana.classList.toggle('xl-ventana-corre', sobra);
     ponerIzquierda(sobra ? izquierda : 0, false);
     cuidarFoco();

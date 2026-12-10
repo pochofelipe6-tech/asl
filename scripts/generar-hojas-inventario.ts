@@ -60,6 +60,8 @@ for (const h of libro.hojas) {
     usos.set(def, (usos.get(def) ?? 0) + 1);
   }
 }
+
+
 const principal = [...usos].sort((a, b) => b[1] - a[1])[0][0];
 const camposPrincipal = leerCampos(await libro.leer(principal));
 let cachePlantas: string | null = null;

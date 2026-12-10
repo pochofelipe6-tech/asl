@@ -101,6 +101,8 @@ html:not([data-tema="claro"]) .in-page{--oc-gris:#2a2f38;--oc-borde:#596273;--oc
 .oc-tabla :is(th,td){height:22px;padding:2px 7px;border:1px solid var(--oc-borde);text-align:right;white-space:nowrap;vertical-align:middle}
 .oc-tabla thead th{background:var(--oc-negro);color:#fff;font-weight:700;text-align:center;white-space:normal;line-height:1.15}
 .oc-tabla-1 thead th{min-width:64px}
+/* Día de la semana del último inventario (=TEXTO(Inventarios;"ddd") en el Excel). */
+.oc-tabla-1 td.oc-dia{text-align:left;font-weight:600}
 .oc-tabla thead .oc-cab-gris{background:var(--oc-gris);color:var(--oc-texto);border-color:transparent}
 .oc-tabla thead .oc-cab-negra{background:var(--oc-negro);color:#fff}
 .oc-tabla .oc-titulo{background:var(--oc-gris);color:var(--oc-texto);font-style:italic;font-weight:700;border-color:transparent}

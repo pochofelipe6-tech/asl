@@ -1,9 +1,11 @@
 import * as XLSX from 'xlsx';
 import { COLUMNAS_PREVENTAS, metricasPreventa, normalizarPreventa } from '../shared/preventas';
 import type { FilaPreventa } from '../shared/preventas';
+import { avisosCorte } from '../shared/preventas-revision';
+import type { CortePreventa } from '../shared/preventas-revision';
 
 type Snapshot = { fecha: number; material: string; descripcion: string; cd: string; agotados: number };
-type Datos = { lote: { id: string | null; archivo: string }; filas: { id: number; valores: FilaPreventa }[]; snapshot: Snapshot[]; persistido: boolean };
+type Datos = { lote: { id: string | null; archivo: string }; filas: { id: number; valores: FilaPreventa }[]; snapshot: Snapshot[]; cortes?: CortePreventa[]; persistido: boolean };
 type Vista = 'datos' | 'canal' | 'so';
 type Filtros = { fechas: number[]; cds: string[]; canal: string; categoria: string; texto: string };
 type Celda = string | number | null;
@@ -291,6 +293,15 @@ function tarjeta(t: Tabla, indice = 0) {
   const nombre = t.tipo === 'canal' ? `Preventa del canal ${esc(t.canal)}` : TITULOS.total;
   return `<article class="pv-card"${orden}>${encabezadoTarjeta(t)}<div class="pv-card-scroll"><table class="pv-mini"><caption class="pv-sr">${nombre} por centro de distribución, corte ${corte}</caption><thead><tr><th scope="col">CD</th><th scope="col">HL Preventa</th><th scope="col">HL Disp Prev</th><th scope="col">Agotados</th><th scope="col">% Participación SO</th></tr></thead><tbody>${t.filas.map((g, r) => fila(g, false, r)).join('')}</tbody><tfoot>${fila(t.total, true)}</tfoot></table></div></article>`;
 }
+// El archivo con que quedó el corte y cuándo se subió, para compararlo con el que se pegó en el Excel.
+const subido = new Intl.DateTimeFormat('es-CO', { timeZone: 'America/Bogota', day: '2-digit', month: '2-digit', hour: 'numeric', minute: '2-digit' });
+function origenCorte(fechas: number[]) {
+  if (fechas.length !== 1) return '';
+  const c = datos?.cortes?.find(x => x.fecha === fechas[0]);
+  if (!c) return '';
+  const cuando = new Date(c.creado_en);
+  return ` (archivo «${c.archivo}»${Number.isNaN(cuando.getTime()) ? '' : `, subido el ${subido.format(cuando)}`})`;
+}
 function renderCanal(filas: FilaPreventa[]) {
   tablasCanal = construirTablas(filas, aplicados.fechas);
   const porFecha = new Map<number, Tabla[]>();
@@ -301,7 +312,7 @@ function renderCanal(filas: FilaPreventa[]) {
   const n = tablasCanal.length;
   el('pvTablesCount').textContent = !n ? 'Sin tablas' : `${plural(n, 'tabla', 'tablas')}${porFecha.size > 1 ? ` · ${plural(porFecha.size, 'fecha', 'fechas')}` : ''}`;
   const cortes = aplicados.fechas.map(fechaTexto).join(', '), filtro = efectivos();
-  el('canalHelp').textContent = `Hoja Datos · ${aplicados.fechas.length === 1 ? 'corte' : 'cortes'} ${cortes} · ${filtro.cds.length ? plural(filtro.cds.length, 'CD seleccionado', 'CD seleccionados') : 'todos los CD'}${filtro.canal ? ` · canal ${filtro.canal}` : ''}${filtro.categoria ? ` · categoría ${filtro.categoria}` : ''}${filtro.texto ? ` · material «${filtro.texto}»` : ''} · valores en HL. Los resúmenes se ordenan por participación SO y las matrices por el total de cada CD.`;
+  el('canalHelp').textContent = `Hoja Datos · ${aplicados.fechas.length === 1 ? 'corte' : 'cortes'} ${cortes}${origenCorte(aplicados.fechas)} · ${filtro.cds.length ? plural(filtro.cds.length, 'CD seleccionado', 'CD seleccionados') : 'todos los CD'}${filtro.canal ? ` · canal ${filtro.canal}` : ''}${filtro.categoria ? ` · categoría ${filtro.categoria}` : ''}${filtro.texto ? ` · material «${filtro.texto}»` : ''} · valores en HL. Los resúmenes se ordenan por participación SO y las matrices por el total de cada CD.`;
   // Los canales fuera de TAT, KA y T4 (p. ej. "x`º") solo se suman en Preventa total, igual que en el Excel.
   const otros = filas.filter(f => !CANALES.includes(String(f[15])));
   el('canalNota').hidden = !otros.length;
@@ -799,6 +810,8 @@ el<HTMLInputElement>('pvFile').addEventListener('change', async event => {
   el('excludedConsent').hidden = true;
   el('excludedDetails').hidden = true;
   el('baseNotice').hidden = true;
+  el('pvAvisoCorte').hidden = el('pvAvisoConsent').hidden = true;
+  campo('pvAceptarAviso').checked = false;
   el<HTMLButtonElement>('confirmImport').disabled = false;
   estado('Leyendo y validando el Excel. Puedes seguir consultando los reportes…');
   mostrarCarga('Validando el Excel', file.name);
@@ -813,21 +826,27 @@ el<HTMLInputElement>('pvFile').addEventListener('change', async event => {
       el('baseNotice').textContent = `Archivo base ajustado para ${event.data.fecha}: ${pendiente.filas.length} filas listas y ${excluidas.length} excluidas. Factor y HL se completan con referencias existentes o se calculan a partir del volumen y las unidades de la presentación (${event.data.completadas?.length ?? 0} filas calculadas). Cuando planta viene vacía, se recupera del total disponible si concuerda con el disponible final y los pedidos. Tránsitos adicionales, TMS y FRC quedan en cero porque este archivo no los contiene. No incluye un corte histórico de SO.`;
       el('excludedDetails').hidden = el('excludedConsent').hidden = !excluidas.length;
       el('excludedRows').textContent = excluidas.map(r => `Fila ${r.fila}: ${r.material} · ${r.descripcion} · ${r.motivo}`).join('\n');
-      el<HTMLButtonElement>('confirmImport').disabled = !!excluidas.length;
     }
+    // Archivo viejo con fecha nueva, o día del nombre distinto a la fecha: se avisa y se pide confirmar antes de guardar.
+    const avisos = avisosCorte(file.name, pendiente.filas, filasDatos(), datos?.cortes ?? []);
+    el('pvAvisoCorte').textContent = avisos.join(' ');
+    el('pvAvisoCorte').hidden = el('pvAvisoConsent').hidden = !avisos.length;
+    el<HTMLButtonElement>('confirmImport').disabled = !puedeGuardar();
     el('importSummary').textContent = `${file.name}: ${pendiente!.filas.length} registros válidos. Este reporte reemplazará el de las mismas fechas sin sumar el corte anterior. Los demás días se conservan. Se usa la fecha del corte del Excel o la seleccionada para el archivo base.`;
     el('importPreview').hidden = false; estado('Archivo validado. Revisa y pulsa Guardar nuevo corte.');
   };
   worker.onerror = () => { worker.terminate(); ocupado = false; ocultarCarga(); mostrarAlertaImportacion('No se pudo leer el archivo. Verifica el formato y vuelve a intentar.', file.name); };
   worker.postMessage({file, fecha: el<HTMLInputElement>('baseDate').value, referencias: datos?.filas.map(f => f.valores) ?? []});
 });
-el('acceptExcluded').addEventListener('change', () => {
-  el<HTMLButtonElement>('confirmImport').disabled = !el<HTMLInputElement>('acceptExcluded').checked;
-});
+// Se guarda solo con cada confirmación visible marcada (registros excluidos y aviso de fecha o archivo repetido).
+function puedeGuardar() {
+  return (el('excludedConsent').hidden || campo('acceptExcluded').checked) && (el('pvAvisoConsent').hidden || campo('pvAceptarAviso').checked);
+}
+for (const id of ['acceptExcluded', 'pvAceptarAviso']) el(id).addEventListener('change', () => { el<HTMLButtonElement>('confirmImport').disabled = !puedeGuardar(); });
 el('cancelImport').addEventListener('click', () => { pendiente = null; el('importPreview').hidden = true; estado('Importación cancelada.'); });
 el('confirmImport').addEventListener('click', async () => {
   if (!pendiente || ocupado) return;
-  if (!el('excludedConsent').hidden && !el<HTMLInputElement>('acceptExcluded').checked) return;
+  if (!puedeGuardar()) return;
   const boton = el<HTMLButtonElement>('confirmImport'); boton.disabled = true;
   try { await guardar({ ...pendiente, modo: 'importar' }); pendiente = null; el('importPreview').hidden = true; await cargar(); estado('Nuevo corte guardado en Supabase.'); }
   catch (error) { mostrarAlertaImportacion((error as Error).message, pendiente?.archivo ?? 'Corte de preventa', true); }

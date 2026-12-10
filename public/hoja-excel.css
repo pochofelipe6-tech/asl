@@ -22,6 +22,12 @@
 .xl-ventana:has(.xl-zexi)::-webkit-scrollbar-track{background:#1c1c1c}
 .xl-ventana:has(.xl-zexi)::-webkit-scrollbar-thumb{border-radius:8px;background:#858585}
 .xl-ventana:focus-visible{outline:3px solid var(--cc-foco,#ffba48);outline-offset:2px}
+/* Con barra (hoja Nativa): las columnas se corren con una barra visible debajo de la tabla, gruesa para agarrarla bien. */
+.xl-ventana.xl-ventana-barra{overflow-x:auto;overflow-y:hidden;scrollbar-color:#7c8799 #eef1f5;scrollbar-width:auto;overscroll-behavior-x:contain}
+.xl-ventana-barra::-webkit-scrollbar{height:14px}
+.xl-ventana-barra::-webkit-scrollbar-track{background:#eef1f5}
+.xl-ventana-barra::-webkit-scrollbar-thumb{border:3px solid #eef1f5;border-radius:8px;background:#7c8799}
+.xl-ventana-barra::-webkit-scrollbar-thumb:hover{background:#4f5b6e}
 .xl-tabla{table-layout:fixed;border-collapse:separate;border-spacing:0;background:#fff;color:#0d0d0d;font:13.3px/1.2 Calibri,Carlito,'Segoe UI',system-ui,sans-serif;font-variant-numeric:tabular-nums}
 .xl-tabla :is(th,td){height:19px;padding:1px 5px;overflow:hidden;white-space:nowrap;text-overflow:ellipsis;font-weight:400;border:0;background-clip:padding-box}
 .xl-tabla .xl-encabezado th{border-right:1px solid #fff6;border-bottom:1px solid #bfbfbf}

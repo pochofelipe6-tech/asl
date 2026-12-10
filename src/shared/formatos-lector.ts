@@ -21,6 +21,8 @@ import type { LecturaSap } from './formato-sap.ts';
 import { HOJAS_BASE_DATOS, leerBaseDatos } from './base-datos.ts';
 import { ACUMULADO_TMS, esAcumuladoTms, leerPlanTms, ubicarPlanTms } from './formato-tms.ts';
 import type { LecturaBaseDatos } from './base-datos.ts';
+import { leerVttp, ubicarVttp, viajesDeData } from './viajes.ts';
+import type { FilaVttp, Viaje } from './viajes.ts';
 
 export type LecturaFormato =
   /** El inventario de SAP (columnas A a J de la hoja ZEXI): las demás columnas se calculan al revisar (formato-sap.ts). */
@@ -32,9 +34,12 @@ export type LecturaFormato =
   | { formato: 'zexi' | 'reporte'; lectura: LecturaExcelInventario }
   /** Plantas: con conversion cuando el archivo llegó distinto al formato original y se convirtió. */
   | { formato: 'plantas'; lectura: LecturaInventario; conversion?: ConversionPlantas }
-  | { formato: TipoComplemento; complemento: LecturaComplemento }
-  /** Las tablas de la jefa que trae el archivo (ZLTIC, TMS CD, TMS Plantas, FRC Semanal): una o varias. */
-  | { formato: 'tablas_jefa'; tablas: LecturaTablaJefa[]; datosRegional?: readonly (readonly ValorCelda[])[] };
+  /** En el «4. Tránsitos» de la jefa también sus hojas DATA (los viajes) y VTTP (entrega → transporte). */
+  | { formato: TipoComplemento; complemento: LecturaComplemento; data?: Viaje[]; vttp?: FilaVttp[] }
+  /** Las tablas de la jefa que trae el archivo (ZLTIC, TMS CD, TMS Plantas, FRC Semanal): una o varias. Del Tran, también sus viajes. */
+  | { formato: 'tablas_jefa'; tablas: LecturaTablaJefa[]; datosRegional?: readonly (readonly ValorCelda[])[]; viajes?: Viaje[] }
+  /** El VTTP de SAP (o una hoja con Entrega, Sec. y Transporte): el transporte de cada entrega. */
+  | { formato: 'vttp'; vttp: FilaVttp[] };
 
 
 const NO_RECONOCIDO = `No reconozco este archivo. Carga de datos recibe estos formatos: ${FORMATOS.map(f => `«${f.archivo}»`).join(', ')}.`;
@@ -61,6 +66,8 @@ export async function leerFormatoCarga(archivo: Blob, nombreArchivo: string, alA
     const filas: ValorCelda[][] = esXlsOHtml(datos) ? filasConXlsx(datos) : filasDeTexto(datos);
     alAvance?.(1);
     if (esListadoTransitos(filas)) return zlticDeListado(convertirListadoTransitos(filas, (await opciones.referencias?.().catch(() => null)) ?? null));
+    const v = ubicarVttp(filas);
+    if (v) return vttpLeido(leerVttp(filas, v));
     const u = ubicarSap(filas) ?? (opciones.pedido === 'sap' ? ubicarSapSinTitulos(filas) : null);
     if (u) {
       const sap = leerSap(filas, u);
@@ -112,7 +119,14 @@ export async function leerFormatoCarga(archivo: Blob, nombreArchivo: string, alA
   if (formato) {
     const c = COMPLEMENTOS[formato];
     const parte = hojas.get(normal(c.hoja))!;
-    return { formato, complemento: await leerComplemento(archivo, partes, parte, formato, alAvance) };
+    const complemento = await leerComplemento(archivo, partes, parte, formato, alAvance);
+    if (formato !== 'transitos_llave') return { formato, complemento };
+    // El «4. Tránsitos»: su hoja DATA (los viajes, con los que ella mantiene a mano) y su hoja VTTP.
+    const data = hojas.get('data'), vttp = hojas.get('vttp');
+    const viajes = data ? viajesDeData(await todasLasFilas(archivo, partes, data, 30)) : [];
+    const filasVttp = vttp ? await todasLasFilas(archivo, partes, vttp, 20) : [];
+    const u = ubicarVttp(filasVttp);
+    return { formato, complemento, data: viajes.length ? viajes : undefined, vttp: u ? leerVttp(filasVttp, u) : undefined };
   }
   // Sin hojas conocidas: las tablas de la jefa (por los títulos de sus columnas), el archivo de Plantas como llega (sin
   // títulos, en «Hoja1»…), o el reporte «3.1» (su tabla dinámica del inventario), que también se puede subir.
@@ -121,6 +135,9 @@ export async function leerFormatoCarga(archivo: Blob, nombreArchivo: string, alA
   if (tablas) return { formato: 'tablas_jefa', tablas };
   const primera = [...hojas.values()][0];
   const muestra = primera ? await primerasFilas(archivo, partes, primera) : [];
+  // El VTTP bajado de SAP a Excel (Entrega, Sec., Transporte).
+  const uVttp = ubicarVttp(muestra);
+  if (primera && uVttp) return vttpLeido(leerVttp(await todasLasFilas(archivo, partes, primera, Math.max(uVttp.entrega, uVttp.transporte, uVttp.sec) + 1, alAvance), uVttp));
   if (primera && (sonFilasTransitos(muestra) || esListadoTransitos(muestra))) return transitosConvertidos(archivo, partes, primera, opciones, alAvance);
   if (primera && (opciones.pedido === 'plantas' || sonFilasPlantas(muestra))) return plantasConvertidas(archivo, partes, primera, opciones, alAvance);
   // Una tabla de la jefa sin títulos: se reconoce por el contenido, solo si se subió con su botón.
@@ -178,7 +195,12 @@ function zlticDeListado(c: LecturaComplemento): LecturaFormato {
     tipo: 'zltic', dia: c.valores.map(() => dia), clave: c.valores.map(x => x.clave), valor: c.valores.map(x => x.valor),
     repetidas: 0, descartadas: c.conversion?.descartadas ?? 0, enCero: 0, conTitulos: true, listado: c.conversion,
   };
-  return { formato: 'tablas_jefa', tablas: [tabla] };
+  return { formato: 'tablas_jefa', tablas: [tabla], viajes: c.viajes };
+}
+
+function vttpLeido(filas: FilaVttp[]): LecturaFormato {
+  if (!filas.length) throw new Error('El VTTP no trae filas con entrega y transporte.');
+  return { formato: 'vttp', vttp: filas };
 }
 
 /** Hasta qué columna se lee la hoja Data TMS del plan (la última que se usa, Region, es la BI). */

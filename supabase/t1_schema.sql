@@ -21,7 +21,7 @@ create table if not exists public.t1_cargas (
   creado_en timestamptz not null default now()
 );
 alter table public.t1_cargas drop constraint if exists t1_cargas_tipo_check;
-alter table public.t1_cargas add constraint t1_cargas_tipo_check check (tipo in ('atct', 'espera', 'wip', 'fms', 'bajas', 'inventario', 'plantas', 'transitos', 'transitos_tablas', 'capacidades', 'inventario_fiscal', 'preventa_cd', 'transitos_llave', 'zltic', 'tms_cd', 'tms_plantas', 'frc_semanal', 'base_datos'));
+alter table public.t1_cargas add constraint t1_cargas_tipo_check check (tipo in ('atct', 'espera', 'wip', 'fms', 'bajas', 'inventario', 'plantas', 'transitos', 'transitos_tablas', 'capacidades', 'inventario_fiscal', 'preventa_cd', 'transitos_llave', 'zltic', 'tms_cd', 'tms_plantas', 'frc_semanal', 'base_datos', 'viajes', 'vttp'));
 create index if not exists t1_cargas_tipo on public.t1_cargas(tipo, creado_en desc);
 alter table public.t1_cargas enable row level security;
 revoke all on public.t1_cargas from anon, authenticated;
@@ -51,4 +51,29 @@ create table if not exists public.ofe_montacargas (
 );
 alter table public.ofe_montacargas enable row level security;
 revoke all on public.ofe_montacargas from anon, authenticated;
+
+-- Inventario: las hojas del «4. Tránsitos Regional Norte» de la jefa que se editan a mano en Carga de datos (la plantilla
+-- de cada hoja y lo que ella cambia). Un JSON por hoja con su versión; las anteriores quedan en el historial (las
+-- últimas 30). La aplicación las crea sola si faltan (src/server/hojas-manuales.ts).
+create table if not exists public.t1_hojas_manuales (
+  id text primary key,
+  datos jsonb not null,
+  version integer not null default 1,
+  usuario_id text,
+  usuario_nombre text not null,
+  actualizado_en timestamptz not null default now()
+);
+create table if not exists public.t1_hojas_manuales_historial (
+  id bigserial primary key,
+  hoja_id text not null,
+  version integer not null,
+  datos jsonb not null,
+  usuario_nombre text not null,
+  guardado_en timestamptz not null
+);
+create index if not exists t1_hojas_manuales_historial_hoja on public.t1_hojas_manuales_historial (hoja_id, version desc);
+alter table public.t1_hojas_manuales enable row level security;
+alter table public.t1_hojas_manuales_historial enable row level security;
+revoke all on public.t1_hojas_manuales from anon, authenticated;
+revoke all on public.t1_hojas_manuales_historial from anon, authenticated;
 commit;

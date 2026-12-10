@@ -542,3 +542,6 @@ html:not([data-tema="claro"]) body[data-vista="datos"] .pv-data-footer button:no
 html:not([data-tema="claro"]) body[data-vista="datos"] .pv-data-footer select{background:var(--pv-card-2);border-color:var(--pv-line);color:var(--pv-text)}
 }
 @media(max-width:750px){body[data-vista="datos"] #tableView{padding:16px 12px}body[data-vista="datos"] .pv-row-bar{flex-wrap:wrap;padding:7px}body[data-vista="datos"] .pv-data-search{max-width:none;flex-basis:100%}body[data-vista="datos"] .pv-row-info{margin:5px 0;width:100%;justify-content:space-between}body[data-vista="datos"] .pv-data-footer{flex-wrap:wrap}.pv-data-footer nav{gap:4px}body[data-vista="datos"] .table-title{flex-wrap:wrap}}
+/* Aviso antes de guardar: archivo ya subido con otra fecha o día del nombre distinto a la fecha del corte. */
+.import-preview .pv-aviso-corte{padding:10px 12px;border:1px solid #f0b429;border-left-width:4px;border-radius:8px;background:rgba(240,180,41,.14);color:inherit;font-weight:600;line-height:1.45}
+.pv-aviso-consent{flex-basis:100%;display:flex;align-items:center;gap:8px;font-weight:600}

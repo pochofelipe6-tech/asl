@@ -33,7 +33,11 @@ export function rutasPreventas(pool: pg.Pool | null, sesion: (req: Request) => {
             order by s.fecha_excel,l.creado_en desc,l.id desc
           ) select s.fecha_excel as fecha,s.material,s.descripcion,s.cd,s.agotados_hl::float8 as agotados
             from public.preventas_so_snapshot s join cortes c on c.fecha_excel=s.fecha_excel and c.lote_id=s.lote_id`)).rows;
-          res.json({ lote, filas: result.rows.map(r => ({ id: r.fila, valores: r.valores })), snapshot, persistido: true }); return;
+          // El archivo con que quedó cada fecha, para mostrar de dónde sale cada corte.
+          const cortes = (await pool.query(`select distinct on (d.fecha) (d.valores->>0)::int as fecha,l.archivo,l.creado_en
+            from public.preventas_datos d join public.preventas_lotes l on l.id=d.lote_id
+            order by d.fecha,l.creado_en desc,l.id desc`)).rows;
+          res.json({ lote, filas: result.rows.map(r => ({ id: r.fila, valores: r.valores })), snapshot, cortes, persistido: true }); return;
         }
       }
     } catch (error) {
@@ -41,7 +45,7 @@ export function rutasPreventas(pool: pg.Pool | null, sesion: (req: Request) => {
     }
     // Vista inicial protegida mientras se ejecuta el SQL; nunca simula un guardado.
     const inicial = JSON.parse(await readFile('datos/preventas/inicial.json', 'utf8'));
-    res.json({ lote: { id: null, archivo: inicial.archivo }, filas: inicial.filas.map((valores: unknown, i: number) => ({ id: i + 1, valores })), snapshot: inicial.snapshot, persistido: false });
+    res.json({ lote: { id: null, archivo: inicial.archivo }, filas: inicial.filas.map((valores: unknown, i: number) => ({ id: i + 1, valores })), snapshot: inicial.snapshot, cortes: [], persistido: false });
   });
   router.post('/guardar', async (req, res) => {
     if (!pool) { res.status(503).json({ error: 'Configura la conexión de Supabase para guardar.' }); return; }

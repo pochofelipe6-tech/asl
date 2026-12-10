@@ -51,8 +51,11 @@ export function formatoExcel(v: ValorCelda, codigo = 'General'): string {
   if (!Number.isFinite(v)) return '';
   const c = codigo.trim();
   if (/^(dd|d)[/.-]m|^m[/.-]d|yyyy|yy/i.test(c) && !/[#0]/.test(c.replace(/yyyy|yy|dd|d|mm|m/gi, ''))) {
-    const d = new Date(Date.UTC(1899, 11, 30) + Math.floor(v) * 86_400_000);
-    const dia = String(d.getUTCDate()).padStart(2, '0'), mes = String(d.getUTCMonth() + 1).padStart(2, '0'), anio = String(d.getUTCFullYear());
+    // Como Excel: el 0 es «00/01/1900» y antes del 1/03/1900 cuenta el 29/02/1900 que no existió.
+    const n = Math.floor(v);
+    const d = new Date(Date.UTC(1899, 11, n > 60 ? 30 : 31) + n * 86_400_000);
+    const dia = String(n === 0 ? 0 : n === 60 ? 29 : d.getUTCDate()).padStart(2, '0');
+    const mes = String(n === 0 ? 1 : n === 60 ? 2 : d.getUTCMonth() + 1).padStart(2, '0'), anio = String(n <= 60 ? 1900 : d.getUTCFullYear());
     return c.replace(/yyyy/gi, anio).replace(/yy/gi, anio.slice(2)).replace(/mmm/gi, MESES_CORTOS[d.getUTCMonth()]).replace(/mm|m/gi, mes).replace(/dd|d/gi, dia).replace(/;@$/, '');
   }
   if (c === 'General' || c === '' || c === '@') {

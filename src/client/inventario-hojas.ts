@@ -26,7 +26,7 @@ const FORMATO_ENTERO = '_-* #,##0_-;\\-* #,##0_-;_-* "-"??_-;_-@_-';
 const espacio = (seccion: HTMLElement) => (seccion.parentElement?.classList.contains('in-varias') ? seccion.clientWidth : seccion.parentElement?.clientWidth ?? 0);
 
 /** Una tabla dinámica de la hoja, lista para poner en la página. */
-export function tablaDinamica(t: TablaHoja, datos: readonly FilaInventario[], filtros: Readonly<Record<string, readonly Dato[]>>, ayuda?: Pick<AyudaExtras, 'buscar' | 'transitos'>): HTMLElement {
+export function tablaDinamica(t: TablaHoja, datos: readonly FilaInventario[], filtros: Readonly<Record<string, readonly Dato[]>>, ayuda?: Pick<AyudaExtras, 'buscar' | 'transitos'> & { barra?: boolean }): HTMLElement {
   const v = vistaTabla(t, calcularPivote(datos, configTabla(t, filtros)));
   const ocultas = new Set((t.ocultas ?? []).map(normal));
   const anchos = t.anchos ?? [];
@@ -145,7 +145,7 @@ export function tablaDinamica(t: TablaHoja, datos: readonly FilaInventario[], fi
   if (t.titulo) { const cabeza = crear('div', 'cd-bloque-cabeza'); cabeza.append(crear('h4', undefined, t.titulo)); seccion.append(cabeza); }
   const fijas = indices.filter(i => i < v.nEtiquetas).length;
   // Si no cabe por poco en el ancho de la página, la tabla se achica entera para verla completa (encoger).
-  seccion.append(hojaExcel<FilaVista>({ titulo: t.titulo ?? t.nombre, columnas: visibles, filas: v.filas, pie, letras: false, fijas, clase: 'xl-dinamica', vacia: 'Sin datos con estos filtros.', encoger: () => espacio(seccion), estirar: !!seccion.parentElement?.classList.contains('in-varias') }));
+  seccion.append(hojaExcel<FilaVista>({ titulo: t.titulo ?? t.nombre, columnas: visibles, filas: v.filas, pie, letras: false, fijas, clase: 'xl-dinamica', vacia: 'Sin datos con estos filtros.', encoger: () => espacio(seccion), estirar: !!seccion.parentElement?.classList.contains('in-varias'), barra: ayuda?.barra }));
   return seccion;
 }
 

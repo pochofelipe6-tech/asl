@@ -3,7 +3,7 @@
 // server.ts
 import path from "node:path";
 import { readFile as readFile2 } from "node:fs/promises";
-import express8 from "express";
+import express9 from "express";
 import cookieParser from "cookie-parser";
 import rateLimit from "express-rate-limit";
 import jwt from "jsonwebtoken";
@@ -356,7 +356,10 @@ function rutasPreventas(pool, sesion) {
             order by s.fecha_excel,l.creado_en desc,l.id desc
           ) select s.fecha_excel as fecha,s.material,s.descripcion,s.cd,s.agotados_hl::float8 as agotados
             from public.preventas_so_snapshot s join cortes c on c.fecha_excel=s.fecha_excel and c.lote_id=s.lote_id`)).rows;
-          res.json({ lote, filas: result.rows.map((r) => ({ id: r.fila, valores: r.valores })), snapshot, persistido: true });
+          const cortes = (await pool.query(`select distinct on (d.fecha) (d.valores->>0)::int as fecha,l.archivo,l.creado_en
+            from public.preventas_datos d join public.preventas_lotes l on l.id=d.lote_id
+            order by d.fecha,l.creado_en desc,l.id desc`)).rows;
+          res.json({ lote, filas: result.rows.map((r) => ({ id: r.fila, valores: r.valores })), snapshot, cortes, persistido: true });
           return;
         }
       }
@@ -368,7 +371,7 @@ function rutasPreventas(pool, sesion) {
       }
     }
     const inicial = JSON.parse(await readFile("datos/preventas/inicial.json", "utf8"));
-    res.json({ lote: { id: null, archivo: inicial.archivo }, filas: inicial.filas.map((valores, i) => ({ id: i + 1, valores })), snapshot: inicial.snapshot, persistido: false });
+    res.json({ lote: { id: null, archivo: inicial.archivo }, filas: inicial.filas.map((valores, i) => ({ id: i + 1, valores })), snapshot: inicial.snapshot, cortes: [], persistido: false });
   });
   router.post("/guardar", async (req, res) => {
     if (!pool) {
@@ -1593,6 +1596,144 @@ function rutasMontacargas(pool, sesion) {
   return router;
 }
 
+// src/server/hojas-manuales.ts
+import express7 from "express";
+var TABLA_FALTANTE5 = "Falta crear la tabla de hojas manuales. Ejecuta supabase/t1_schema.sql en Supabase.";
+var ID = /^[\p{L}\p{N} ._:()-]{1,160}$/u;
+var MAX_BYTES = 40 * 1024 * 1024;
+var HISTORIAL = 30;
+function rutasHojasManuales(pool, sesion) {
+  const router = express7.Router();
+  const fallo = (res, error, mensaje) => {
+    if (error.code === "42P01") {
+      res.status(503).json({ error: TABLA_FALTANTE5 });
+      return;
+    }
+    console.error("Hojas manuales:", error.message);
+    res.status(503).json({ error: mensaje });
+  };
+  const sinBase = (res) => {
+    res.status(503).json({ error: "Configura la conexi\xF3n de Supabase para guardar las hojas." });
+  };
+  let lista = null;
+  const crear = (db) => lista ??= (async () => {
+    const client = await db.connect();
+    try {
+      await client.query("begin");
+      await client.query("select pg_advisory_xact_lock(hashtext($1))", ["t1_hojas_manuales:crear"]);
+      await client.query(`create table if not exists public.t1_hojas_manuales (
+        id text primary key, datos jsonb not null, version integer not null default 1,
+        usuario_id text, usuario_nombre text not null, actualizado_en timestamptz not null default now())`);
+      await client.query(`create table if not exists public.t1_hojas_manuales_historial (
+        id bigserial primary key, hoja_id text not null, version integer not null, datos jsonb not null,
+        usuario_nombre text not null, guardado_en timestamptz not null)`);
+      await client.query("create index if not exists t1_hojas_manuales_historial_hoja on public.t1_hojas_manuales_historial (hoja_id, version desc)");
+      for (const t of ["t1_hojas_manuales", "t1_hojas_manuales_historial"]) {
+        await client.query(`alter table public.${t} enable row level security`);
+        await client.query(`revoke all on public.${t} from anon, authenticated`);
+      }
+      await client.query("commit");
+    } catch (error) {
+      await client.query("rollback").catch(() => void 0);
+      lista = null;
+      throw error;
+    } finally {
+      client.release();
+    }
+  })();
+  router.get("/", async (req, res) => {
+    if (!pool) {
+      sinBase(res);
+      return;
+    }
+    const prefijo = typeof req.query.prefijo === "string" ? req.query.prefijo : "";
+    if (!ID.test(prefijo)) {
+      res.status(400).json({ error: "Falta el prefijo de las hojas." });
+      return;
+    }
+    try {
+      await crear(pool);
+      const { rows } = await pool.query(
+        `select id, version, usuario_nombre, actualizado_en, datos::text as datos from public.t1_hojas_manuales
+          where starts_with(id, $1) order by id`,
+        [prefijo]
+      );
+      const partes = rows.map((r) => `{"id":${JSON.stringify(r.id)},"version":${Number(r.version)},"usuario_nombre":${JSON.stringify(r.usuario_nombre)},"actualizado_en":${JSON.stringify(r.actualizado_en)},"datos":${r.datos}}`);
+      res.type("application/json").send(`{"hojas":[${partes.join(",")}]}`);
+    } catch (error) {
+      fallo(res, error, "No se pudieron consultar las hojas. Reintenta en un momento.");
+    }
+  });
+  router.put("/:id", async (req, res) => {
+    if (!pool) {
+      sinBase(res);
+      return;
+    }
+    const id = String(req.params.id);
+    const { version, datos } = req.body ?? {};
+    if (!ID.test(id)) {
+      res.status(400).json({ error: "El nombre de la hoja no es v\xE1lido." });
+      return;
+    }
+    if (!Number.isInteger(version) || version < 0) {
+      res.status(400).json({ error: "Falta la versi\xF3n que se edit\xF3." });
+      return;
+    }
+    if (!datos || typeof datos !== "object" || Array.isArray(datos)) {
+      res.status(400).json({ error: "Faltan los datos de la hoja." });
+      return;
+    }
+    const texto2 = JSON.stringify(datos);
+    if (texto2.length > MAX_BYTES) {
+      res.status(413).json({ error: "La hoja es demasiado grande para guardarla." });
+      return;
+    }
+    const usuario = sesion(req);
+    try {
+      await crear(pool);
+      const client = await pool.connect();
+      try {
+        await client.query("begin");
+        const { rows } = await client.query("select version, usuario_nombre, actualizado_en from public.t1_hojas_manuales where id = $1 for update", [id]);
+        const actual = rows[0] ? Number(rows[0].version) : 0;
+        if (actual !== version) {
+          await client.query("rollback");
+          res.status(409).json({ error: `${rows[0]?.usuario_nombre ?? "Alguien"} guard\xF3 esta hoja mientras la editabas. Se recarg\xF3 con su cambio: vuelve a hacer el tuyo.`, version: actual });
+          return;
+        }
+        if (rows[0]) {
+          await client.query(
+            `insert into public.t1_hojas_manuales_historial (hoja_id, version, datos, usuario_nombre, guardado_en)
+             select id, version, datos, usuario_nombre, actualizado_en from public.t1_hojas_manuales where id = $1`,
+            [id]
+          );
+          await client.query(
+            `delete from public.t1_hojas_manuales_historial where hoja_id = $1 and version <= $2`,
+            [id, actual - HISTORIAL]
+          );
+        }
+        const r = await client.query(
+          `insert into public.t1_hojas_manuales (id, datos, version, usuario_id, usuario_nombre) values ($1, $2::jsonb, $3, $4, $5)
+           on conflict (id) do update set datos = excluded.datos, version = excluded.version, usuario_id = excluded.usuario_id,
+             usuario_nombre = excluded.usuario_nombre, actualizado_en = now()
+           returning version, usuario_nombre, actualizado_en`,
+          [id, texto2, actual + 1, usuario.sub, usuario.nombre]
+        );
+        await client.query("commit");
+        res.json(r.rows[0]);
+      } catch (error) {
+        await client.query("rollback").catch(() => void 0);
+        throw error;
+      } finally {
+        client.release();
+      }
+    } catch (error) {
+      fallo(res, error, "No se pudo guardar la hoja. Reintenta en un momento.");
+    }
+  });
+  return router;
+}
+
 // src/shared/wip.ts
 var COLUMNAS_WIP = ["Fecha", "CD", "0. Pendiente", "1. En Pausa", "2. Liberado", "3. Asignado", "4. Armado", "5. En verificaci\xF3n", "6. Verificados", "7. En Cargue", "8. Finalizado", "Total DTs"];
 var ESTADOS_WIP = COLUMNAS_WIP.slice(2, 11);
@@ -1754,6 +1895,8 @@ var FORMATOS = [
   { formato: "plantas", archivo: "2.1. Plantas", que: "Inventario de las plantas (pesta\xF1a Plantas): el archivo \xABZEXI Plantas\xBB de SAP o el 2.1" },
   // El módulo Tránsito Regional Norte recibe las tres tablas operativas. FRC Semanal se sigue montando cada semana.
   ...TIPOS_TABLA_JEFA.map((t) => ({ formato: t, archivo: TABLAS_JEFA[t].archivo, que: TABLAS_JEFA[t].que, pedido: t === "zltic" || t === "tms_cd" || t === "tms_plantas" || t === "frc_semanal", jefa: true })),
+  // El VTTP de SAP (Entrega, Sec., Transporte): la hoja VTTP del «4. Tránsitos», con el transporte de cada viaje.
+  { formato: "vttp", archivo: "VTTP", que: "Transporte (\xABLoad\xBB) de cada entrega en tr\xE1nsito, de SAP (Entrega, Sec. y Transporte): la hoja VTTP del \xAB4. Tr\xE1nsitos\xBB. No cambia los tr\xE1nsitos", pedido: true, jefa: true },
   { formato: "base_datos", archivo: "Base Datos", que: "Maestros que busca la hoja ZEXI: Fuente (Factor, CC, Canal, Categor\xEDa, Empaque), CDs (CD y Regional), Producci\xF3n SKUs y Semanas. No se pide: si cambia, se sube con cualquier bot\xF3n y la app la reconoce" },
   { formato: "zexi", archivo: "1.1. Datos ZEXI", que: "Inventario de todas las pesta\xF1as, hoja Tr\xE1nsitos y TD Unidades" },
   { formato: "transitos_llave", archivo: COMPLEMENTOS.transitos_llave.archivo, que: COMPLEMENTOS.transitos_llave.que },
@@ -1792,6 +1935,47 @@ function validarColumnasBaseDatos(datos) {
   if (!Array.isArray(d.hoja) || d.hoja.length !== n || !d.hoja.every((i) => Number.isInteger(i) && i >= 0 && i < d.hojas.length)) return "La columna de hojas no es v\xE1lida.";
   if (!Array.isArray(d.valores) || d.valores.length !== n || !d.valores.every((x) => typeof x === "string" && x.length <= 4e4)) return "Las celdas no son v\xE1lidas.";
   if (!Array.isArray(d.formato) || d.formato.length !== n || !d.formato.every((x) => x === null || typeof x === "string" && x.length <= 2e3)) return "Los formatos no son v\xE1lidos.";
+  return null;
+}
+
+// src/shared/viajes.ts
+var TEXTOS = ["entrega", "material", "descripcion", "factura", "cdOrig", "cdOrigen", "almOrig", "lote", "um", "pedido", "cdDest", "almDest", "placa", "origen", "destino"];
+var NUMEROS2 = ["cantidad", "hl"];
+var CAMPOS = [...TEXTOS, "salida", ...NUMEROS2];
+var ESQUEMA_VIAJES = { filas: ["fecha", ...CAMPOS] };
+var MAX_FILAS_VIAJES = 4e5;
+function validarColumnasViajes(datos) {
+  const d = datos;
+  if (!d || d.tipo !== "viajes" || d.version !== 1) return "El tipo de archivo no coincide.";
+  const n = d.fecha?.length ?? 0;
+  if (n < 1 || n > MAX_FILAS_VIAJES) return "Las columnas no son v\xE1lidas.";
+  if (!d.fecha.every((x) => Number.isInteger(x) && x >= 0)) return "Las fechas no son v\xE1lidas.";
+  for (const k of TEXTOS) {
+    const col = d[k];
+    if (!Array.isArray(col) || col.length !== n || !col.every((x) => typeof x === "string" && x.length <= 200)) return `La columna ${k} no es v\xE1lida.`;
+  }
+  for (const k of NUMEROS2) {
+    const col = d[k];
+    if (!Array.isArray(col) || col.length !== n || !col.every((x) => typeof x === "number" && Number.isFinite(x))) return `La columna ${k} no es v\xE1lida.`;
+  }
+  const s = d.salida;
+  if (!Array.isArray(s) || s.length !== n || !s.every((x) => x === null || Number.isInteger(x) && x > 0)) return "La columna salida no es v\xE1lida.";
+  if (!d.entrega.every((x) => x.length > 0) || !d.material.every((x) => x.length > 0)) return "Hay viajes sin entrega o sin material.";
+  return null;
+}
+var ESQUEMA_VTTP = { filas: ["fecha", "entrega", "sec", "transporte"] };
+var MAX_FILAS_VTTP = 2e5;
+function validarColumnasVttp(datos) {
+  const d = datos;
+  if (!d || d.tipo !== "vttp" || d.version !== 1) return "El tipo de archivo no coincide.";
+  const n = d.fecha?.length ?? 0;
+  if (n < 1 || n > MAX_FILAS_VTTP) return "Las columnas no son v\xE1lidas.";
+  if (!d.fecha.every((x) => Number.isInteger(x) && x > 0)) return "Las fechas no son v\xE1lidas.";
+  for (const k of ["entrega", "sec", "transporte"]) {
+    const col = d[k];
+    if (!Array.isArray(col) || col.length !== n || !col.every((x) => typeof x === "string" && x.length <= 40)) return `La columna ${k} no es v\xE1lida.`;
+  }
+  if (!d.entrega.every((x) => x.length > 0)) return "Hay filas sin entrega.";
   return null;
 }
 
@@ -1836,8 +2020,13 @@ var rutasInventario = (pool, sesion) => {
     // traen (src/shared/formatos-carga.ts).
     ...Object.fromEntries(TIPOS_FOTO.map((t) => [t, { validar: validarColumnasComplemento(t), dias: (d) => d.fecha, esquema: ESQUEMA_COMPLEMENTO }])),
     // Base Datos (los maestros que busca la hoja ZEXI): todas sus hojas en el día 0; cada archivo reemplaza el anterior.
-    base_datos: { validar: validarColumnasBaseDatos, dias: (d) => d.fecha, esquema: ESQUEMA_BASE_DATOS }
+    base_datos: { validar: validarColumnasBaseDatos, dias: (d) => d.fecha, esquema: ESQUEMA_BASE_DATOS },
+    // Los viajes de cada Tran (uno por fila, como la hoja DATA del «4. Tránsitos») y, en el día 0, los que la jefa
+    // mantiene a mano; y el VTTP de cada día (entrega → transporte). src/shared/viajes.ts.
+    viajes: { validar: validarColumnasViajes, dias: (d) => d.fecha, esquema: ESQUEMA_VIAJES },
+    vttp: { validar: validarColumnasVttp, dias: (d) => d.fecha, esquema: ESQUEMA_VTTP }
   });
+  router.use("/hojas", rutasHojasManuales(pool, sesion));
   router.get("/historial", async (_req, res) => {
     if (!pool) {
       res.status(503).json({ error: "Configura la conexi\xF3n de Supabase para consultar el inventario." });
@@ -1847,7 +2036,7 @@ var rutasInventario = (pool, sesion) => {
       const { rows } = await pool.query(
         `select tipo, archivo, filas, to_char(desde, 'YYYY-MM-DD') as desde, to_char(hasta, 'YYYY-MM-DD') as hasta, usuario_nombre, creado_en
            from public.t1_cargas where tipo = any($1) order by creado_en desc, id desc limit 200`,
-        [["inventario", "plantas", "transitos", "transitos_tablas", "base_datos", ...TIPOS_FOTO]]
+        [["inventario", "plantas", "transitos", "transitos_tablas", "base_datos", "viajes", "vttp", ...TIPOS_FOTO]]
       );
       res.json({ cargas: rows });
     } catch (error) {
@@ -1863,7 +2052,7 @@ var rutasInventario = (pool, sesion) => {
 };
 
 // src/server/usuarios.ts
-import express7 from "express";
+import express8 from "express";
 import { randomBytes, randomInt, scrypt as scryptConCallback, timingSafeEqual } from "node:crypto";
 import { promisify } from "node:util";
 
@@ -2080,7 +2269,7 @@ function crearAcceso(pool, abrirSesion2, sesion) {
       fallo(res, error, "No se pudo registrar. Int\xE9ntalo m\xE1s tarde.");
     }
   };
-  const admin = express7.Router();
+  const admin = express8.Router();
   admin.use(async (req, res, next) => {
     const s = sesion(req);
     if (!s) {
@@ -2210,11 +2399,12 @@ if (variablesFaltantes.length) {
 var COOKIE = "sesion";
 var DURACION_SESION = 8 * 60 * 60 * 1e3;
 var isProd = process.env.NODE_ENV === "production";
-var app = express8();
-app.use("/api/excel", express8.json({ limit: "2mb" }));
-app.use("/api/preventas", express8.json({ limit: "20mb" }));
-app.use("/api/formularios/respuestas/reemplazar", express8.json({ limit: "5mb" }));
-app.use(express8.json());
+var app = express9();
+app.use("/api/excel", express9.json({ limit: "2mb" }));
+app.use("/api/preventas", express9.json({ limit: "20mb" }));
+app.use("/api/formularios/respuestas/reemplazar", express9.json({ limit: "5mb" }));
+app.use("/api/inventario/hojas", express9.json({ limit: "40mb" }));
+app.use(express9.json());
 app.use(cookieParser());
 app.use("/api", (_req, res, next) => {
   if (variablesFaltantes.length) {
@@ -2245,7 +2435,7 @@ app.get("/", (req, res) => {
   }
   res.sendFile(path.join(import.meta.dirname, "public", "index.html"));
 });
-app.use(express8.static(path.join(import.meta.dirname, "public")));
+app.use(express9.static(path.join(import.meta.dirname, "public")));
 var limiteLogin = rateLimit({
   windowMs: 15 * 60 * 1e3,
   limit: 10,
