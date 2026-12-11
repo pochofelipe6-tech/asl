@@ -542,6 +542,9 @@ export function calcularZexiSap(sap: LecturaSap, fuentes: FuentesZexi, diaSinFec
       ? `El archivo no trae centros de la Regional Norte (trae ${[...fuera.keys()].slice(0, 8).join(', ')}${fuera.size > 8 ? '…' : ''}).`
       : 'El archivo no trae filas de inventario.');
   }
+  // 0 = armado por la app con SAP (ver ColumnasInventario.deExcel): si después se sube el Excel de la jefa con ese
+  // día, el de ella lo reemplaza aunque se pida no tocar lo guardado.
+  lectura.columnas.deExcel = lectura.columnas.fecha.map(() => 0);
   return {
     lectura, baseDatos: !!base,
     dias: [...porDia.values()].sort((a, c) => a.dia - c.dia),

@@ -1,4 +1,6 @@
 // Referencias del Excel original; los valores del corte Datos tienen prioridad.
+// Centros: los del Excel original y, desde el 11/12/2026, los de la Regional Norte de Base Datos (hoja CDs) cuyo CD ya
+// existe en la preventa (AG03 es Santa Marta, como en el inventario). Un centro con otro CD sigue bloqueando si trae pedidos.
 export const catalogo: { materials: Record<string, {factor:number;hl:number;categoria:string}>; centers: Record<string,string> } = {
   "materials": {
     // Verificados en Datos de Stock Disp Regional Norte Base - copia (2).xlsx.
@@ -1737,6 +1739,19 @@ export const catalogo: { materials: Record<string, {factor:number;hl:number;cate
     "AV48": "Cartagena KA",
     "AV69": "UDC Torices",
     "AV74": "La Árenosa",
-    "AV76": "Galapa"
+    "AV76": "Galapa",
+    "AG02": "Turbaco",
+    "AG03": "Santa Marta",
+    "AG04": "Valledupar",
+    "AG05": "Corozal",
+    "AV49": "Galapa",
+    "BA10": "Cúcuta",
+    "BA42": "San Andrés",
+    "BA50": "Magangué",
+    "BA56": "Fonseca",
+    "BA65": "Curumaní",
+    "UN02": "Montería",
+    "UN05": "Caucasia",
+    "UN06": "Apartadó"
   }
 };

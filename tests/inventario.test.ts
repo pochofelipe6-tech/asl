@@ -155,3 +155,39 @@ test('una carga sin Preventa toma, por CD, el último valor guardado que no es p
   // El 25, A vale lo del 20 (no lo más viejo); antes del primer día, el primero guardado; después del último, el último.
   assert.deepEqual(juntos.preventa, [1, 1, 9, 2, 2, 9, 3, 3]);
 });
+
+test('días armados con SAP: marcados con 0, o sin marca y después del último día del Excel de la jefa', async () => {
+  const { diasArmadosConSap } = await import('../src/shared/inventario.ts');
+  // 1 y 2 sin marca (cargas viejas), 3 del Excel, 4 de SAP (0), 5 sin marca (SAP de antes de la marca).
+  assert.deepEqual([...diasArmadosConSap({ fecha: [1, 2, 3, 3, 4, 5], deExcel: [null, null, 1, 1, 0, null] })].sort(), [4, 5]);
+  // Un día que ya trae filas del Excel no es de SAP.
+  assert.deepEqual([...diasArmadosConSap({ fecha: [3, 3], deExcel: [1, 0] })], []);
+  // Si ningún día viene del Excel, los que no tienen marca son cargas viejas: no se tocan.
+  assert.deepEqual([...diasArmadosConSap({ fecha: [1, 2], deExcel: undefined })], []);
+  assert.deepEqual([...diasArmadosConSap({ fecha: [1, 2], deExcel: [0, null] })], [1]);
+});
+
+test('la segunda tabla de Ocupación guarda su capacidad (pegada a mano) y llega a la fila', () => {
+  assert.ok(ESQUEMA_INVENTARIO.filas.includes('hojaCapacidad' as never));
+  const columnas = { tipo: 'inventario', version: 1, fecha: [10], cd: [0], cds: ['Cúcuta'], centro: [0], centros: ['AV51'], material: [0], materiales: ['1|x'],
+    canal: [0], canales: [''], categoria: [0], categorias: [''], empaque: [0], empaques: [''], portafolio: [0], portafolios: [''],
+    piso: [1], calidad: [0], bloqueado: [0], transitos: [0], frc: [0], tms: [0], tmsD1: [0], so: [0], noShow: [0], soMtd: [0], noShowMtd: [0], unidades: [0], capacidad: [38445.26],
+    safety: [null], maximo: [null], hojaPiso: [31767.93], hojaDescargaT1: [null], hojaDescargaT1D1: [null], hojaNoShow: [null], hojaNoShowD1: [null], hojaInventario: [null], hojaCapacidad: [40000] } as unknown as ColumnasInventario;
+  assert.equal(validarColumnasInventario(columnas), null);
+  const [f] = filasInventario(columnas);
+  assert.equal(f.capacidad, 38445.26);
+  assert.equal(f.hojaPiso?.capacidad, 40000);
+  assert.equal(f.hojaPiso?.piso, 31767.93);
+});
+
+test('capacidades de la hoja «Ocupación»: solo la primera tabla; la segunda (pegada a mano) no la pisa', () => {
+  const compartidos = textosCompartidos('<sst><si><t>CD</t></si><si><t>Capacidad</t></si><si><t>% Ocupación</t></si><si><t>Cúcuta</t></si><si><t xml:space="preserve"> Regional</t></si><si><t>Descarga T1</t></si></sst>');
+  const hoja = `<worksheet><sheetData>
+    <row r="13"><c r="A13" t="s"><v>0</v></c><c r="J13" t="s"><v>1</v></c><c r="K13" t="s"><v>2</v></c></row>
+    <row r="14"><c r="A14" t="s"><v>3</v></c><c r="J14"><f>VLOOKUP(A14,[1]Capacidades!$C:$F,4,0)</f><v>38445.259647140949</v></c></row>
+    <row r="15"><c r="A15" t="s"><v>4</v></c><c r="J15"><v>316814.2</v></c></row>
+    <row r="40"><c r="A40" t="s"><v>0</v></c><c r="E40" t="s"><v>5</v></c><c r="J40" t="s"><v>1</v></c><c r="K40" t="s"><v>2</v></c></row>
+    <row r="41"><c r="A41" t="s"><v>3</v></c><c r="J41"><v>40000</v></c></row></sheetData></worksheet>`;
+  // Termina en «Regional» (que no es un CD); la segunda tabla tiene a Cúcuta en 40.000 y no cuenta.
+  assert.deepEqual([...capacidadesDeHoja(hoja, compartidos)], [['cucuta', 38445.259647140949]]);
+});

@@ -35,8 +35,10 @@ async function traer(): Promise<{ version: number; lista: ListaSkuPendientes }> 
   const cuerpo = await r.json().catch(() => ({}));
   if (!r.ok) throw new Error(cuerpo.error || 'No se pudo traer la lista de SKU pendientes.');
   const hoja = ((cuerpo.hojas ?? []) as { id: string; version: number; datos: unknown }[]).find(x => x.id === ID_SKU_PENDIENTES);
-  conocida = { version: hoja ? Number(hoja.version) || 0 : 0, lista: leerListaPendientes(hoja?.datos) };
-  return conocida;
+  const traida = { version: hoja ? Number(hoja.version) || 0 : 0, lista: leerListaPendientes(hoja?.datos) };
+  // Un pedido que llega tarde no deja una lista más vieja que la que ya se conoce (p. ej. la recién guardada).
+  if (!conocida || traida.version >= conocida.version) conocida = traida;
+  return traida;
 }
 /** Trae la lista del servidor. */
 export async function pedirPendientes(): Promise<ListaSkuPendientes> {
@@ -90,9 +92,11 @@ export function marcaPendiente(): HTMLElement {
 /** Base Datos con la que se arma el formulario (sus opciones) y se ve qué ya está en la hoja Fuente. */
 let fuente: { version: string; catalogo: CatalogoFuente; materiales: { has(material: string): boolean } } | null = null;
 let sinBase = '';
-const borradores = new Map<string, BorradorFuente>();
+/** Lo que se va llenando de cada producto y de qué versión del pendiente salió (si el pendiente cambia, se rehace). */
+const borradores = new Map<string, { borrador: BorradorFuente; ultima: string }>();
 const errores = new Map<string, string>();
-let guardando = '';
+/** El producto que se está guardando y qué se hace con él. */
+let guardando: { material: string; accion: 'registrar' | 'quitar' } | null = null;
 let listo: { texto: string; tipo: 'ok' | 'aviso' } | null = null;
 
 /** Trae la lista y Base Datos (la vigente). Los productos que ya están en la hoja Fuente salen de la lista. */
@@ -130,13 +134,14 @@ const deDonde = (x: SkuPendiente) => [
 export function pintarPendientes(foco?: string) {
   const destino = porId('cdPen'), estado = porId('cdPenEstado');
   const lista = conocida?.lista.pendientes ?? [];
-  estado.textContent = listo?.texto ?? '';
+  if (estado.textContent !== (listo?.texto ?? '')) estado.textContent = listo?.texto ?? '';
   estado.dataset.tipo = listo?.tipo ?? '';
   porId('cdPenS').textContent = lista.length
     ? `${plural(lista.length, 'producto', 'productos')} de SAP que no ${lista.length > 1 ? 'están' : 'está'} en Base Datos y se ${lista.length > 1 ? 'dejaron' : 'dejó'} para después. Mientras no se registren, no se montan en el inventario (como en el Excel).`
     : 'Los productos de SAP que no están en Base Datos y se dejan para después con «Guardar después».';
   if (!lista.length) {
     destino.replaceChildren(crear('p', 'cd-pen-vacio', 'No hay SKU pendientes. Si al subir el inventario de SAP sale un producto que no está en Base Datos y aún no sabes sus datos, ábrelo con «Registrar» y pulsa «Guardar después»: queda aquí para completarlo luego.'));
+    if (foco) document.getElementById(foco)?.focus();
     return;
   }
   const ul = crear('ul', 'cd-alta-lista cd-pen-lista');
@@ -150,12 +155,12 @@ export function pintarPendientes(foco?: string) {
     li.append(cabeza);
     if (fuente) {
       let b = borradores.get(k);
-      if (!b) { b = borradorFuente(x.material, x.descripcion, fuente.catalogo, x.datos); borradores.set(k, b); }
-      const borrador = b;
+      if (!b || b.ultima !== x.ultima) { b = { borrador: borradorFuente(x.material, x.descripcion, fuente.catalogo, x.datos), ultima: x.ultima }; borradores.set(k, b); }
+      const borrador = b.borrador;
       const f = crear('div', 'cd-alta-form');
       f.setAttribute('role', 'group');
       f.setAttribute('aria-label', `Registrar ${x.material} en Base Datos`);
-      f.append(...camposFuente(borrador, fuente.catalogo, { prefijo: id, deshabilitado: guardando !== '', rehacer: pintarPendientes }));
+      f.append(...camposFuente(borrador, fuente.catalogo, { prefijo: id, deshabilitado: guardando !== null, rehacer: pintarPendientes }));
       const error = errores.get(k);
       if (error) {
         const p = crear('p', 'wip-rev-nota cd-alta-error', error);
@@ -163,11 +168,12 @@ export function pintarPendientes(foco?: string) {
         f.append(p);
       }
       const acciones = crear('div', 'cd-alta-acciones');
-      const quitar = crear('button', 'pv-btn fm-btn-sec', 'Quitar de la lista');
-      quitar.type = 'button'; quitar.id = `${id}Quitar`; quitar.disabled = guardando !== '';
+      const ahora = guardando?.material === k ? guardando.accion : null;
+      const quitar = crear('button', 'pv-btn fm-btn-sec', ahora === 'quitar' ? 'Quitando…' : 'Quitar de la lista');
+      quitar.type = 'button'; quitar.id = `${id}Quitar`; quitar.disabled = guardando !== null;
       quitar.addEventListener('click', () => void quitarUno(x));
-      const guardar = crear('button', 'pv-btn pv-btn-primary', guardando === k ? 'Guardando…' : 'Guardar en Base Datos');
-      guardar.type = 'button'; guardar.id = `${id}Guardar`; guardar.disabled = guardando !== '';
+      const guardar = crear('button', 'pv-btn pv-btn-primary', ahora === 'registrar' ? 'Guardando…' : 'Guardar en Base Datos');
+      guardar.type = 'button'; guardar.id = `${id}Guardar`; guardar.disabled = guardando !== null;
       guardar.addEventListener('click', () => void registrar(x, borrador));
       acciones.append(quitar, guardar);
       f.append(acciones);
@@ -192,7 +198,7 @@ async function registrar(x: SkuPendiente, borrador: BorradorFuente) {
   const alta = { ...borrador, material: x.material, descripcion: x.descripcion };
   const problemas = problemasAlta(alta);
   if (problemas.length) { errores.set(k, `Falta: ${problemas.join('; ')}.`); pintarPendientes(`${id}Error`); return; }
-  guardando = k; errores.delete(k); listo = null;
+  guardando = { material: k, accion: 'registrar' }; errores.delete(k); listo = null;
   pintarPendientes();
   let foco = 'cdPenEstado';
   try {
@@ -207,7 +213,7 @@ async function registrar(x: SkuPendiente, borrador: BorradorFuente) {
     errores.set(k, `No se guardó en Base Datos: ${textoError(e)}`);
     foco = `${id}Error`;
   } finally {
-    guardando = '';
+    guardando = null;
   }
   pintarPendientes(foco);
 }
@@ -217,7 +223,7 @@ async function quitarUno(x: SkuPendiente) {
   if (guardando) return;
   if (!confirm(`¿Quitar ${etiqueta(x)} de los SKU pendientes? No se registra en Base Datos; si SAP lo vuelve a traer, saldrá otra vez en la revisión.`)) return;
   const k = normal(x.material), id = idDe(x.material);
-  guardando = k; errores.delete(k); listo = null;
+  guardando = { material: k, accion: 'quitar' }; errores.delete(k); listo = null;
   pintarPendientes();
   let foco = 'cdPenEstado';
   try {
@@ -228,7 +234,7 @@ async function quitarUno(x: SkuPendiente) {
     errores.set(k, `No se quitó de la lista: ${textoError(e)}`);
     foco = `${id}Error`;
   } finally {
-    guardando = '';
+    guardando = null;
   }
   pintarPendientes(foco);
 }

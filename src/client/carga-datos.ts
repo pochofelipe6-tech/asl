@@ -11,7 +11,7 @@ import * as XLSX from 'xlsx';
 import { porId } from './dom';
 import { diaDeIso, isoDeDia } from '../shared/t1';
 import { diaDelNombre } from '../shared/fecha-nombre';
-import { CDS_PLANTA, calcularInventario, filasInventario, inventarioDeDias } from '../shared/inventario';
+import { CDS_PLANTA, calcularInventario, diasArmadosConSap, filasInventario, inventarioDeDias } from '../shared/inventario';
 import type { ColumnasInventario, FilaInventario, LecturaInventario } from '../shared/inventario';
 import { transitosDeDias } from '../shared/transitos';
 import type { ColumnasTransitos } from '../shared/transitos';
@@ -37,7 +37,7 @@ import type { NuevoPendiente } from '../shared/sku-pendientes';
 import { alGuardarBaseDatos, comprimir, subirAltasFuente } from './alta-base-datos';
 import { borradorFuente, camposFuente, datosDeBorrador } from './formulario-fuente';
 import type { BorradorFuente } from './formulario-fuente';
-import { dejarParaDespues, marcaPendiente, pedirPendientes, pendienteDe, quitarDePendientes } from './sku-pendientes';
+import { dejarParaDespues, marcaPendiente, pedirPendientes, pendienteDe, pendientesConocidos, quitarDePendientes } from './sku-pendientes';
 import type { MensajeWorkerInventario, PedidoWorkerInventario } from './inventario-worker';
 import { columnasViajes, columnasVttp, llaveViaje, mantenidosDeData, transitosDelDia, viajesPorDia } from '../shared/viajes';
 import type { ColumnasViajes, ColumnasVttp, FilaVttp, Viaje, ViajeDelDia } from '../shared/viajes';
@@ -494,7 +494,11 @@ function revisar(nombre: string, lectura: LecturaExcelInventario, guardadosTodos
   const cdsArchivo = [...new Set(lectura.columnas.cds)].sort(porTexto);
   const min = Math.min(todos.at(-1)!, todosTr.at(-1) ?? Infinity, todosPl.at(-1) ?? Infinity), max = Math.max(todos[0], todosTr[0] ?? -Infinity, todosPl[0] ?? -Infinity);
   const v = { desde: min, hasta: max, soloNuevos: guardados.size > 0 || guardadosTodos.transitos.size > 0 || guardadosTodos.tablas.size > 0, ver: todos[0] };
-  const elegidos = () => todos.filter(d => d >= v.desde && d <= v.hasta && (!v.soloNuevos || !guardados.has(d)));
+  // Los días que la app armó con el ZEXI de SAP se reemplazan con los de este Excel aunque esté marcado «solo nuevos»:
+  // así quedan con los números de la jefa tal cual (Tránsitos y TMS enteros o con decimales, como ella los pegó, la
+  // capacidad de su hoja Ocupación y su segunda tabla).
+  const deSap = guardadosTodos.columnas ? diasArmadosConSap(guardadosTodos.columnas) : new Set<number>();
+  const elegidos = () => todos.filter(d => d >= v.desde && d <= v.hasta && (!v.soloNuevos || !guardados.has(d) || deSap.has(d)));
   const elegidosTr = () => todosTr.filter(d => d >= v.desde && d <= v.hasta && (!v.soloNuevos || !guardadosTodos.transitos.has(d)));
   const elegidosPl = () => todosPl.filter(d => d >= v.desde && d <= v.hasta && (!v.soloNuevos || !guardadosTodos.plantas.has(d)));
   const registrosPlDe = (dias: readonly number[]) => { const s = new Set(dias); return pl ? pl.columnas.fecha.reduce((n, d) => n + (s.has(d) ? 1 : 0), 0) : 0; };
@@ -543,7 +547,7 @@ function revisar(nombre: string, lectura: LecturaExcelInventario, guardadosTodos
     const casilla = crear('input');
     casilla.type = 'checkbox'; casilla.id = 'cdRevNuevos'; casilla.checked = v.soloNuevos;
     casilla.addEventListener('change', () => { v.soloNuevos = casilla.checked; pintar(); porId('cdRevNuevos').focus(); });
-    marca.append(casilla, 'Solo días que aún no tienen datos (no reemplazar lo guardado)');
+    marca.append(casilla, 'Solo días que aún no tienen datos (no reemplazar lo guardado; los días que la app armó con SAP sí se reemplazan, para que queden como este Excel)');
 
     const delArchivo = crear('p', 'wip-rev-rango');
     delArchivo.append(crear('b', undefined, 'En el archivo: '), `inventario del ${fecha(todos.at(-1)!)} al ${fecha(todos[0])} · ${plural(todos.length, 'día', 'días')} · ${plural(lectura.filas, 'registro', 'registros')} de la Regional Norte en ${plural(cdsArchivo.length, 'CD', 'CD')}`
@@ -551,12 +555,12 @@ function revisar(nombre: string, lectura: LecturaExcelInventario, guardadosTodos
       + (tb ? `; ${plural(tb.tablas.length, 'tabla', 'tablas')} más de la hoja Tránsitos (${tb.tablas.map(t => t.nombre).join(', ')})` : '')
       + (pl ? `; plantas del ${fecha(todosPl.at(-1)!)} al ${fecha(todosPl[0])} · ${plural(pl.filas, 'registro', 'registros')} (${pl.columnas.cds.join(', ')})` : '') + '.');
     const seleccion = crear('p', 'wip-rev-rango wip-rev-seleccion');
-    const parte = (que: string, lista: readonly number[], ya: ReadonlySet<number>, registros: number) => {
-      const nuevos = lista.filter(d => !ya.has(d)).length, reemplazan = lista.length - nuevos;
-      return `${que}: ${plural(lista.length, 'día', 'días')} (${plural(registros, 'registro', 'registros')}${lista.length ? `; ${[nuevos ? plural(nuevos, 'nuevo', 'nuevos') : '', reemplazan ? plural(reemplazan, 'reemplaza lo guardado', 'reemplazan lo guardado') : ''].filter(Boolean).join(', ')}` : ''})`;
+    const parte = (que: string, lista: readonly number[], ya: ReadonlySet<number>, registros: number, armados: ReadonlySet<number> = new Set()) => {
+      const nuevos = lista.filter(d => !ya.has(d)).length, sap = lista.filter(d => ya.has(d) && armados.has(d)).length, reemplazan = lista.length - nuevos - sap;
+      return `${que}: ${plural(lista.length, 'día', 'días')} (${plural(registros, 'registro', 'registros')}${lista.length ? `; ${[nuevos ? plural(nuevos, 'nuevo', 'nuevos') : '', sap ? plural(sap, 'reemplaza lo que la app armó con SAP', 'reemplazan lo que la app armó con SAP') : '', reemplazan ? plural(reemplazan, 'reemplaza lo guardado', 'reemplazan lo guardado') : ''].filter(Boolean).join(', ')}` : ''})`;
     };
     if (dias.length || diasTr.length || diasTb.length || diasPl.length) {
-      seleccion.append(crear('b', undefined, 'Se guarda: '), [parte('inventario', dias, guardados, registrosDe(dias)), tr ? parte('tránsitos', diasTr, guardadosTodos.transitos, registrosTrDe(diasTr)) : '', tb ? `tablas de la hoja Tránsitos: ${plural(registrosTbDe(diasTb), 'fila', 'filas')}` : '', pl ? parte('plantas', diasPl, guardadosTodos.plantas, registrosPlDe(diasPl)) : ''].filter(Boolean).join(' · ') + '. Los demás días no se tocan.');
+      seleccion.append(crear('b', undefined, 'Se guarda: '), [parte('inventario', dias, guardados, registrosDe(dias), deSap), tr ? parte('tránsitos', diasTr, guardadosTodos.transitos, registrosTrDe(diasTr)) : '', tb ? `tablas de la hoja Tránsitos: ${plural(registrosTbDe(diasTb), 'fila', 'filas')}` : '', pl ? parte('plantas', diasPl, guardadosTodos.plantas, registrosPlDe(diasPl)) : ''].filter(Boolean).join(' · ') + '. Los demás días no se tocan.');
     } else {
       seleccion.dataset.tipo = 'aviso';
       seleccion.textContent = v.soloNuevos ? 'Con esta selección no se guarda nada: todos esos días ya tienen datos. Desmarca «Solo días que aún no tienen datos» para actualizarlos.' : 'Con esta selección no se guarda ningún día.';
@@ -568,7 +572,7 @@ function revisar(nombre: string, lectura: LecturaExcelInventario, guardadosTodos
       const campo = crear('label', 't1-campo');
       const elegir = crear('select');
       elegir.id = 'cdRevVer';
-      for (const d of dias) { const o = crear('option', undefined, `${fechaLarga(d)}${guardados.has(d) ? ' · reemplaza' : ' · nuevo'}`); o.value = String(d); elegir.append(o); }
+      for (const d of dias) { const o = crear('option', undefined, `${fechaLarga(d)}${!guardados.has(d) ? ' · nuevo' : deSap.has(d) ? ' · reemplaza lo armado con SAP' : ' · reemplaza'}`); o.value = String(d); elegir.append(o); }
       elegir.value = String(v.ver);
       elegir.addEventListener('change', () => { v.ver = Number(elegir.value); pintar(); porId('cdRevVer').focus(); });
       campo.append(crear('span', 't1-etiqueta', 'Ver la ocupación de un día'), elegir);
@@ -1324,7 +1328,7 @@ async function revisarSap(nombre: string, sap: LecturaSap, guardados: Guardados,
       fila.append(campo, crear('p', 'wip-rev-nota', 'Así queda la hoja «Ocupación» con este inventario.'));
       cuerpoDialogo.append(fila, tablaOcupacion(filasInventario(inventarioDeDias(c.lectura.columnas, new Set([v.ver]))), v.ver, cds));
     }
-    botonGuardar.disabled = !dias.length || altas.guardando;
+    botonGuardar.disabled = !dias.length || altas.guardando || altas.guardandoDespues;
     textoGuardar.textContent = !dias.length ? 'No hay días para guardar' : dias.length === 1 ? `Guardar el ${fecha(dias[0])}` : `Guardar ${plural(dias.length, 'día', 'días')}`;
   }
   elegirDias = () => {
@@ -1366,13 +1370,15 @@ interface AltasSap {
   agregados: string[];
   /** Los productos que se dejaron para después (en «SKU pendientes») en esta revisión. */
   despues: string[];
+  /** Los productos cuyo formulario se armó sin conocer aún la lista de pendientes (al guardarlos para después, se une con lo de antes). */
+  sinLista: Set<string>;
   /** Si ya se pidió la lista de SKU pendientes (para marcar los que ya están en ella). */
   pidioPendientes: boolean;
   /** Si está abierta la lista de los productos que no parecen cerveza ni malta. */
   verOtros: boolean;
   calculado: { base: ColumnasBaseDatos; catalogo: CatalogoFuente; sinFuente: SinFuente[]; parecen: Set<string> } | null;
 }
-const altasNuevas = (): AltasSap => ({ abierto: null, borradores: new Map(), error: '', guardando: false, guardandoDespues: false, agregados: [], despues: [], pidioPendientes: false, verOtros: false, calculado: null });
+const altasNuevas = (): AltasSap => ({ abierto: null, borradores: new Map(), error: '', guardando: false, guardandoDespues: false, agregados: [], despues: [], sinLista: new Set(), pidioPendientes: false, verOtros: false, calculado: null });
 const textoAgregados = (agregados: readonly string[]) => (agregados.length
   ? ` ${agregados.length > 1 ? 'Se agregaron' : 'Se agregó'} a Base Datos (hoja Fuente): ${agregados.join(', ')}; agréga${agregados.length > 1 ? 'los' : 'lo'} también al Excel «Base Datos» de SharePoint.` : '');
 const textoDespues = (despues: readonly string[]) => (despues.length
@@ -1382,6 +1388,8 @@ const textoDespues = (despues: readonly string[]) => (despues.length
 let altasDeLaSubida: string[] = [];
 /** Los productos dejados para después durante la subida en curso (para el mensaje final). */
 let despuesDeLaSubida: string[] = [];
+/** Los que no se pudieron dejar para después (el aviso sale al final aunque la ventana ya se haya cerrado). */
+let fallosDeLaSubida: string[] = [];
 /** El registro en Base Datos en curso: la subida lo espera antes de terminar (y de pasar al siguiente archivo). */
 let guardandoBase: Promise<void> = Promise.resolve();
 /** Lo mismo con el guardado en «SKU pendientes». */
@@ -1484,6 +1492,7 @@ function seccionSinFuente(filas: readonly FilaSap[], guardados: Guardados, estad
     if (!b) {
       // Si ya estaba en «SKU pendientes» con algo llenado, se parte de eso.
       b = borradorFuente(x.material, x.descripcion, catalogo, pendienteDe(x.material)?.datos);
+      if (!pendientesConocidos()) estado.sinLista.add(x.material);
       estado.borradores.set(x.material, b);
     }
     const borrador = b;
@@ -1504,8 +1513,9 @@ function seccionSinFuente(filas: readonly FilaSap[], guardados: Guardados, estad
       const revision = elegirDias;
       const sigue = () => dialogo.open && elegirDias === revision;
       const etiqueta = `${x.material}${x.descripcion ? ` (${x.descripcion})` : ''}`;
-      const nuevo: NuevoPendiente = { material: x.material, descripcion: x.descripcion, datos: datosDeBorrador(borrador), filas: x.filas, ...origen() };
+      const nuevo: NuevoPendiente = { material: x.material, descripcion: x.descripcion, datos: datosDeBorrador(borrador), filas: x.filas, ...origen(), unir: estado.sinLista.has(x.material) };
       estado.guardandoDespues = true; estado.error = '';
+      botonGuardar.disabled = true;
       rehacer();
       guardandoPendiente = (async () => {
         try {
@@ -1519,8 +1529,9 @@ function seccionSinFuente(filas: readonly FilaSap[], guardados: Guardados, estad
           document.getElementById('cdAltaDespuesListo')?.focus();
         } catch (e) {
           estado.guardandoDespues = false;
-          if (!sigue()) return;
-          estado.error = `No se guardó en «SKU pendientes»: ${e instanceof TypeError ? SIN_CONEXION : (e as Error).message}`;
+          const motivo = e instanceof TypeError ? SIN_CONEXION : (e as Error).message;
+          if (!sigue()) { fallosDeLaSubida.push(`${etiqueta}: ${motivo}`); return; }
+          estado.error = `No se guardó en «SKU pendientes»: ${motivo}`;
           alCambiar(false);
           document.getElementById('cdAltaError')?.focus();
         }
@@ -1661,7 +1672,7 @@ async function revisarPlantasSap(nombre: string, sap: LecturaSap, guardados: Gua
     if (c.sinFuente.length) punto(textoSinFuente(c.sinFuente));
     if (c.conversion.sinFactor) punto(`${plural(c.conversion.sinFactor, 'fila sin CC queda', 'filas sin CC quedan')} en 0 HL (en el Excel saldrían con #N/D).`, true);
     cuerpoDialogo.append(zona, ...(seccion ? [seccion] : []), crear('p', 'cd-rev-subtitulo', 'De dónde sale cada columna de la hoja ZEXI del 2.1'), lista);
-    botonGuardar.disabled = altas.guardando;
+    botonGuardar.disabled = altas.guardando || altas.guardandoDespues;
     textoGuardar.textContent = `Guardar el ${fecha(v.dia)}`;
   }
   elegirDias = () => ({
@@ -1909,6 +1920,7 @@ async function subir(archivo: File | undefined): Promise<ResultadoSubida | null>
   subiendo = true;
   altasDeLaSubida = [];
   despuesDeLaSubida = [];
+  fallosDeLaSubida = [];
   pintarFormatos();
   const boton = pedido;
   let problema = '', listo = '', faltante = '', cancelado = false;
@@ -1978,7 +1990,8 @@ async function subir(archivo: File | undefined): Promise<ResultadoSubida | null>
     entradaArchivo.value = '';
   }
   await Promise.all([guardandoBase, guardandoPendiente]);
-  const enBase = textoAgregados(altasDeLaSubida), enPendientes = textoDespues(despuesDeLaSubida);
+  const enBase = textoAgregados(altasDeLaSubida), enPendientes = textoDespues(despuesDeLaSubida)
+    + (fallosDeLaSubida.length ? ` No ${fallosDeLaSubida.length > 1 ? 'quedaron' : 'quedó'} en «SKU pendientes» (vuelve a subir el archivo para dejar${fallosDeLaSubida.length > 1 ? 'los' : 'lo'} para después): ${fallosDeLaSubida.join('; ')}.` : '');
   await refrescar();
   if (!cancelado || enBase) recargarVistas(problema || cancelado ? null : verDia);
   return problema ? { texto: `No se guardó ${archivo.name}: ${problema}${enBase}${enPendientes}`, tipo: 'error' }

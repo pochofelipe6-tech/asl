@@ -1716,9 +1716,15 @@ function rutasHojasManuales(pool, sesion) {
           `insert into public.t1_hojas_manuales (id, datos, version, usuario_id, usuario_nombre) values ($1, $2::jsonb, $3, $4, $5)
            on conflict (id) do update set datos = excluded.datos, version = excluded.version, usuario_id = excluded.usuario_id,
              usuario_nombre = excluded.usuario_nombre, actualizado_en = now()
+           where public.t1_hojas_manuales.version = $6
            returning version, usuario_nombre, actualizado_en`,
-          [id, texto2, actual + 1, usuario.sub, usuario.nombre]
+          [id, texto2, actual + 1, usuario.sub, usuario.nombre, actual]
         );
+        if (!r.rows[0]) {
+          await client.query("rollback");
+          res.status(409).json({ error: "Alguien guard\xF3 esta hoja mientras la editabas. Se recarg\xF3 con su cambio: vuelve a hacer el tuyo.", version: actual + 1 });
+          return;
+        }
         await client.query("commit");
         res.json(r.rows[0]);
       } catch (error) {
@@ -1796,7 +1802,7 @@ var MAX_FILAS_INVENTARIO = 8e5;
 var NUMEROS = ["piso", "calidad", "bloqueado", "transitos", "frc", "tms", "tmsD1", "so", "noShow", "soMtd", "noShowMtd", "unidades", "capacidad"];
 var OPCIONALES = ["safety", "maximo"];
 var DATOS_OCUPACION = ["inventarioFiscal", "preventaRegional"];
-var DATOS_PISO = ["hojaPiso", "hojaDescargaT1", "hojaDescargaT1D1", "hojaNoShow", "hojaNoShowD1", "hojaInventario"];
+var DATOS_PISO = ["hojaPiso", "hojaDescargaT1", "hojaDescargaT1D1", "hojaNoShow", "hojaNoShowD1", "hojaInventario", "hojaCapacidad"];
 var DATOS_DIA = [...DATOS_PISO, "hojaTransitos"];
 var MARCAS = ["deExcel"];
 var INDICES = { cd: "cds", centro: "centros", material: "materiales", canal: "canales", categoria: "categorias", empaque: "empaques", portafolio: "portafolios" };

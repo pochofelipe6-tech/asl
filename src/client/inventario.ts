@@ -282,6 +282,7 @@ function tablaPiso(r: ResultadoInventario, porCd: readonly OcupacionCd[]): HTMLT
   const s = { piso: 0, d1: 0, d2: 0, ns: 0, cap: 0, nsd: 0 };
   const delExcel = new Map<string, NonNullable<FilaInventario['hojaPiso']>>();
   for (const f of fuenteInventario.porFecha.get(r.dia) ?? []) if (f.hojaPiso && !delExcel.has(f.cd)) delExcel.set(f.cd, f.hojaPiso);
+  avisoPiso(r.dia, porCd.map(o => o.cd), delExcel);
   for (const o of porCd) {
     const tr = cuerpo.insertRow();
     const x = delExcel.get(o.cd);
@@ -294,14 +295,16 @@ function tablaPiso(r: ResultadoInventario, porCd: readonly OcupacionCd[]): HTMLT
     celda(tr, entrada(`d1|${o.cd}`, 'd1', v.descargaT1, `Descarga T1 de ${o.cd}`, x => ponerValor(r.dia, o.cd, 'descargaT1', x)), 'oc-escribir');
     celda(tr, entrada(`d2|${o.cd}`, 'd2', v.descargaT1D1, `Descarga T1 D+1 de ${o.cd}`, x => ponerValor(r.dia, o.cd, 'descargaT1D1', x)), 'oc-escribir');
     celda(tr, entrada(`ns|${o.cd}`, 'ns', v.noShow, `No Show de ${o.cd}`, x => ponerValor(r.dia, o.cd, 'noShow', x)), 'oc-escribir');
-    celda(tr, num(o.capacidad));
-    const ocup = o.capacidad ? piso / o.capacidad : null;
-    const conDescargas = o.capacidad ? (piso + d1 + d2 - ns) / o.capacidad : null;
+    // La capacidad de esta tabla también se pega a mano en el Excel: si el reporte la trae, va la suya.
+    const capacidad = x?.capacidad ?? o.capacidad;
+    celda(tr, num(capacidad));
+    const ocup = capacidad ? piso / capacidad : null;
+    const conDescargas = capacidad ? (piso + d1 + d2 - ns) / capacidad : null;
     celda(tr, conLuz(ocup, LIMITES_OCUPACION_PISO), 'oc-negrita');
     celda(tr, conLuz(conDescargas, LIMITES_OCUPACION_PISO), 'oc-negrita');
     celda(tr, entrada(`nsd|${o.cd}`, 'nsd', v.noShowD1, `No Show TMS D+1 de ${o.cd}`, x => ponerValor(r.dia, o.cd, 'noShowD1', x)), 'oc-escribir');
     celdaInventario(celda(tr, '', 'oc-inv'), o.cd, '2', x?.inventario ?? o.inventarioFiscal);
-    s.piso += piso; s.d1 += d1; s.d2 += d2; s.ns += ns; s.cap += o.capacidad; s.nsd += nsd;
+    s.piso += piso; s.d1 += d1; s.d2 += d2; s.ns += ns; s.cap += capacidad; s.nsd += nsd;
   }
   const pie = t.createTFoot().insertRow();
   celda(pie, 'Regional', 'oc-cd', true);
@@ -311,6 +314,40 @@ function tablaPiso(r: ResultadoInventario, porCd: readonly OcupacionCd[]): HTMLT
   celda(pie, num(s.nsd), 'oc-pie-negro');
   celda(pie, '', 'oc-sin-borde');
   return t;
+}
+
+/**
+ * El PT Piso de la segunda tabla se pega a mano en el Excel y a veces se queda de otro día. Si lo que trae el reporte
+ * suma lo mismo que el Total HL o el PT Piso de un día anterior (de esos mismos CD), se avisa encima de la tabla: la
+ * tabla se sigue mostrando como en el Excel. Se calcula una vez por día y por datos cargados.
+ */
+let pisoPegado: { fuente: Fuente; dia: number; texto: string } | null = null;
+function avisoPiso(dia: number, cds: readonly string[], delExcel: ReadonlyMap<string, NonNullable<FilaInventario['hojaPiso']>>) {
+  const caja = porId('ocAvisoPiso');
+  if (pisoPegado?.fuente !== fuenteInventario || pisoPegado.dia !== dia) {
+    let texto = '';
+    const pegados = cds.map(cd => delExcel.get(cd)?.piso).filter((x): x is number => typeof x === 'number');
+    if (pegados.length) {
+      const pegado = pegados.reduce((a, b) => a + b, 0);
+      const enTabla = new Set(cds.filter(cd => typeof delExcel.get(cd)?.piso === 'number'));
+      const sumas = (d: number) => {
+        let piso = 0, total = 0;
+        for (const f of fuenteInventario.porFecha.get(d) ?? []) if (enTabla.has(f.cd)) { piso += f.piso; total += f.total; }
+        return { piso, total };
+      };
+      const propio = sumas(dia);
+      if (Math.abs(propio.piso - pegado) > 1 && Math.abs(propio.total - pegado) > 1) {
+        const otro = [...fuenteInventario.dias].reverse().filter(d => d < dia).map(d => ({ d, ...sumas(d) }))
+          .find(x => Math.abs(x.total - pegado) <= 1 || Math.abs(x.piso - pegado) <= 1);
+        texto = otro
+          ? `Ojo: en el Excel, el PT Piso de esta tabla no es del ${fecha(dia)}: es el ${Math.abs(otro.total - pegado) <= 1 ? 'Total HL' : 'PT Piso'} del ${fecha(otro.d)} (esta tabla se pega a mano y no se ha vuelto a pegar). Aquí se muestra igual que en el Excel.`
+          : `Ojo: en el Excel, el PT Piso de esta tabla no cuadra con el inventario del ${fecha(dia)} (esta tabla se pega a mano). Aquí se muestra igual que en el Excel.`;
+      }
+    }
+    pisoPegado = { fuente: fuenteInventario, dia, texto };
+  }
+  caja.textContent = pisoPegado.texto;
+  caja.hidden = !pisoPegado.texto;
 }
 
 /** Tabla CD | HL de la derecha de la hoja: todos los CD con las plantas, de mayor a menor; los 3 más pequeños en amarillo claro. */
@@ -337,6 +374,7 @@ function pintarOcupacion(r: ResultadoInventario) {
   const porCd = [...r.ocupacion.porCd].sort((a, b) => ordenOcupacion(a.cd, b.cd));
   if (!porCd.length) {
     for (const id of ['ocTabla1', 'ocTabla2', 'ocRanking']) porId(id).replaceChildren(vacio());
+    porId('ocAvisoPiso').hidden = true;
   } else {
     porId('ocTabla1').replaceChildren(tablaOcupacion(r, porCd));
     porId('ocTabla2').replaceChildren(tablaPiso(r, porCd));

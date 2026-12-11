@@ -146,6 +146,8 @@ html:not([data-tema="claro"]) .oc-tabla td.oc-inv:not(.oc-inv-pasado,.oc-inv-hoy
 .oc-reglas .oc-un-dia{background:#ff0;color:#111;font-weight:700}
 .oc-reglas .oc-tres-dias{background:#e2efda;color:#111;font-weight:700}
 .oc-nota{margin:0;color:var(--t1-suave);font-size:12.5px;line-height:1.45;max-width:110ch}
+.oc-aviso-piso{margin:0 0 8px;padding:8px 12px;border:1px solid #ffd10080;border-left:4px solid var(--cc-amarillo,#ffd100);border-radius:10px;background:var(--t1-suave-amarillo,#fff8d6);color:var(--t1-texto);font-size:12.5px;line-height:1.45;max-width:110ch}
+.oc-aviso-piso[hidden]{display:none}
 /* Celdas compactas como las del Excel: las entradas no agrandan la fila ni la columna. */
 .oc-tabla :is(td,th):has(.oc-entrada){height:20px;padding-block:0}
 .oc-tabla input.oc-entrada{display:block;width:78px;min-width:0;height:20px;min-height:0;margin:0;padding:0 4px;line-height:20px;box-shadow:none}

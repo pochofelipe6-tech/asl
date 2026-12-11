@@ -95,12 +95,20 @@ export function rutasHojasManuales(pool: pg.Pool | null, sesion: (req: Request) 
           await client.query(
             `delete from public.t1_hojas_manuales_historial where hoja_id = $1 and version <= $2`, [id, actual - HISTORIAL]);
         }
+        // Solo sobre la versión que se editó: si la hoja era nueva y otro la creó en ese instante (el «for update» no
+        // tenía fila que bloquear), no se pisa lo suyo.
         const r = await client.query(
           `insert into public.t1_hojas_manuales (id, datos, version, usuario_id, usuario_nombre) values ($1, $2::jsonb, $3, $4, $5)
            on conflict (id) do update set datos = excluded.datos, version = excluded.version, usuario_id = excluded.usuario_id,
              usuario_nombre = excluded.usuario_nombre, actualizado_en = now()
+           where public.t1_hojas_manuales.version = $6
            returning version, usuario_nombre, actualizado_en`,
-          [id, texto, actual + 1, usuario.sub, usuario.nombre]);
+          [id, texto, actual + 1, usuario.sub, usuario.nombre, actual]);
+        if (!r.rows[0]) {
+          await client.query('rollback');
+          res.status(409).json({ error: 'Alguien guardó esta hoja mientras la editabas. Se recargó con su cambio: vuelve a hacer el tuyo.', version: actual + 1 });
+          return;
+        }
         await client.query('commit');
         res.json(r.rows[0]);
       } catch (error) {

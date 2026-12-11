@@ -14,7 +14,7 @@ test('SKU pendientes: dejar para después agrega el producto una sola vez y cons
   assert.equal(lista.pendientes.length, 1);
   assert.equal(lista.pendientes[0].desde, '2026-12-11T10:00:00.000Z');
   // Otra carga del mismo producto (con espacios): no se repite, queda con la última carga y suma lo llenado.
-  const otra = conPendiente(lista, nuevo(' 23709 ', { archivo: 'ZEXI 12.xlsx', dia: 46368, de: 'inventario', filas: 5, datos: { canal: 'Tradicional', factor: 0 } }), '2026-12-12T09:00:00.000Z');
+  const otra = conPendiente(lista, nuevo(' 23709 ', { archivo: 'ZEXI 12.xlsx', dia: 46368, de: 'inventario', filas: 5, datos: { canal: 'Tradicional', factor: 0 }, unir: true }), '2026-12-12T09:00:00.000Z');
   assert.equal(otra.pendientes.length, 1);
   const x = otra.pendientes[0];
   assert.equal(x.material, '23709');
@@ -24,6 +24,9 @@ test('SKU pendientes: dejar para después agrega el producto una sola vez y cons
   assert.equal(x.de, 'inventario');
   // El factor 0 no vale: se queda el 6 de antes.
   assert.deepEqual(x.datos, { linea: 'Cervezas', factor: 6, cc: 330, canal: 'Tradicional' });
+  assert.ok(!('unir' in x));
+  // Sin unir (el formulario partió de lo guardado), lo llenado reemplaza: un dato borrado queda borrado.
+  assert.deepEqual(conPendiente(otra, nuevo('23709', { datos: { linea: 'Cervezas', factor: 6, canal: '' } }), 'c').pendientes[0].datos, { linea: 'Cervezas', factor: 6 });
   // No cambia la lista que recibe.
   assert.equal(lista.pendientes[0].archivo, 'ZEXI 11 Plantas.xlsx');
   assert.ok(estaPendiente(otra, '23709'));

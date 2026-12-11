@@ -231,7 +231,7 @@ interface DatosOcupacionHoja {
   /** Primera tabla: fecha del último inventario (Inventarios) y Preventa de cada CD. */
   tabla1: Map<string, { inventario: number | null; preventa: number | null }>;
   /** Segunda tabla (PT Piso con las descargas del día): lo que se pega o se escribe a mano en el Excel. */
-  tabla2: Map<string, { piso: number | null; descargaT1: number | null; descargaT1D1: number | null; noShow: number | null; noShowD1: number | null; inventario: number | null }>;
+  tabla2: Map<string, { piso: number | null; descargaT1: number | null; descargaT1D1: number | null; noShow: number | null; noShowD1: number | null; inventario: number | null; capacidad: number | null }>;
 }
 /**
  * Las tablas de la hoja empiezan con «CD» en la columna A: la fila de títulos dice dónde está cada dato, y las filas de
@@ -251,7 +251,7 @@ function datosOcupacionReporte(xml: string, compartidos: readonly string[]): Dat
     const esPrimera = !esSegunda && col('inventarios') >= 0;
     if (!esPrimera && !esSegunda) continue;
     const [cInv, cPre] = [col('inventarios'), titulos.map(normal).lastIndexOf('preventa')];
-    const [cPiso, cD1, cD2, cNs, cNsd] = ['pt piso', 'descarga t1', 'descarga t1 d+1', 'no show', 'no show tms d+1'].map(col);
+    const [cPiso, cD1, cD2, cNs, cNsd, cCap] = ['pt piso', 'descarga t1', 'descarga t1 d+1', 'no show', 'no show tms d+1', 'capacidad'].map(col);
     const en = (v: readonly ValorCeldaHoja[], c: number) => (c >= 0 ? cifra(v[c]) : null);
     for (let g = f + 1; g < filas.length; g++) {
       const v = filas[g];
@@ -261,7 +261,8 @@ function datosOcupacionReporte(xml: string, compartidos: readonly string[]): Dat
       if (esSegunda) {
         // La fecha del último inventario va en la columna de al lado de No Show TMS D+1 (en el Excel, sin título).
         const inv = cNsd >= 0 ? en(v, cNsd + 1) : null;
-        r.tabla2.set(cd, { piso: en(v, cPiso), descargaT1: en(v, cD1), descargaT1D1: en(v, cD2), noShow: en(v, cNs), noShowD1: en(v, cNsd), inventario: inv === null || inv < 1 ? null : Math.floor(inv) });
+        // Su capacidad también se pega a mano: puede no ser la de la primera tabla (que la busca en Capacidades País).
+        r.tabla2.set(cd, { piso: en(v, cPiso), descargaT1: en(v, cD1), descargaT1D1: en(v, cD2), noShow: en(v, cNs), noShowD1: en(v, cNsd), inventario: inv === null || inv < 1 ? null : Math.floor(inv), capacidad: en(v, cCap) });
       }
     }
   }
@@ -309,6 +310,7 @@ async function leerReporte(archivo: Blob, partes: Map<string, EntradaZip>, hojas
       columnas.hojaNoShow = columnas.fecha.map((_, i) => de(i)?.noShow ?? null);
       columnas.hojaNoShowD1 = columnas.fecha.map((_, i) => de(i)?.noShowD1 ?? null);
       columnas.hojaInventario = columnas.fecha.map((_, i) => de(i)?.inventario ?? null);
+      columnas.hojaCapacidad = columnas.fecha.map((_, i) => de(i)?.capacidad ?? null);
     }
   }
   // Tránsitos por llave del archivo enlazado (hoja Llave TSO): en las filas del último día; la llave que no está, 0

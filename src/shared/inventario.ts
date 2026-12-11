@@ -111,7 +111,11 @@ export class LectorRegistrosCache {
   }
 }
 
-/** Tabla de capacidades de una hoja (la de "Ocupación"): fila de encabezado con CD, Capacidad y % Ocupación. */
+/**
+ * Tabla de capacidades de una hoja (la de "Ocupación"): la primera fila de encabezado con CD, Capacidad y % Ocupación,
+ * y sus CD hasta «Regional» o la primera fila vacía. En el 3.1 es la primera tabla (busca la capacidad en Capacidades
+ * País); la segunda, más abajo, tiene su capacidad pegada a mano y no se mezcla.
+ */
 export function capacidadesDeHoja(hojaXml: string, compartidos: readonly string[]): Map<string, number> {
   const filas = celdasDeHoja(hojaXml, compartidos);
   const resultado = new Map<string, number>();
@@ -121,10 +125,11 @@ export function capacidadesDeHoja(hojaXml: string, compartidos: readonly string[
     const buscar = (nombre: string) => [...celdas].find(([, v]) => texto(v) === nombre)?.[0];
     const colCd = buscar('cd'), colCap = buscar('capacidad');
     if (!colCd || !colCap || !buscar('% ocupacion')) continue;
-    for (const g of orden.filter(x => x > f)) {
+    // Solo filas seguidas: una fila vacía no está en el mapa y termina la tabla.
+    for (let g = f + 1; filas.has(g); g++) {
       const fila = filas.get(g)!;
       const cd = fila.get(colCd), cap = fila.get(colCap);
-      if (typeof cd !== 'string' || !cd.trim()) break;
+      if (typeof cd !== 'string' || !cd.trim() || ['regional', 'cd'].includes(texto(cd))) break;
       if (typeof cap === 'number' && Number.isFinite(cap) && cap > 0) resultado.set(texto(cd), cap);
     }
     break;
@@ -210,10 +215,13 @@ export interface ColumnasInventario {
   hojaTransitos?: (number | null)[];
   /**
    * 1 en las filas leídas de un Excel de la jefa (3.1 o 1.1): ya traen sus Tránsitos, TMS y FRC, y las tablas que se
-   * suben aparte (ZLTIC, TMS CD, FRC Semanal) no se les ponen encima. Las del ZEXI de SAP y las cargas anteriores, null.
+   * suben aparte (ZLTIC, TMS CD, FRC Semanal) no se les ponen encima. 0 en las que armó la app con el ZEXI de SAP (desde
+   * el 11/12/2026; las de antes y las cargas anteriores, null): el Excel de la jefa las reemplaza al subirlo.
    */
   deExcel?: (number | null)[];
   hojaPiso?: (number | null)[]; hojaDescargaT1?: (number | null)[]; hojaDescargaT1D1?: (number | null)[]; hojaNoShow?: (number | null)[]; hojaNoShowD1?: (number | null)[]; hojaInventario?: (number | null)[];
+  /** Capacidad de la segunda tabla, pegada a mano en el Excel (puede no ser la de la primera). */
+  hojaCapacidad?: (number | null)[];
   // Columnas de la hoja ZEXI que solo se muestran tal cual (Carga de datos → ZEXI). Las cargas anteriores no las traen.
   libre?: (number | null)[]; inControl?: (number | null)[]; bloqueado1?: (number | null)[]; brr?: (number | null)[]; factor?: (number | null)[]; cc?: (number | null)[];
   /** Capacidad de la celda de la hoja ZEXI (la del Ce. en la hoja Capacidades, 0 si no está); «capacidad» es la del CD. */
@@ -226,7 +234,7 @@ const NUMEROS = ['piso', 'calidad', 'bloqueado', 'transitos', 'frc', 'tms', 'tms
 const OPCIONALES = ['safety', 'maximo'] as const;
 const DATOS_OCUPACION = ['inventarioFiscal', 'preventaRegional'] as const;
 /** La segunda tabla de la hoja Ocupación (ver ColumnasInventario): es del día, no se copia a otros días. */
-export const DATOS_PISO = ['hojaPiso', 'hojaDescargaT1', 'hojaDescargaT1D1', 'hojaNoShow', 'hojaNoShowD1', 'hojaInventario'] as const;
+export const DATOS_PISO = ['hojaPiso', 'hojaDescargaT1', 'hojaDescargaT1D1', 'hojaNoShow', 'hojaNoShowD1', 'hojaInventario', 'hojaCapacidad'] as const;
 /** Lo del día que trae el reporte de otros archivos: la segunda tabla de Ocupación y los tránsitos por llave. */
 const DATOS_DIA = [...DATOS_PISO, 'hojaTransitos'] as const;
 /** Marcas por fila (ver ColumnasInventario.deExcel). */
@@ -396,6 +404,25 @@ export function validarColumnasInventario(datos: unknown): string | null {
   return null;
 }
 
+/**
+ * Los días guardados que la app armó con el ZEXI de SAP (ver ColumnasInventario.deExcel): los marcados con 0 y, de
+ * las cargas sin marca, los posteriores al último día que vino de un Excel de la jefa (el ZEXI de SAP siempre trae
+ * días más nuevos que su Excel). Al subir el Excel de ella, estos días se reemplazan con sus números.
+ */
+export function diasArmadosConSap(c: Pick<ColumnasInventario, 'fecha' | 'deExcel'>): Set<number> {
+  const deExcel = new Set<number>(), deSap = new Set<number>(), sinMarca = new Set<number>();
+  c.fecha.forEach((d, i) => {
+    const m = c.deExcel?.[i] ?? null;
+    (m === 1 ? deExcel : m === 0 ? deSap : sinMarca).add(d);
+  });
+  // Si ningún día tiene la marca del Excel, los que no tienen marca son cargas viejas: no se tocan.
+  const ultimoExcel = deExcel.size ? Math.max(...deExcel) : Infinity;
+  const r = new Set<number>();
+  for (const d of deSap) if (!deExcel.has(d)) r.add(d);
+  for (const d of sinMarca) if (!deExcel.has(d) && d > ultimoExcel) r.add(d);
+  return r;
+}
+
 /** Solo los días elegidos (las listas quedan con los valores que se usan). */
 export function inventarioDeDias(c: ColumnasInventario, dias: ReadonlySet<number>): ColumnasInventario {
   const r = { tipo: 'inventario', version: 1 } as ColumnasInventario;
@@ -431,7 +458,7 @@ export interface FilaInventario {
   transitosLlave: number | null;
   /** Viene de un Excel de la jefa (3.1 o 1.1): sus Tránsitos, TMS y FRC se quedan como en el Excel. */
   deExcel: boolean;
-  hojaPiso: { piso: number | null; descargaT1: number | null; descargaT1D1: number | null; noShow: number | null; noShowD1: number | null; inventario: number | null } | null;
+  hojaPiso: { piso: number | null; descargaT1: number | null; descargaT1D1: number | null; noShow: number | null; noShowD1: number | null; inventario: number | null; capacidad: number | null } | null;
   /** Columnas que solo muestra la hoja ZEXI (null o '' si la carga es anterior y no las trae). */
   zexi: {
     alm: string; um: string; produccion: string; focosSai: string;
@@ -448,7 +475,7 @@ export function filasInventario(c: ColumnasInventario): FilaInventario[] {
   const [libre, inControl, bloqueado1, brr, factor, cc, capacidadZexi, preventa, frcW, bajasYtd] = ZEXI_NUMEROS.map(cifra);
   const hojaPiso = (i: number): FilaInventario['hojaPiso'] => {
     const v = DATOS_PISO.map(k => c[k]?.[i] ?? null);
-    return v.every(x => x === null) ? null : { piso: v[0], descargaT1: v[1], descargaT1D1: v[2], noShow: v[3], noShowD1: v[4], inventario: v[5] };
+    return v.every(x => x === null) ? null : { piso: v[0], descargaT1: v[1], descargaT1D1: v[2], noShow: v[3], noShowD1: v[4], inventario: v[5], capacidad: v[6] };
   };
   return c.fecha.map((fecha, i) => {
     const [codigo, descripcion] = materiales[c.material[i]];

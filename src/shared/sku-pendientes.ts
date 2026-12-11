@@ -24,8 +24,11 @@ export interface SkuPendiente {
 }
 export interface ListaSkuPendientes { pendientes: SkuPendiente[] }
 
-/** Lo que se pide para dejar un producto para después (las fechas las pone conPendiente). */
-export type NuevoPendiente = Omit<SkuPendiente, 'desde' | 'ultima'>;
+/**
+ * Lo que se pide para dejar un producto para después (las fechas las pone conPendiente). Lo llenado reemplaza lo de
+ * antes (así se puede borrar un dato malo); con unir, solo se pone encima (cuando el formulario no partió de lo guardado).
+ */
+export type NuevoPendiente = Omit<SkuPendiente, 'desde' | 'ultima'> & { unir?: boolean };
 
 const texto = (v: unknown, max: number) => (typeof v === 'string' ? v.trim().slice(0, max) : typeof v === 'number' && Number.isFinite(v) ? String(v) : '');
 const entero = (v: unknown, minimo: number) => (typeof v === 'number' && Number.isInteger(v) && v >= minimo ? v : null);
@@ -73,7 +76,7 @@ export const estaPendiente = (lista: ListaSkuPendientes, material: string) => li
 
 /**
  * La lista con ese producto dejado para después (no cambia la que recibe). Si ya estaba, no se repite: queda con la
- * última carga y con lo llenado ahora encima de lo de antes; conserva la fecha de la primera vez.
+ * última carga y con lo llenado ahora (encima de lo de antes si nuevo.unir); conserva la fecha de la primera vez.
  */
 export function conPendiente(lista: ListaSkuPendientes, nuevo: NuevoPendiente, ahora: string): ListaSkuPendientes {
   const k = normal(nuevo.material);
@@ -81,7 +84,7 @@ export function conPendiente(lista: ListaSkuPendientes, nuevo: NuevoPendiente, a
   const antes = lista.pendientes.find(x => normal(x.material) === k);
   const x: SkuPendiente = {
     material: nuevo.material.trim(), descripcion: nuevo.descripcion.trim() || antes?.descripcion || '',
-    datos: { ...antes?.datos, ...datosAlta(nuevo.datos) },
+    datos: nuevo.unir ? { ...antes?.datos, ...datosAlta(nuevo.datos) } : datosAlta(nuevo.datos),
     archivo: nuevo.archivo, dia: nuevo.dia, de: nuevo.de, filas: nuevo.filas,
     desde: antes?.desde || ahora, ultima: ahora,
   };
