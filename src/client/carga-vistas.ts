@@ -28,15 +28,16 @@ import { hojasBaseDatos } from '../shared/base-datos';
 import type { FilaBaseDatos, TablaBaseDatos } from '../shared/base-datos';
 import { formatoExcel } from '../shared/formato-excel';
 import { alCambiarViajes, asegurarViajes, pintarViajes } from './carga-viajes';
+import { alCambiarPendientes, asegurarPendientes, pedirPendientes, pendientesConocidos, pintarPendientes } from './sku-pendientes';
 
-type Vista = 'zexi' | 'transitos' | 'unidades' | 'base' | 'viajes';
+type Vista = 'zexi' | 'transitos' | 'unidades' | 'base' | 'viajes' | 'pendientes';
 type Datos = Vista;
 interface Filtro { fechas: string[]; meses: string[]; cds: string[] }
 
 usarTip('cdTip');
 const vacioFiltro = (): Filtro => ({ fechas: [], meses: [], cds: [] });
-const filtros: Record<Datos, Filtro> = { zexi: vacioFiltro(), transitos: vacioFiltro(), unidades: vacioFiltro(), base: vacioFiltro(), viajes: vacioFiltro() };
-const porDefecto: Record<Datos, boolean> = { zexi: true, transitos: true, unidades: true, base: true, viajes: true };
+const filtros: Record<Datos, Filtro> = { zexi: vacioFiltro(), transitos: vacioFiltro(), unidades: vacioFiltro(), base: vacioFiltro(), viajes: vacioFiltro(), pendientes: vacioFiltro() };
+const porDefecto: Record<Datos, boolean> = { zexi: true, transitos: true, unidades: true, base: true, viajes: true, pendientes: true };
 let vista: Vista = 'zexi';
 let inventario: FilaInventario[] | null = null, transitos: FilaTransito[] | null = null;
 const version = { inventario: '', transitos: '' };
@@ -57,9 +58,9 @@ const plantas = new Set(CDS_PLANTA);
 
 const PESTANAS: Record<Vista, [string, string]> = {
   zexi: ['cdTabZexi', 'cdPanelZexi'], transitos: ['cdTabTransitos', 'cdPanelTransitos'], unidades: ['cdTabUnidades', 'cdPanelUnidades'], base: ['cdTabBase', 'cdPanelBase'],
-  viajes: ['cdTabViajes', 'cdPanelViajes'],
+  viajes: ['cdTabViajes', 'cdPanelViajes'], pendientes: ['cdTabPendientes', 'cdPanelPendientes'],
 };
-const ORDEN: Vista[] = ['zexi', 'transitos', 'unidades', 'base', 'viajes'];
+const ORDEN: Vista[] = ['zexi', 'transitos', 'unidades', 'base', 'pendientes', 'viajes'];
 const filtrosPanel = porId('cdFiltros');
 const filtrosAncla = porId('cdFiltrosAncla');
 const filtrosUnidades = porId('cdFiltrosUnidades');
@@ -68,8 +69,8 @@ function elegir(v: Vista, foco = false) {
   if (v === 'unidades') filtrosUnidades.append(filtrosPanel);
   else filtrosAncla.after(filtrosPanel);
   // ZEXI, Base Datos y 4. Tránsitos no tienen filtros (en ZEXI y 4. Tránsitos ni el recuadro: solo sale si hay un aviso).
-  filtrosPanel.classList.toggle('cd-sin-filtros', v === 'base' || v === 'zexi' || v === 'viajes');
-  filtrosPanel.hidden = v === 'zexi' || v === 'viajes';
+  filtrosPanel.classList.toggle('cd-sin-filtros', v === 'base' || v === 'zexi' || v === 'viajes' || v === 'pendientes');
+  filtrosPanel.hidden = v === 'zexi' || v === 'viajes' || v === 'pendientes';
   for (const k of ORDEN) {
     const [tab, panel] = PESTANAS[k];
     porId(tab).setAttribute('aria-selected', String(k === v));
@@ -97,6 +98,7 @@ for (const v of ORDEN) {
 async function asegurar(v: Datos): Promise<boolean> {
   const estados = await consultarEstados();
   if (v === 'viajes') return asegurarViajes(estados);
+  if (v === 'pendientes') { await asegurarPendientes(estados); return true; }
   if (v === 'base') {
     if (!estados.baseDatos) { base = null; versionBase = ''; return false; }
     if (versionBase !== estados.baseDatos.creado_en || !base) {
@@ -249,7 +251,7 @@ function filasUnidadesExcel(): FilaUnidades[] | null {
 
 /** Filas para las listas de los filtros: las del inventario o las de los bloques de la vista elegida de Tránsitos. */
 function filasFiltro(v: Datos): readonly FilaFiltro[] {
-  if (v === 'base' || v === 'viajes') return [];
+  if (v === 'base' || v === 'viajes' || v === 'pendientes') return [];
   if (v === 'unidades') return filasUnidadesExcel() ?? inventario ?? [];
   if (v !== 'transitos') return inventario ?? [];
   return (grupoActual()?.bloques ?? []).flatMap(b => datosBloque(b)?.filas ?? []);
@@ -289,6 +291,7 @@ function textoResumen(f: Filtro, dias: number, cds: number) {
 function pintar() {
   if (vista === 'base') { ocultarTip(); pintarBase(); return; }
   if (vista === 'viajes') { ocultarTip(); pintarViajes(resumen); return; }
+  if (vista === 'pendientes') { ocultarTip(); pintarPendientes(); return; }
   if (vista === 'transitos') pintarSelectorTablas();
   pintarFiltros(vista);
   ocultarTip();
@@ -673,6 +676,17 @@ porId('cdBdBuscar').addEventListener('input', () => { clearTimeout(esperaBase); 
 
 alCambiarViajes(() => { if (vista === 'viajes') pintar(); });
 
-// Pestaña inicial (la dirección puede traer #zexi, #transitos, #unidades, #base o #viajes).
+// SKU pendientes: la pestaña lleva cuántos hay (se trae al abrir la página y cada vez que cambia la lista).
+const cuentaPendientes = porId('cdPenCuenta');
+alCambiarPendientes(() => {
+  const n = pendientesConocidos()?.pendientes.length ?? 0;
+  cuentaPendientes.textContent = String(n);
+  cuentaPendientes.hidden = !n;
+  porId(PESTANAS.pendientes[0]).title = n ? `${plural(n, 'SKU pendiente', 'SKU pendientes')} por registrar en Base Datos` : '';
+  if (vista === 'pendientes' && !document.body.classList.contains('t1-cargando')) pintar();
+});
+void pedirPendientes().catch(() => undefined);
+
+// Pestaña inicial (la dirección puede traer #zexi, #transitos, #unidades, #base, #pendientes o #viajes).
 const inicial = location.hash.slice(1) as Vista;
 elegir(ORDEN.includes(inicial) ? inicial : 'zexi');

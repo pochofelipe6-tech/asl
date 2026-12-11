@@ -144,6 +144,8 @@ html:not([data-tema="claro"]) .cd-rev-conversion li[data-tipo="aviso"]{color:#ff
 .cd-alta-opcion{display:inline-flex;align-items:center;gap:6px;padding:6px 12px;border:1px solid var(--t1-borde-campo);border-radius:999px;color:var(--fm-texto);font-size:14px;font-weight:700;cursor:pointer}
 .cd-alta-opcion:has(input:checked){border-color:var(--cc-amarillo);box-shadow:0 0 0 2px #ffd10059}
 .cd-alta-campos{display:grid;grid-template-columns:repeat(auto-fill,minmax(170px,1fr));gap:10px 14px}
+.cd-alta-campos .t1-campo{justify-content:flex-end}
+.cd-alta-campos .t1-etiqueta{white-space:normal;line-height:1.3}
 .cd-alta-campos :is(input,select){width:100%;height:40px;padding:0 10px;border:1px solid var(--t1-borde-campo);border-radius:10px;background:var(--t1-campo);color:var(--t1-texto);font:inherit;font-size:14px;font-weight:700}
 .cd-alta-acciones{display:flex;flex-wrap:wrap;justify-content:flex-end;gap:8px}
 .cd-alta-error{color:#dc2626}
@@ -154,6 +156,29 @@ html:not([data-tema="claro"]) .cd-alta-listo{color:#4ade80}
 .cd-alta-otros summary{width:fit-content;color:var(--fm-texto);font-size:13.5px;font-weight:700;cursor:pointer}
 .cd-alta-otros summary:focus-visible{outline:3px solid #ffba48;outline-offset:2px;border-radius:6px}
 .cd-alta-otros[open] summary{margin-bottom:6px}
+/* «En SKU pendientes»: el producto ya se dejó para después. */
+.cd-alta-chip{display:inline-block;margin-left:6px;padding:1px 9px;border:1px solid #f2b70599;border-radius:999px;background:#ffd1001f;color:#8a6600;font-size:11.5px;font-weight:800;vertical-align:1px;white-space:nowrap}
+html:not([data-tema="claro"]) .cd-alta-chip{color:#ffd100}
+
+/* SKU pendientes (sku-pendientes.ts): la misma tarjeta de producto de la revisión, con los colores del formulario. */
+.cd-tab-cuenta{display:inline-grid;place-items:center;min-width:22px;height:22px;padding:0 6px;border-radius:999px;background:#dc2626;color:#fff;font-size:12px;font-weight:800;line-height:1}
+.cd-tab-cuenta[hidden]{display:none}
+.cd-pen{--fm-texto:#f4f6fa;--fm-suave:#a3adbe;--fm-borde:#2a2e38;--fm-velo-2:#ffffff0f}
+html[data-tema="claro"] .cd-pen{--fm-texto:#1c2331;--fm-suave:#5a6578;--fm-borde:#e1e4ea;--fm-velo-2:#1c23310d}
+.cd-pen-cuerpo{display:grid;gap:10px;margin-top:12px}
+.cd-pen-item{padding:12px 16px}
+.cd-pen-item .cd-alta-form{margin-top:12px}
+.cd-pen .pv-btn{min-height:40px;padding:0 18px;font-size:14px}
+.cd-pen .fm-btn-sec{border-color:#3d424e;background:#0d0f14;color:var(--fm-texto)}
+.cd-pen .fm-btn-sec:hover:not(:disabled){border-color:#ffd11888}
+html[data-tema="claro"] .cd-pen .fm-btn-sec{border-color:#cfd5df;background:#fff}
+.cd-pen-estado{margin-top:10px}
+.cd-pen-estado:empty{display:none}
+.cd-pen-estado[data-tipo="ok"]{color:#15803d}
+html:not([data-tema="claro"]) .cd-pen-estado[data-tipo="ok"]{color:#4ade80}
+.cd-pen-estado[data-tipo="aviso"]{color:#8a6600}
+html:not([data-tema="claro"]) .cd-pen-estado[data-tipo="aviso"]{color:#ffd100}
+.cd-pen-vacio{margin:4px 0 0;color:var(--fm-suave);font-size:14px;font-weight:600;line-height:1.5}
 
 /* 4. Tránsitos (carga-viajes.ts): el día elegido y la ayuda al lado. */
 .cd-vi-dia{display:flex;flex-wrap:wrap;align-items:flex-end;gap:10px 18px;margin:10px 0}

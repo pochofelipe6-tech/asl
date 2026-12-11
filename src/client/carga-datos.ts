@@ -31,8 +31,13 @@ import type { CalculoPlantasSap, CalculoSap, FilaSap, LecturaSap, SinFuente } fr
 import { COLUMNAS_ZEXI, textoZexi } from '../shared/zexi';
 import { maestrosBaseDatos } from '../shared/base-datos';
 import type { ColumnasBaseDatos, LecturaBaseDatos } from '../shared/base-datos';
-import { LINEAS_FUENTE, agregarAFuente, catalogoFuente, conservarEnFuente, faltanEnFuente, problemasAlta, sugerirFuente } from '../shared/alta-fuente';
-import type { AltaFuente, CatalogoFuente, LineaFuente } from '../shared/alta-fuente';
+import { catalogoFuente, conservarEnFuente, faltanEnFuente, problemasAlta, sugerirFuente } from '../shared/alta-fuente';
+import type { AltaFuente, CatalogoFuente } from '../shared/alta-fuente';
+import type { NuevoPendiente } from '../shared/sku-pendientes';
+import { alGuardarBaseDatos, comprimir, subirAltasFuente } from './alta-base-datos';
+import { borradorFuente, camposFuente, datosDeBorrador } from './formulario-fuente';
+import type { BorradorFuente } from './formulario-fuente';
+import { dejarParaDespues, marcaPendiente, pedirPendientes, pendienteDe, quitarDePendientes } from './sku-pendientes';
 import type { MensajeWorkerInventario, PedidoWorkerInventario } from './inventario-worker';
 import { columnasViajes, columnasVttp, llaveViaje, mantenidosDeData, transitosDelDia, viajesPorDia } from '../shared/viajes';
 import type { ColumnasViajes, ColumnasVttp, FilaVttp, Viaje, ViajeDelDia } from '../shared/viajes';
@@ -1240,7 +1245,7 @@ async function revisarSap(nombre: string, sap: LecturaSap, guardados: Guardados,
       }
       pintar();
     };
-    const seccion = sinBase ? null : seccionSinFuente(sap.filas, guardados, altas, alCambiar);
+    const seccion = sinBase ? null : seccionSinFuente(sap.filas, guardados, altas, alCambiar, () => ({ archivo: nombre, dia: unDia ? v.dia : elegidos()[0] ?? todos()[0] ?? null, de: 'inventario' }));
     if (sinBase || error || !calculo) {
       const p = crear('p', 'wip-rev-rango wip-rev-seleccion', sinBase || error || 'No se pudo calcular el inventario.');
       p.dataset.tipo = 'aviso';
@@ -1349,63 +1354,52 @@ function textoSinFuente(l: readonly SinFuente[]): string {
   return `No se montan ${plural(filas, 'fila', 'filas')} de ${plural(l.length, 'producto', 'productos')} que no están en la hoja Fuente de Base Datos (licores y otros que trae SAP; la hoja ZEXI del Excel nunca los tiene): ${ejemplos}${l.length > 6 ? '…' : ''}. Si alguno es cerveza o malta, regístralo arriba, en «Productos que no están en Base Datos».`;
 }
 
-/** Un producto a medio registrar: lo que lleva el formulario, de qué producto de la hoja Fuente se sugirieron los datos y si la descripción dice que no es cerveza ni malta. */
-type BorradorFuente = Partial<AltaFuente> & { parecido: string; noEsCerveza: boolean };
 /** Lo que el formulario de los productos sin Fuente recuerda entre repintadas de la revisión. */
 interface AltasSap {
   /** El material con el formulario abierto. */
   abierto: string | null;
   borradores: Map<string, BorradorFuente>;
   error: string; guardando: boolean;
+  /** Si se está guardando un producto en «SKU pendientes». */
+  guardandoDespues: boolean;
   /** Los productos que ya se agregaron a Base Datos en esta revisión. */
   agregados: string[];
+  /** Los productos que se dejaron para después (en «SKU pendientes») en esta revisión. */
+  despues: string[];
+  /** Si ya se pidió la lista de SKU pendientes (para marcar los que ya están en ella). */
+  pidioPendientes: boolean;
   /** Si está abierta la lista de los productos que no parecen cerveza ni malta. */
   verOtros: boolean;
   calculado: { base: ColumnasBaseDatos; catalogo: CatalogoFuente; sinFuente: SinFuente[]; parecen: Set<string> } | null;
 }
-const altasNuevas = (): AltasSap => ({ abierto: null, borradores: new Map(), error: '', guardando: false, agregados: [], verOtros: false, calculado: null });
+const altasNuevas = (): AltasSap => ({ abierto: null, borradores: new Map(), error: '', guardando: false, guardandoDespues: false, agregados: [], despues: [], pidioPendientes: false, verOtros: false, calculado: null });
 const textoAgregados = (agregados: readonly string[]) => (agregados.length
   ? ` ${agregados.length > 1 ? 'Se agregaron' : 'Se agregó'} a Base Datos (hoja Fuente): ${agregados.join(', ')}; agréga${agregados.length > 1 ? 'los' : 'lo'} también al Excel «Base Datos» de SharePoint.` : '');
+const textoDespues = (despues: readonly string[]) => (despues.length
+  ? ` ${despues.length > 1 ? 'Quedaron' : 'Quedó'} en «SKU pendientes» (no se ${despues.length > 1 ? 'montan' : 'monta'} hasta registrar${despues.length > 1 ? 'los' : 'lo'}): ${despues.join(', ')}.` : '');
 
 /** Los productos registrados en Base Datos durante la subida en curso (para el mensaje final, aunque se cancele la revisión). */
 let altasDeLaSubida: string[] = [];
+/** Los productos dejados para después durante la subida en curso (para el mensaje final). */
+let despuesDeLaSubida: string[] = [];
 /** El registro en Base Datos en curso: la subida lo espera antes de terminar (y de pasar al siguiente archivo). */
 let guardandoBase: Promise<void> = Promise.resolve();
+/** Lo mismo con el guardado en «SKU pendientes». */
+let guardandoPendiente: Promise<void> = Promise.resolve();
 
-/**
- * Sube Base Datos con esos productos al final de la hoja Fuente: reemplaza la guardada, como al subir el archivo. Parte
- * de la Base Datos vigente en el servidor (la de la revisión puede ser vieja si alguien subió otra después) y no vuelve
- * a agregar lo que ya esté. Devuelve la Base Datos que queda guardada.
- */
-async function guardarAltasFuente(altas: readonly AltaFuente[]): Promise<ColumnasBaseDatos> {
-  const e = await consultarEstados();
-  if (!e.baseDatos) throw new Error('No hay Base Datos guardada.');
-  cargaBase = e.baseDatos;
-  const vigente = await pedirBaseDatos(e.baseDatos);
-  const ya = maestrosBaseDatos(vigente)?.material;
-  const faltan = altas.filter(a => !ya?.has(normal(a.material)));
-  if (!faltan.length) return vigente;
-  const nueva = agregarAFuente(vigente, faltan);
-  const nombre = `${e.baseDatos.archivo.split(' · ')[0]} · ${faltan.map(a => a.material).join(', ')} agregado en la app`;
-  const respuesta = await fetch('/api/inventario/cargar/base_datos', {
-    method: 'POST', body: await comprimir(JSON.stringify(nueva)),
-    headers: { 'Content-Type': 'application/octet-stream', 'x-archivo': encodeURIComponent(nombre) },
-  });
-  if (respuesta.status === 401) { location.replace('/'); throw new Error('La sesión terminó.'); }
-  const cuerpo = await respuesta.json().catch(() => ({}));
-  if (!respuesta.ok) throw new Error(cuerpo.error || 'No se pudo guardar Base Datos.');
-  // La carga nueva: lo siguiente que pida Base Datos ya no sale de la copia guardada de la anterior.
-  if (cuerpo.creado_en) cargaBase = { ...e.baseDatos, archivo: nombre, creado_en: String(cuerpo.creado_en) };
-  return nueva;
-}
+// Si se registra algo en Base Datos (aquí o en la pestaña «SKU pendientes»), lo que se suba después usa la nueva.
+alGuardarBaseDatos(c => { cargaBase = c; if (estados) estados = { ...estados, baseDatos: c }; });
+const guardarAltasFuente = async (altas: readonly AltaFuente[]): Promise<ColumnasBaseDatos> => (await subirAltasFuente(altas)).base;
 
 /**
  * Los productos del archivo de SAP que no están en la hoja Fuente, cada uno con su formulario para registrarlo en Base
- * Datos (solo cerveza o malta). Arriba van los que parecen cerveza o malta; los demás (licores, aguas, snacks…), en una
- * lista plegada. Al guardarlo, Base Datos queda con el producto (guardados.columnasBase) y alCambiar(true) recalcula la
- * revisión para montarlo; alCambiar(false) solo la repinta.
+ * Datos (solo cerveza o malta) o dejarlo para después («SKU pendientes») si aún no se saben sus datos. Arriba van los
+ * que parecen cerveza o malta; los demás (licores, aguas, snacks…), en una lista plegada. Al guardarlo, Base Datos queda
+ * con el producto (guardados.columnasBase) y alCambiar(true) recalcula la revisión para montarlo; alCambiar(false) solo
+ * la repinta. origen: el archivo, el día y el inventario (de los CD o de las plantas) que se están revisando.
  */
-function seccionSinFuente(filas: readonly FilaSap[], guardados: Guardados, estado: AltasSap, alCambiar: (baseNueva: boolean) => void): HTMLElement | null {
+function seccionSinFuente(filas: readonly FilaSap[], guardados: Guardados, estado: AltasSap, alCambiar: (baseNueva: boolean) => void,
+  origen: () => Pick<NuevoPendiente, 'archivo' | 'dia' | 'de'>): HTMLElement | null {
   const base = guardados.columnasBase;
   if (!base) return null;
   if (estado.calculado?.base !== base) {
@@ -1416,8 +1410,17 @@ function seccionSinFuente(filas: readonly FilaSap[], guardados: Guardados, estad
   }
   const { catalogo, sinFuente, parecen } = estado.calculado;
   if (!sinFuente.length && !estado.agregados.length) return null;
-  const opcionesDe = (linea: LineaFuente | undefined, k: 'categoria' | 'empaque' | 'clase' | 'canal') =>
-    (linea ? catalogo.opciones[linea][k] : [...new Set(LINEAS_FUENTE.flatMap(l => catalogo.opciones[l][k]))].sort((a, b) => a.localeCompare(b, 'es')));
+  // Los que ya están en «SKU pendientes» llevan su marca: se trae la lista sin esperar y se marcan al llegar.
+  if (!estado.pidioPendientes && sinFuente.length) {
+    estado.pidioPendientes = true;
+    const revision = elegirDias;
+    void pedirPendientes().then(() => {
+      if (!dialogo.open || elegirDias !== revision) return;
+      for (const li of cuerpoDialogo.querySelectorAll<HTMLElement>('.cd-alta-item[data-material]')) {
+        if (pendienteDe(li.dataset.material!) && !li.querySelector('.cd-alta-chip')) li.querySelector('.cd-alta-nombre')?.append(marcaPendiente());
+      }
+    }).catch(() => undefined);
+  }
 
   let caja = armar();
   function rehacer(foco?: string) {
@@ -1437,9 +1440,14 @@ function seccionSinFuente(filas: readonly FilaSap[], guardados: Guardados, estad
       listo.id = 'cdAltaListo'; listo.tabIndex = -1; listo.setAttribute('role', 'status');
       s.append(listo);
     }
+    if (estado.despues.length) {
+      const despues = crear('p', 'wip-rev-nota cd-alta-listo', `${estado.despues.length > 1 ? 'Quedaron' : 'Quedó'} en «SKU pendientes»: ${estado.despues.join(', ')}. No se ${estado.despues.length > 1 ? 'montan' : 'monta'} en esta carga; ${estado.despues.length > 1 ? 'complétalos' : 'complétalo'} después en la pestaña «SKU pendientes» de Carga de datos.`);
+      despues.id = 'cdAltaDespuesListo'; despues.tabIndex = -1; despues.setAttribute('role', 'status');
+      s.append(despues);
+    }
     if (!sinFuente.length) return s;
     const deCerveza = sinFuente.filter(x => parecen.has(x.material)), otros = sinFuente.filter(x => !parecen.has(x.material));
-    s.append(crear('p', 'wip-rev-nota', `SAP trae ${plural(sinFuente.length, 'producto que no está', 'productos que no están')} en la hoja Fuente y no se ${sinFuente.length > 1 ? 'montan' : 'monta'}, como en el Excel. ${deCerveza.length ? `${plural(deCerveza.length, 'parece', 'parecen')} cerveza o malta por su descripción.` : 'Por su descripción, ninguno parece cerveza o malta.'} Si alguno lo es, regístralo: queda guardado en Base Datos y se monta en esta misma carga. Los licores y demás no se registran.`));
+    s.append(crear('p', 'wip-rev-nota', `SAP trae ${plural(sinFuente.length, 'producto que no está', 'productos que no están')} en la hoja Fuente y no se ${sinFuente.length > 1 ? 'montan' : 'monta'}, como en el Excel. ${deCerveza.length ? `${plural(deCerveza.length, 'parece', 'parecen')} cerveza o malta por su descripción.` : 'Por su descripción, ninguno parece cerveza o malta.'} Si alguno lo es, regístralo: queda guardado en Base Datos y se monta en esta misma carga. Si aún no sabes sus datos, ábrelo con «Registrar» y pulsa «Guardar después»: queda en la pestaña «SKU pendientes». Los licores y demás no se registran.`));
     if (deCerveza.length) s.append(lista(deCerveza, 0));
     if (otros.length) {
       const plegable = crear('details', 'cd-alta-otros');
@@ -1455,11 +1463,13 @@ function seccionSinFuente(filas: readonly FilaSap[], guardados: Guardados, estad
     for (const [i, x] of productos.entries()) {
       const abierto = estado.abierto === x.material;
       const li = crear('li', 'cd-alta-item');
+      li.dataset.material = x.material;
       const cabeza = crear('div', 'cd-alta-cabeza');
       const nombre = crear('span', 'cd-alta-nombre');
       nombre.append(crear('b', undefined, x.material), ` ${x.descripcion || '(sin descripción)'} `, crear('small', undefined, `· ${plural(x.filas, 'fila', 'filas')}`));
+      if (pendienteDe(x.material)) nombre.append(marcaPendiente());
       const boton = crear('button', 'pv-btn fm-btn-sec cd-alta-abrir', abierto ? 'Cerrar' : 'Registrar');
-      boton.type = 'button'; boton.id = `cdAltaAbrir${desde + i}`; boton.disabled = estado.guardando;
+      boton.type = 'button'; boton.id = `cdAltaAbrir${desde + i}`; boton.disabled = estado.guardando || estado.guardandoDespues;
       boton.setAttribute('aria-expanded', String(abierto));
       boton.addEventListener('click', () => { estado.abierto = abierto ? null : x.material; estado.error = ''; rehacer(abierto ? boton.id : 'cdAltaLineaCervezas'); });
       cabeza.append(nombre, boton);
@@ -1472,73 +1482,54 @@ function seccionSinFuente(filas: readonly FilaSap[], guardados: Guardados, estad
   function formulario(x: SinFuente, idBoton: string): HTMLElement {
     let b = estado.borradores.get(x.material);
     if (!b) {
-      const g = sugerirFuente(x.descripcion, catalogo);
-      b = { material: x.material, descripcion: x.descripcion, linea: g.linea || undefined, categoria: g.categoria, factor: g.factor ?? undefined, cc: g.cc ?? undefined, empaque: g.empaque, clase: g.clase, canal: g.canal, parecido: g.parecido, noEsCerveza: g.noEsCerveza };
+      // Si ya estaba en «SKU pendientes» con algo llenado, se parte de eso.
+      b = borradorFuente(x.material, x.descripcion, catalogo, pendienteDe(x.material)?.datos);
       estado.borradores.set(x.material, b);
     }
     const borrador = b;
+    const ocupado = estado.guardando || estado.guardandoDespues;
     const f = crear('div', 'cd-alta-form');
     f.setAttribute('role', 'group');
     f.setAttribute('aria-label', `Registrar ${x.material} en Base Datos`);
-    if (borrador.noEsCerveza) {
-      const ojo = crear('p', 'wip-rev-nota', 'Por la descripción no parece cerveza ni malta (dice licor, agua, energizante, envase…): regístralo solo si lo es.');
-      ojo.dataset.tipo = 'aviso';
-      f.append(ojo);
-    }
-    const grupo = crear('fieldset', 'cd-alta-linea');
-    grupo.append(crear('legend', 't1-etiqueta', '¿Es cerveza o malta?'));
-    for (const [valor, etiqueta] of [['Cervezas', 'Cerveza'], ['Maltas', 'Malta']] as const) {
-      const l = crear('label', 'cd-alta-opcion');
-      const r = crear('input');
-      r.type = 'radio'; r.name = 'cdAltaLinea'; r.value = valor; r.id = `cdAltaLinea${valor}`; r.checked = borrador.linea === valor; r.disabled = estado.guardando;
-      r.addEventListener('change', () => {
-        borrador.linea = valor;
-        // Lo que no exista en esa línea se vuelve a elegir (las maltas son NABs).
-        for (const k of ['categoria', 'empaque', 'clase', 'canal'] as const) if (borrador[k] && !opcionesDe(valor, k).includes(borrador[k]!)) borrador[k] = '';
-        if (!borrador.categoria && valor === 'Maltas' && opcionesDe(valor, 'categoria').includes('NABs')) borrador.categoria = 'NABs';
-        rehacer(r.id);
-      });
-      l.append(r, etiqueta);
-      grupo.append(l);
-    }
-    const campos = crear('div', 'cd-alta-campos');
-    const desplegable = (id: string, etiqueta: string, k: 'categoria' | 'empaque' | 'clase' | 'canal') => {
-      const campo = crear('label', 't1-campo');
-      const sel = crear('select');
-      sel.id = id; sel.required = true; sel.disabled = estado.guardando;
-      const vacia = crear('option', undefined, 'Elige…');
-      vacia.value = '';
-      sel.append(vacia);
-      for (const o of opcionesDe(borrador.linea, k)) { const op = crear('option', undefined, o); op.value = o; sel.append(op); }
-      sel.value = borrador[k] ?? '';
-      sel.addEventListener('change', () => { borrador[k] = sel.value; });
-      campo.append(crear('span', 't1-etiqueta', etiqueta), sel);
-      campos.append(campo);
-    };
-    const numero = (id: string, etiqueta: string, k: 'factor' | 'cc', paso: string) => {
-      const campo = crear('label', 't1-campo');
-      const e = crear('input');
-      e.type = 'number'; e.id = id; e.min = paso === '1' ? '1' : '0'; e.step = paso; e.required = true; e.inputMode = paso === '1' ? 'numeric' : 'decimal'; e.disabled = estado.guardando;
-      e.value = borrador[k] === undefined ? '' : String(borrador[k]);
-      e.addEventListener('input', () => { borrador[k] = e.value === '' ? undefined : Number(e.value); });
-      campo.append(crear('span', 't1-etiqueta', etiqueta), e);
-      campos.append(campo);
-    };
-    desplegable('cdAltaCategoria', 'Categoría', 'categoria');
-    numero('cdAltaFactor', 'Factor (unidades por empaque)', 'factor', '1');
-    numero('cdAltaCc', 'CC (de cada unidad)', 'cc', 'any');
-    desplegable('cdAltaEmpaque', 'Empaque', 'empaque');
-    desplegable('cdAltaClase', 'Clase de envase', 'clase');
-    desplegable('cdAltaCanal', 'Canal', 'canal');
-    const nota = crear('p', 'wip-rev-nota', `${borrador.parecido ? `Sugerido con la descripción y con lo de «${borrador.parecido}», que es de la misma marca. ` : 'Factor, CC y empaque, sugeridos de la descripción. '}El canal lo eliges tú. Revísalo antes de guardar: el HL por unidad queda en CC ÷ 100.000, como en la hoja Fuente.`);
     const acciones = crear('div', 'cd-alta-acciones');
     const cancelar = crear('button', 'pv-btn fm-btn-sec', 'Cancelar');
-    cancelar.type = 'button'; cancelar.disabled = estado.guardando;
+    cancelar.type = 'button'; cancelar.disabled = ocupado;
     cancelar.addEventListener('click', () => { estado.abierto = null; estado.error = ''; rehacer(idBoton); });
+    // Guardar después: queda en «SKU pendientes» con lo llenado hasta ahora (no se monta en esta carga).
+    const despues = crear('button', 'pv-btn fm-btn-sec', estado.guardandoDespues ? 'Guardando…' : 'Guardar después');
+    despues.type = 'button'; despues.id = 'cdAltaDespues'; despues.disabled = ocupado;
+    despues.title = 'Aún no sé sus datos: dejarlo en la pestaña «SKU pendientes» para registrarlo luego';
+    despues.addEventListener('click', () => {
+      if (estado.guardando || estado.guardandoDespues) return;
+      const revision = elegirDias;
+      const sigue = () => dialogo.open && elegirDias === revision;
+      const etiqueta = `${x.material}${x.descripcion ? ` (${x.descripcion})` : ''}`;
+      const nuevo: NuevoPendiente = { material: x.material, descripcion: x.descripcion, datos: datosDeBorrador(borrador), filas: x.filas, ...origen() };
+      estado.guardandoDespues = true; estado.error = '';
+      rehacer();
+      guardandoPendiente = (async () => {
+        try {
+          await dejarParaDespues(nuevo);
+          if (!despuesDeLaSubida.includes(etiqueta)) despuesDeLaSubida.push(etiqueta);
+          estado.guardandoDespues = false;
+          if (!sigue()) return;
+          if (!estado.despues.includes(etiqueta)) estado.despues.push(etiqueta);
+          if (estado.abierto === x.material) estado.abierto = null;
+          alCambiar(false);
+          document.getElementById('cdAltaDespuesListo')?.focus();
+        } catch (e) {
+          estado.guardandoDespues = false;
+          if (!sigue()) return;
+          estado.error = `No se guardó en «SKU pendientes»: ${e instanceof TypeError ? SIN_CONEXION : (e as Error).message}`;
+          alCambiar(false);
+          document.getElementById('cdAltaError')?.focus();
+        }
+      })();
+    });
     const guardar = crear('button', 'pv-btn pv-btn-primary', estado.guardando ? 'Guardando…' : 'Guardar en Base Datos');
-    guardar.type = 'button'; guardar.id = 'cdAltaGuardar'; guardar.disabled = estado.guardando;
+    guardar.type = 'button'; guardar.id = 'cdAltaGuardar'; guardar.disabled = ocupado;
     guardar.addEventListener('click', () => {
-      if (estado.guardando) return;
+      if (estado.guardando || estado.guardandoDespues) return;
       const alta = { ...borrador, material: x.material, descripcion: x.descripcion };
       const problemas = problemasAlta(alta);
       if (problemas.length) { estado.error = `Falta: ${problemas.join('; ')}.`; rehacer('cdAltaError'); return; }
@@ -1553,9 +1544,13 @@ function seccionSinFuente(filas: readonly FilaSap[], guardados: Guardados, estad
         try {
           guardados.columnasBase = await guardarAltasFuente([alta as AltaFuente]);
           altasDeLaSubida.push(etiqueta);
+          despuesDeLaSubida = despuesDeLaSubida.filter(d => d !== etiqueta);
+          // Si estaba en «SKU pendientes», sale de la lista (si falla, sale sola al abrir la pestaña).
+          if (pendienteDe(x.material)) void quitarDePendientes([x.material]).catch(() => undefined);
           estado.guardando = false;
           if (!sigue()) return;
           estado.agregados.push(etiqueta);
+          estado.despues = estado.despues.filter(d => d !== etiqueta);
           estado.abierto = null;
           estado.borradores.delete(x.material);
           alCambiar(true);
@@ -1569,8 +1564,8 @@ function seccionSinFuente(filas: readonly FilaSap[], guardados: Guardados, estad
         }
       })();
     });
-    acciones.append(cancelar, guardar);
-    f.append(grupo, campos, nota);
+    acciones.append(cancelar, despues, guardar);
+    f.append(...camposFuente(borrador, catalogo, { prefijo: 'cdAlta', deshabilitado: ocupado, rehacer }));
     if (estado.error) {
       const error = crear('p', 'wip-rev-nota cd-alta-error', estado.error);
       error.id = 'cdAltaError'; error.tabIndex = -1; error.setAttribute('role', 'alert');
@@ -1634,7 +1629,7 @@ async function revisarPlantasSap(nombre: string, sap: LecturaSap, guardados: Gua
       if (baseNueva) { fuentes.baseDatos = guardados.columnasBase; refs = refs ? conBaseDatos(refs, guardados.columnasBase) : refs; calculadoPara = NaN; }
       pintar();
     };
-    const seccion = sinBase ? null : seccionSinFuente(sap.filas, guardados, altas, alCambiar);
+    const seccion = sinBase ? null : seccionSinFuente(sap.filas, guardados, altas, alCambiar, () => ({ archivo: nombre, dia: v.dia, de: 'plantas' }));
     if (sinBase || error || !calculo) {
       const p = crear('p', 'wip-rev-rango wip-rev-seleccion', sinBase || error || 'No se pudo armar el inventario de las plantas.');
       p.dataset.tipo = 'aviso';
@@ -1803,10 +1798,6 @@ function abrirRevision(): Promise<Eleccion | null> {
 
 // ---------- Subir ----------
 
-async function comprimir(texto: string): Promise<ArrayBuffer> {
-  return new Response(new Blob([texto]).stream().pipeThrough(new CompressionStream('gzip'))).arrayBuffer();
-}
-
 interface Parte { tipo: 'inventario' | 'plantas' | 'transitos' | 'transitos_tablas' | 'base_datos' | 'viajes' | 'vttp' | TipoComplemento | TipoTablaJefa; nombre: string; gzip: ArrayBuffer; dias: number[] }
 /** Una parte por mes; si un mes pesa demasiado, se parte en dos (y así hasta que quepa). */
 async function armarPartes(tipo: Parte['tipo'], dias: readonly number[], deDias: (dias: Set<number>) => ColumnasInventario | ColumnasTransitos | ColumnasTablasTransitos | ColumnasComplemento | ColumnasViajes | ColumnasVttp): Promise<Parte[]> {
@@ -1917,6 +1908,7 @@ async function subir(archivo: File | undefined): Promise<ResultadoSubida | null>
   if (subiendo || !archivo) return null;
   subiendo = true;
   altasDeLaSubida = [];
+  despuesDeLaSubida = [];
   pintarFormatos();
   const boton = pedido;
   let problema = '', listo = '', faltante = '', cancelado = false;
@@ -1985,13 +1977,13 @@ async function subir(archivo: File | undefined): Promise<ResultadoSubida | null>
     pedido = null;
     entradaArchivo.value = '';
   }
-  await guardandoBase;
-  const enBase = textoAgregados(altasDeLaSubida);
+  await Promise.all([guardandoBase, guardandoPendiente]);
+  const enBase = textoAgregados(altasDeLaSubida), enPendientes = textoDespues(despuesDeLaSubida);
   await refrescar();
   if (!cancelado || enBase) recargarVistas(problema || cancelado ? null : verDia);
-  return problema ? { texto: `No se guardó ${archivo.name}: ${problema}${enBase}`, tipo: 'error' }
-    : cancelado ? { texto: `No se guardó ${enBase ? 'el inventario de' : 'nada de'} ${archivo.name}: cancelaste la revisión.${enBase}`, tipo: 'aviso' }
-      : listo ? { texto: [listo, faltante].filter(Boolean).join(' '), tipo: faltante ? 'aviso' : 'ok', sap } : null;
+  return problema ? { texto: `No se guardó ${archivo.name}: ${problema}${enBase}${enPendientes}`, tipo: 'error' }
+    : cancelado ? { texto: `No se guardó ${enBase ? 'el inventario de' : 'nada de'} ${archivo.name}: cancelaste la revisión.${enBase}${enPendientes}`, tipo: 'aviso' }
+      : listo ? { texto: `${[listo, faltante].filter(Boolean).join(' ')}${enPendientes}`, tipo: faltante ? 'aviso' : 'ok', sap } : null;
 }
 
 /**

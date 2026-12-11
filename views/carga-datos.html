@@ -12,6 +12,7 @@
 <button type="button" class="t1-chip" role="tab" id="cdTabTransitos" aria-controls="cdPanelTransitos" aria-selected="false" tabindex="-1"><svg class="cd-tab-ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M1.5 6.5C1.5 5.7 2.2 5 3 5h10.5c.8 0 1.5.7 1.5 1.5V16H1.5z"/><path d="M16 9h3.3c.5 0 .9.2 1.2.6l2 2.8c.2.3.3.6.3.9V16H16z"/><circle cx="6" cy="17.5" r="2.3"/><circle cx="18" cy="17.5" r="2.3"/></svg>Tránsito Regional Norte</button>
 <button type="button" class="t1-chip" role="tab" id="cdTabUnidades" aria-controls="cdPanelUnidades" aria-selected="false" tabindex="-1"><svg class="cd-tab-ico" viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="11" width="4" height="9" rx="1"/><rect x="10" y="5" width="4" height="15" rx="1"/><rect x="16" y="14" width="4" height="6" rx="1"/></svg>TD Unidades</button>
 <button type="button" class="t1-chip" role="tab" id="cdTabBase" aria-controls="cdPanelBase" aria-selected="false" tabindex="-1"><svg class="cd-tab-ico" viewBox="0 0 24 24" aria-hidden="true"><ellipse cx="12" cy="5.5" rx="7.5" ry="2.8"/><path d="M4.5 8.6c0 1.6 3.4 2.8 7.5 2.8s7.5-1.2 7.5-2.8v3.6c0 1.6-3.4 2.8-7.5 2.8s-7.5-1.2-7.5-2.8z"/><path d="M4.5 15.4c0 1.6 3.4 2.8 7.5 2.8s7.5-1.2 7.5-2.8v3c0 1.6-3.4 2.8-7.5 2.8s-7.5-1.2-7.5-2.8z"/></svg>Base Datos</button>
+<button type="button" class="t1-chip" role="tab" id="cdTabPendientes" aria-controls="cdPanelPendientes" aria-selected="false" tabindex="-1"><svg class="cd-tab-ico" viewBox="0 0 24 24" aria-hidden="true"><path fill-rule="evenodd" d="M12 2.5a9.5 9.5 0 1 1 0 19 9.5 9.5 0 0 1 0-19zm0 4a1 1 0 0 0-1 1V12c0 .3.1.6.4.8l3.2 2.4a1 1 0 1 0 1.2-1.6L13 11.5v-4a1 1 0 0 0-1-1z"/></svg>SKU pendientes<span id="cdPenCuenta" class="cd-tab-cuenta" hidden></span></button>
 <button type="button" class="t1-chip" role="tab" id="cdTabViajes" aria-controls="cdPanelViajes" aria-selected="false" tabindex="-1"><svg class="cd-tab-ico" viewBox="0 0 24 24" aria-hidden="true"><path fill-rule="evenodd" d="M5 3h14a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2zm11.7 5.3a1 1 0 0 0-1.4 0L10.5 13l-1.8-1.7a1 1 0 1 0-1.4 1.4l2.5 2.5a1 1 0 0 0 1.4 0l5.5-5.5a1 1 0 0 0 0-1.4z"/></svg>4. Tránsitos</button>
 </div>
 
@@ -69,6 +70,14 @@
 <div id="cdViBarra" class="lb-barra"></div>
 <p id="cdViEstado" class="lb-estado" aria-live="polite"></p>
 <div id="cdVi" class="lb-hoja"></div>
+</article>
+</div>
+<!-- SKU pendientes por guardar (sku-pendientes.ts): los productos de SAP que no están en Base Datos y se dejaron para
+     después con «Guardar después» en la revisión. Aquí se completan sus datos y se registran en Base Datos. -->
+<div id="cdPanelPendientes" class="in-panel" role="tabpanel" aria-labelledby="cdTabPendientes" hidden>
+<article class="t1-card cd-hoja cd-pen" aria-labelledby="cdPenT"><div class="t1-card-cabeza"><span class="t1-circulo" aria-hidden="true"><svg class="t1-ico" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.5"/><path d="M12 7.5V12l3 2.2"/></svg></span><div><h3 id="cdPenT">SKU pendientes por guardar</h3><p id="cdPenS"></p></div></div>
+<p id="cdPenEstado" class="wip-rev-nota cd-pen-estado" role="status" tabindex="-1"></p>
+<div id="cdPen" class="cd-pen-cuerpo"></div>
 </article>
 </div>
 <input id="cdArchivo" type="file" multiple accept=".xlsx,.xlsb,.xls,.txt,.csv,.htm,.html,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet,application/vnd.ms-excel.sheet.binary.macroEnabled.12,application/vnd.ms-excel,text/plain" hidden>
