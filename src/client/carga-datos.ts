@@ -11,7 +11,7 @@ import * as XLSX from 'xlsx';
 import { porId } from './dom';
 import { diaDeIso, isoDeDia } from '../shared/t1';
 import { diaDelNombre } from '../shared/fecha-nombre';
-import { CDS_PLANTA, calcularInventario, diasArmadosConSap, diasDelExcel, filasInventario, inventarioDeDias } from '../shared/inventario';
+import { CDS_PLANTA, calcularInventario, diasArmadosConSap, diasDelExcel, filasInventario, formaTransitosTms, inventarioDeDias, textoForma } from '../shared/inventario';
 import type { ColumnasInventario, FilaInventario, LecturaInventario } from '../shared/inventario';
 import { transitosDeDias } from '../shared/transitos';
 import type { ColumnasTransitos } from '../shared/transitos';
@@ -503,6 +503,17 @@ function revisar(nombre: string, lectura: LecturaExcelInventario, guardadosTodos
   // (aunque no se pueda saber por las marcas: p. ej. si aún no hay ningún día guardado desde su Excel).
   const hasta = todos[0];
   if (g && hasta !== undefined && guardados.has(hasta) && !diasDelExcel(g).has(hasta)) deSap.add(hasta);
+  // Lo que hizo la jefa en su Excel, para decirlo antes de guardar: cómo pegó los Tránsitos y el TMS de cada día (en
+  // entero o con decimales) y qué capacidades cambió contra las guardadas. La app guarda sus números tal cual.
+  const porDia = new Map<number, FilaInventario[]>();
+  for (const f of filas) { let l = porDia.get(f.fecha); if (!l) porDia.set(f.fecha, l = []); l.push(f); }
+  const formas = new Map<number, ReturnType<typeof formaTransitosTms>>();
+  const formaDe = (d: number) => { let x = formas.get(d); if (!x) formas.set(d, x = formaTransitosTms(porDia.get(d) ?? [])); return x; };
+  const capGuardada = new Map<string, { dia: number; cap: number }>();
+  if (g) g.fecha.forEach((d, i) => { const cd = g.cds[g.cd[i]]; const x = capGuardada.get(cd); if (!x || d >= x.dia) capGuardada.set(cd, { dia: d, cap: g.capacidad[i] }); });
+  const cambiosCapacidad = lectura.capacidades.filter(c => c.origen === 'hoja')
+    .map(c => ({ cd: c.cd, nueva: c.capacidad, antes: capGuardada.get(c.cd)?.cap }))
+    .filter((c): c is { cd: string; nueva: number; antes: number } => c.antes !== undefined && Math.abs(c.antes - c.nueva) > 0.5);
   const elegidos = () => todos.filter(d => d >= v.desde && d <= v.hasta && (!v.soloNuevos || !guardados.has(d) || deSap.has(d)));
   const elegidosTr = () => todosTr.filter(d => d >= v.desde && d <= v.hasta && (!v.soloNuevos || !guardadosTodos.transitos.has(d)));
   const elegidosPl = () => todosPl.filter(d => d >= v.desde && d <= v.hasta && (!v.soloNuevos || !guardadosTodos.plantas.has(d)));
@@ -571,6 +582,16 @@ function revisar(nombre: string, lectura: LecturaExcelInventario, guardadosTodos
       seleccion.textContent = v.soloNuevos ? 'Con esta selección no se guarda nada: todos esos días ya tienen datos. Desmarca «Solo días que aún no tienen datos» para actualizarlos.' : 'Con esta selección no se guarda ningún día.';
     }
     zona.append(rango, marca, delArchivo, seleccion);
+    // Lo que hizo la jefa: cómo pegó los Tránsitos y el TMS de los días que se guardan y las capacidades que cambió.
+    if (dias.length) {
+      const deteccion = crear('p', 'wip-rev-rango cd-rev-jefa');
+      const cuales = dias.slice(0, 5).map(d => { const x = formaDe(d); return `el ${fecha(d)} pegó los Tránsitos ${textoForma(x.transitos)} y el TMS ${textoForma(x.tms)}`; });
+      const capacidades = cambiosCapacidad.map(c => `${c.cd} (de ${cifra(c.antes)} a ${cifra(c.nueva)})`);
+      deteccion.append(crear('b', undefined, 'Lo que hizo tu jefa en este Excel: '),
+        `${cuales.join('; ')}${dias.length > 5 ? `; y ${plural(dias.length - 5, 'día más', 'días más')}` : ''}. La app guarda sus números tal cual, así quedan iguales a su Excel.`
+        + (capacidades.length ? ` Cambió la capacidad de ${capacidades.join(', ')} (de su archivo Capacidades País): la app toma la nueva, también para los días que se armen después con SAP.` : ''));
+      zona.append(deteccion);
+    }
     cuerpoDialogo.append(zona);
 
     if (dias.length) {

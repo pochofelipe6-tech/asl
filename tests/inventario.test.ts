@@ -203,3 +203,11 @@ test('días del Excel de la jefa: marca 1 o la segunda tabla del 3.1; los de SAP
   const { diasDelExcel } = await import('../src/shared/inventario.ts');
   assert.deepEqual([...diasDelExcel({ fecha: [1, 2, 3, 4], deExcel: [1, 0, null, null], hojaPiso: [null, null, 9, null] })].sort(), [1, 3]);
 });
+
+test('forma de Tránsitos y TMS: en entero si todos los que no son 0 vienen sin decimales', async () => {
+  const { formaTransitosTms, textoForma } = await import('../src/shared/inventario.ts');
+  assert.deepEqual(formaTransitosTms([{ transitos: 114, tms: 0 }, { transitos: 0, tms: 599 }]), { transitos: 'enteros', tms: 'enteros' });
+  assert.deepEqual(formaTransitosTms([{ transitos: 114.05, tms: 599 }, { transitos: 3, tms: 0 }]), { transitos: 'decimales', tms: 'enteros' });
+  assert.deepEqual(formaTransitosTms([{ transitos: 0, tms: 0 }]), { transitos: null, tms: null });
+  assert.equal(textoForma('enteros'), 'en entero');
+});

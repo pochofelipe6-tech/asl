@@ -7,7 +7,7 @@
 import { porId } from './dom';
 import { MESES, isoDeDia } from '../shared/t1';
 import {
-  CDS_PLANTA, GERENCIA_DE_CD, LIMITES_OCUPACION, LIMITES_OCUPACION_PISO, calcularInventario, filasInventario, hlPorCd, luz, opcionesInventario, ordenOcupacion, semanaDeDia,
+  CDS_PLANTA, GERENCIA_DE_CD, LIMITES_OCUPACION, LIMITES_OCUPACION_PISO, calcularInventario, filasInventario, formaTransitosTms, hlPorCd, luz, opcionesInventario, ordenOcupacion, semanaDeDia, textoForma,
 } from '../shared/inventario';
 import type { FilaInventario, Luz, OcupacionCd, ResultadoInventario } from '../shared/inventario';
 import { HOJAS } from '../shared/hojas-inventario-definiciones';
@@ -371,9 +371,40 @@ function tablaRanking(lista: readonly { cd: string; hl: number }[]): HTMLTableEl
   return t;
 }
 
+/**
+ * ¿El día lo armó la app con los archivos de SAP? Es posterior al último día que vino de un Excel de la jefa (marca
+ * deExcel o su segunda tabla de Ocupación, que SAP nunca trae; los tránsitos de Llave TSO no sirven aquí porque la foto
+ * del 4. Tránsitos también los pone). Se calcula una vez por datos.
+ */
+let ultimoDelExcel: { fuente: Fuente; dia: number } | null = null;
+function armadoConSap(dia: number): boolean {
+  if (ultimoDelExcel?.fuente !== fuenteInventario) {
+    let ultimo = -Infinity;
+    for (const [d, lista] of fuenteInventario.porFecha) if (d > ultimo && lista.some(f => f.deExcel || f.hojaPiso)) ultimo = d;
+    ultimoDelExcel = { fuente: fuenteInventario, dia: ultimo };
+  }
+  return Number.isFinite(ultimoDelExcel.dia) && dia > ultimoDelExcel.dia;
+}
+
 function pintarOcupacion(r: ResultadoInventario) {
   porId('ocFecha').textContent = fecha(hoyComoDia());
   const porCd = [...r.ocupacion.porCd].sort((a, b) => ordenOcupacion(a.cd, b.cd));
+  // Arriba de la tabla: si el día lo armó la app con SAP (puede no cuadrar con el Excel) o cómo pegó la jefa los
+  // Tránsitos y el TMS (en entero o con decimales) si el día viene de su Excel.
+  const avisoSap = porId('ocAvisoSap');
+  const delDia = fuenteInventario.porFecha.get(r.dia) ?? [];
+  const deSap = porCd.length > 0 && armadoConSap(r.dia);
+  const deJefa = porCd.length > 0 && !deSap && delDia.some(f => f.deExcel);
+  avisoSap.hidden = !deSap && !deJefa;
+  avisoSap.dataset.tipo = deJefa ? 'info' : '';
+  if (deSap) {
+    avisoSap.textContent = `El ${fecha(r.dia)} lo armó la app con los archivos de SAP (ZEXI, Tran y plan TMS), que traen los tránsitos y el TMS con decimales. `
+      + 'Tu jefa a veces los pega redondeados a mano y la capacidad la toma de su archivo Capacidades País, así que puede no cuadrar por unas unidades. '
+      + 'Para que quede igual a su Excel, sube su «3.1. Inventario Regional Norte» de este día en Carga de datos: la app toma sus números tal cual.';
+  } else if (deJefa) {
+    const x = formaTransitosTms(delDia.filter(f => f.deExcel));
+    avisoSap.textContent = `El ${fecha(r.dia)} viene del Excel de tu jefa: pegó los Tránsitos ${textoForma(x.transitos)} y el TMS ${textoForma(x.tms)}, y así quedan aquí, iguales a su Excel.`;
+  } else avisoSap.textContent = '';
   if (!porCd.length) {
     for (const id of ['ocTabla1', 'ocTabla2', 'ocRanking']) porId(id).replaceChildren(vacio());
     porId('ocAvisoPiso').hidden = true;

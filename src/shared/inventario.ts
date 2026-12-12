@@ -712,6 +712,21 @@ export function luz(valor: number | null, limites: readonly [number, number]): L
   return valor >= limites[1] ? 'rojo' : valor >= limites[0] ? 'amarillo' : 'verde';
 }
 
+/**
+ * Cómo vienen los Tránsitos y el TMS de un día: «enteros» si todos los que no son 0 vienen sin decimales (la jefa los
+ * pegó redondeados), «decimales» si alguno trae decimales (como salen de SAP), null si el día no tiene ninguno.
+ */
+export type FormaNumeros = 'enteros' | 'decimales' | null;
+export function formaTransitosTms(filasDelDia: readonly Pick<FilaInventario, 'transitos' | 'tms'>[]): { transitos: FormaNumeros; tms: FormaNumeros } {
+  const forma = (valores: number[]): FormaNumeros => {
+    const conValor = valores.filter(v => Number.isFinite(v) && v !== 0);
+    return !conValor.length ? null : conValor.some(v => Math.abs(v - Math.round(v)) > 1e-9) ? 'decimales' : 'enteros';
+  };
+  return { transitos: forma(filasDelDia.map(f => f.transitos)), tms: forma(filasDelDia.map(f => f.tms)) };
+}
+/** «en entero», «con decimales» o «sin datos», para los avisos. */
+export const textoForma = (f: FormaNumeros) => (f === 'enteros' ? 'en entero' : f === 'decimales' ? 'con decimales' : 'sin datos');
+
 /** HL del día por CD, con las plantas (la tabla CD | HL a la derecha de la hoja «Ocupación»), de mayor a menor. */
 export function hlPorCd(filas: readonly FilaInventario[], f: { dia: number; cds?: readonly string[] | null; canales?: readonly string[]; categorias?: readonly string[] }): { cd: string; hl: number }[] {
   const cds = f.cds ? new Set(f.cds) : null;
