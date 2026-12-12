@@ -321,10 +321,12 @@ function tablaPiso(r: ResultadoInventario, porCd: readonly OcupacionCd[]): HTMLT
  * suma lo mismo que el Total HL o el PT Piso de un día anterior (de esos mismos CD), se avisa encima de la tabla: la
  * tabla se sigue mostrando como en el Excel. Se calcula una vez por día y por datos cargados.
  */
-let pisoPegado: { fuente: Fuente; dia: number; texto: string } | null = null;
+let pisoPegado: { fuente: Fuente; dia: number; llave: string; texto: string } | null = null;
 function avisoPiso(dia: number, cds: readonly string[], delExcel: ReadonlyMap<string, NonNullable<FilaInventario['hojaPiso']>>) {
   const caja = porId('ocAvisoPiso');
-  if (pisoPegado?.fuente !== fuenteInventario || pisoPegado.dia !== dia) {
+  // Los CD que se ven cambian con los filtros: también son parte de la llave.
+  const llave = cds.join('\u0000');
+  if (pisoPegado?.fuente !== fuenteInventario || pisoPegado.dia !== dia || pisoPegado.llave !== llave) {
     let texto = '';
     const pegados = cds.map(cd => delExcel.get(cd)?.piso).filter((x): x is number => typeof x === 'number');
     if (pegados.length) {
@@ -344,7 +346,7 @@ function avisoPiso(dia: number, cds: readonly string[], delExcel: ReadonlyMap<st
           : `Ojo: en el Excel, el PT Piso de esta tabla no cuadra con el inventario del ${fecha(dia)} (esta tabla se pega a mano). Aquí se muestra igual que en el Excel.`;
       }
     }
-    pisoPegado = { fuente: fuenteInventario, dia, texto };
+    pisoPegado = { fuente: fuenteInventario, dia, llave, texto };
   }
   caja.textContent = pisoPegado.texto;
   caja.hidden = !pisoPegado.texto;

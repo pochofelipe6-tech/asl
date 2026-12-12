@@ -404,16 +404,27 @@ export function validarColumnasInventario(datos: unknown): string | null {
   return null;
 }
 
+type MarcasDia = Pick<ColumnasInventario, 'fecha' | 'deExcel' | (typeof DATOS_DIA)[number]>;
+/**
+ * ¿La fila vino de un Excel de la jefa? Tiene la marca 1 o trae algo de lo que solo lee el reporte 3.1 (su segunda
+ * tabla de Ocupación o los tránsitos de Llave TSO): eso SAP nunca lo escribe.
+ */
+const filaDelExcel = (c: MarcasDia, i: number) => c.deExcel?.[i] === 1 || DATOS_DIA.some(k => { const v = c[k]?.[i]; return v !== null && v !== undefined; });
+/** Los días guardados que vinieron de un Excel de la jefa: SAP no los reemplaza por defecto. */
+export function diasDelExcel(c: MarcasDia): Set<number> {
+  const r = new Set<number>();
+  c.fecha.forEach((d, i) => { if (filaDelExcel(c, i)) r.add(d); });
+  return r;
+}
 /**
  * Los días guardados que la app armó con el ZEXI de SAP (ver ColumnasInventario.deExcel): los marcados con 0 y, de
  * las cargas sin marca, los posteriores al último día que vino de un Excel de la jefa (el ZEXI de SAP siempre trae
  * días más nuevos que su Excel). Al subir el Excel de ella, estos días se reemplazan con sus números.
  */
-export function diasArmadosConSap(c: Pick<ColumnasInventario, 'fecha' | 'deExcel'>): Set<number> {
+export function diasArmadosConSap(c: MarcasDia): Set<number> {
   const deExcel = new Set<number>(), deSap = new Set<number>(), sinMarca = new Set<number>();
   c.fecha.forEach((d, i) => {
-    const m = c.deExcel?.[i] ?? null;
-    (m === 1 ? deExcel : m === 0 ? deSap : sinMarca).add(d);
+    (filaDelExcel(c, i) ? deExcel : c.deExcel?.[i] === 0 ? deSap : sinMarca).add(d);
   });
   // Si ningún día tiene la marca del Excel, los que no tienen marca son cargas viejas: no se tocan.
   const ultimoExcel = deExcel.size ? Math.max(...deExcel) : Infinity;

@@ -191,3 +191,15 @@ test('capacidades de la hoja «Ocupación»: solo la primera tabla; la segunda (
   // Termina en «Regional» (que no es un CD); la segunda tabla tiene a Cúcuta en 40.000 y no cuenta.
   assert.deepEqual([...capacidadesDeHoja(hoja, compartidos)], [['cucuta', 38445.259647140949]]);
 });
+
+test('días armados con SAP: un día con la segunda tabla del 3.1 es del Excel aunque no tenga la marca', async () => {
+  const { diasArmadosConSap } = await import('../src/shared/inventario.ts');
+  // 1 y 3 sin marca; el 2 trae la segunda tabla de Ocupación (solo la escribe el 3.1): el 3, posterior, es de SAP.
+  assert.deepEqual([...diasArmadosConSap({ fecha: [1, 2, 3], deExcel: undefined, hojaPiso: [null, 5, null] })], [3]);
+  assert.deepEqual([...diasArmadosConSap({ fecha: [1, 2, 3], deExcel: [null, null, null], hojaTransitos: [null, null, 7] })], []);
+});
+
+test('días del Excel de la jefa: marca 1 o la segunda tabla del 3.1; los de SAP (0) y sin marca no', async () => {
+  const { diasDelExcel } = await import('../src/shared/inventario.ts');
+  assert.deepEqual([...diasDelExcel({ fecha: [1, 2, 3, 4], deExcel: [1, 0, null, null], hojaPiso: [null, null, 9, null] })].sort(), [1, 3]);
+});

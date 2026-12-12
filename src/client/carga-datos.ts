@@ -11,7 +11,7 @@ import * as XLSX from 'xlsx';
 import { porId } from './dom';
 import { diaDeIso, isoDeDia } from '../shared/t1';
 import { diaDelNombre } from '../shared/fecha-nombre';
-import { CDS_PLANTA, calcularInventario, diasArmadosConSap, filasInventario, inventarioDeDias } from '../shared/inventario';
+import { CDS_PLANTA, calcularInventario, diasArmadosConSap, diasDelExcel, filasInventario, inventarioDeDias } from '../shared/inventario';
 import type { ColumnasInventario, FilaInventario, LecturaInventario } from '../shared/inventario';
 import { transitosDeDias } from '../shared/transitos';
 import type { ColumnasTransitos } from '../shared/transitos';
@@ -497,7 +497,12 @@ function revisar(nombre: string, lectura: LecturaExcelInventario, guardadosTodos
   // Los días que la app armó con el ZEXI de SAP se reemplazan con los de este Excel aunque esté marcado «solo nuevos»:
   // así quedan con los números de la jefa tal cual (Tránsitos y TMS enteros o con decimales, como ella los pegó, la
   // capacidad de su hoja Ocupación y su segunda tabla).
-  const deSap = guardadosTodos.columnas ? diasArmadosConSap(guardadosTodos.columnas) : new Set<number>();
+  const g = guardadosTodos.columnas;
+  const deSap = g ? diasArmadosConSap(g) : new Set<number>();
+  // El último día del archivo, si ya está guardado y ninguna fila suya vino de un Excel de la jefa, también es de SAP
+  // (aunque no se pueda saber por las marcas: p. ej. si aún no hay ningún día guardado desde su Excel).
+  const hasta = todos[0];
+  if (g && hasta !== undefined && guardados.has(hasta) && !diasDelExcel(g).has(hasta)) deSap.add(hasta);
   const elegidos = () => todos.filter(d => d >= v.desde && d <= v.hasta && (!v.soloNuevos || !guardados.has(d) || deSap.has(d)));
   const elegidosTr = () => todosTr.filter(d => d >= v.desde && d <= v.hasta && (!v.soloNuevos || !guardadosTodos.transitos.has(d)));
   const elegidosPl = () => todosPl.filter(d => d >= v.desde && d <= v.hasta && (!v.soloNuevos || !guardadosTodos.plantas.has(d)));
@@ -1211,7 +1216,12 @@ async function revisarSap(nombre: string, sap: LecturaSap, guardados: Guardados,
   const todos = () => (calculo ? calculo.dias.map(d => d.dia).sort((a, b) => b - a) : []);
   // Si el archivo trae días ya guardados (p. ej. del 1.1), por defecto solo se guardan los nuevos.
   v.soloNuevos = !unDia && todos().some(d => ya.has(d)) && todos().some(d => !ya.has(d));
-  const elegidos = () => todos().filter(d => !v.soloNuevos || !ya.has(d));
+  // Los días que ya vienen del Excel de la jefa (3.1 o 1.1) tienen sus números tal cual: por defecto SAP no los pisa,
+  // ni siquiera con un archivo de un solo día.
+  const g = guardados.columnas;
+  const conExcel = g ? diasDelExcel(g) : new Set<number>();
+  let respetarExcel = true;
+  const elegidos = () => todos().filter(d => (!v.soloNuevos || !ya.has(d)) && (!respetarExcel || !conExcel.has(d)));
   porId('cdRevisarDetalle').textContent = `${nombre} · solo se guarda la Regional Norte y nada se guarda hasta que confirmes.`;
 
   function pintar() {
@@ -1237,7 +1247,11 @@ async function revisarSap(nombre: string, sap: LecturaSap, guardados: Guardados,
       entrada.addEventListener('blur', aplicar);
       entrada.addEventListener('keydown', ev => { if (ev.key === 'Enter') { ev.preventDefault(); aplicar(); } });
       campo.append(crear('span', 't1-etiqueta', 'Fecha para la que se montan los datos'), entrada);
-      zona.append(campo, notaFecha(fechasArchivo[0] ?? null, delNombre, v.dia, 'El archivo', ya.has(v.dia) ? 'Ese día ya tiene inventario: se cambia por el de este archivo en los centros de su sociedad (KOPPS o Bavaria); lo de la otra sociedad ya guardado se conserva. Los demás días no se tocan.' : ''));
+      zona.append(campo, notaFecha(fechasArchivo[0] ?? null, delNombre, v.dia, 'El archivo', conExcel.has(v.dia) && respetarExcel
+        ? 'Ese día ya tiene el Excel de tu jefa (con sus Tránsitos y TMS tal como ella los pegó): no se cambia por SAP, para que siga igual al Excel.'
+        : conExcel.has(v.dia)
+          ? 'Ese día tiene el Excel de tu jefa: se cambia entero por SAP. De la otra sociedad solo se conservan las cantidades de SAP; sus Tránsitos, TMS y la segunda tabla de Ocupación ya no quedan como en el Excel.'
+        : ya.has(v.dia) ? 'Ese día ya tiene inventario: se cambia por el de este archivo en los centros de su sociedad (KOPPS o Bavaria); lo de la otra sociedad ya guardado se conserva. Los demás días no se tocan.' : ''));
     }
     const sinBase = sinBaseDatos(guardados);
     // Los productos que no están en la hoja Fuente, con su formulario para registrarlos en Base Datos.
@@ -1266,6 +1280,12 @@ async function revisarSap(nombre: string, sap: LecturaSap, guardados: Guardados,
     casilla.addEventListener('change', () => { v.soloNuevos = casilla.checked; pintar(); porId('cdRevNuevos').focus(); });
     marca.append(casilla, 'Solo días que aún no tienen datos (no reemplazar lo guardado)');
     marca.hidden = unDia;
+    const marcaExcel = crear('label', 'wip-rev-check');
+    const casillaExcel = crear('input');
+    casillaExcel.type = 'checkbox'; casillaExcel.id = 'cdRevExcel'; casillaExcel.checked = respetarExcel;
+    casillaExcel.addEventListener('change', () => { respetarExcel = casillaExcel.checked; pintar(); porId('cdRevExcel').focus(); });
+    marcaExcel.append(casillaExcel, 'No reemplazar los días que ya tienen el Excel de tu jefa (sus números son los que cuadran con el Excel)');
+    marcaExcel.hidden = !todos().some(d => conExcel.has(d));
     const cds = [...new Set(c.lectura.columnas.cds)].sort(porTexto);
     const delArchivo = crear('p', 'wip-rev-rango');
     delArchivo.append(crear('b', undefined, 'En el archivo: '), `${plural(sap.filas.length, 'fila', 'filas')} de SAP · ${textoDias(c.dias.map(d => d.dia))} · ${plural(c.lectura.filas, 'registro', 'registros')} de la Regional Norte en ${plural(cds.length, 'CD', 'CD')}.`);
@@ -1276,9 +1296,12 @@ async function revisarSap(nombre: string, sap: LecturaSap, guardados: Guardados,
       seleccion.append(crear('b', undefined, 'Se guarda: '), `inventario, ${plural(dias.length, 'día', 'días')} (${plural(registros, 'registro', 'registros')}; ${[nuevos ? plural(nuevos, 'nuevo', 'nuevos') : '', reemplazan ? plural(reemplazan, 'reemplaza lo guardado', 'reemplazan lo guardado') : ''].filter(Boolean).join(', ')}). Los demás días no se tocan.`);
     } else {
       seleccion.dataset.tipo = 'aviso';
-      seleccion.textContent = 'Con esta selección no se guarda nada: todos esos días ya tienen datos. Desmarca «Solo días que aún no tienen datos» para actualizarlos.';
+      const porExcel = respetarExcel ? todos().filter(d => conExcel.has(d) && (!v.soloNuevos || !ya.has(d))).length : 0;
+      seleccion.textContent = porExcel
+        ? `Con esta selección no se guarda nada: ${porExcel > 1 ? 'esos días ya tienen el Excel de tu jefa y quedan iguales a él' : 'ese día ya tiene el Excel de tu jefa y queda igual a él'}. Desmarca «No reemplazar los días que ya tienen el Excel de tu jefa» solo si de verdad quieres ${porExcel > 1 ? 'cambiarlos' : 'cambiarlo'} por SAP.`
+        : 'Con esta selección no se guarda nada: todos esos días ya tienen datos. Desmarca «Solo días que aún no tienen datos» para actualizarlos.';
     }
-    zona.append(marca, delArchivo, seleccion);
+    zona.append(marca, marcaExcel, delArchivo, seleccion);
     cuerpoDialogo.append(zona, ...(seccion ? [seccion] : []), vistaPrevia(filasDelDia()), notasConversionSap(sap, unDia ? v.dia : null));
 
     // De dónde salió cada dato, como lo buscaba el Excel.
@@ -1320,7 +1343,7 @@ async function revisarSap(nombre: string, sap: LecturaSap, guardados: Guardados,
       const campo = crear('label', 't1-campo');
       const elegir = crear('select');
       elegir.id = 'cdRevVer';
-      for (const d of dias) { const o = crear('option', undefined, `${fechaLarga(d)}${ya.has(d) ? ' · reemplaza' : ' · nuevo'}`); o.value = String(d); elegir.append(o); }
+      for (const d of dias) { const o = crear('option', undefined, `${fechaLarga(d)}${!ya.has(d) ? ' · nuevo' : conExcel.has(d) ? ' · reemplaza el Excel de tu jefa' : ' · reemplaza'}`); o.value = String(d); elegir.append(o); }
       elegir.value = String(v.ver);
       elegir.addEventListener('change', () => { v.ver = Number(elegir.value); pintar(); porId('cdRevVer').focus(); });
       campo.append(crear('span', 't1-etiqueta', 'Ver la ocupación de un día'), elegir);
