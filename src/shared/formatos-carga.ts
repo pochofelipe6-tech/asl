@@ -420,6 +420,9 @@ function aplicarFotos(filas: FilaInventario[], guardados: ComplementosGuardados)
  * - Tránsitos de Llave TSO = ZLTIC de Ce.+Material (en todas las filas de la llave), si la fila no trae los suyos del
  *   reporte 3.1 y ese día no se subió el archivo 4. Tránsitos: es la misma cifra (el 03/12/2026, las 1.252 llaves),
  *   aunque el ZLTIC trae algunas redondeadas a HL enteros.
+ * - TMS D+1 = TMS CD del plan del día siguiente (el primer día con plan después del de la fila, hasta 3 días: del
+ *   sábado al lunes), en todas las filas de la llave Ce.+Material. Solo en las filas que armó la app con SAP (deSap); si
+ *   aún no se subió ese plan, queda como estaba. El 11/12/2026, con el plan del 12: las 1.310 filas iguales al Excel.
  * TMS Plantas no se usa: la hoja ZEXI no lo busca. Las filas sin almacén (cargas viejas) se quedan como estaban, y las
  * que vienen de un Excel de la jefa (deExcel) también: ya traen los Tránsitos, TMS y FRC con los que ella armó el Excel,
  * y un ZLTIC descargado a otra hora los cambiaría (el 09/12/2026, 223 filas).
@@ -433,6 +436,13 @@ function aplicarTablasJefa(filas: FilaInventario[], guardados: ComplementosGuard
   const semanas = new Map<number, number>();
   // Al cambiar el FRC W, el FRC conserva su peso en la semana: FRC ÷ FRC W no cambia, así que se puede calcular sobre la marcha.
   let peso: ((dia: number) => number | null) | null = null;
+  // El plan del día siguiente de cada día (para el TMS D+1): el primero que hay hasta 3 días después.
+  const diasTms = [...tms.keys()].sort((a, b) => a - b);
+  const siguientes = new Map<number, Map<string, number> | null>();
+  const planSiguiente = (dia: number) => {
+    if (!siguientes.has(dia)) { const d = diasTms.find(x => x > dia && x <= dia + 3); siguientes.set(dia, d === undefined ? null : tms.get(d)!); }
+    return siguientes.get(dia)!;
+  };
   for (let i = 0; i < filas.length; i++) {
     const f = filas[i];
     const llave = normal(`${f.centro}${f.codigo}`);
@@ -442,6 +452,7 @@ function aplicarTablasJefa(filas: FilaInventario[], guardados: ComplementosGuard
     if (z) { const alm = f.zexi.alm.slice(-2); f.transitos = alm === '01' || alm === '28' ? z.get(llave) ?? 0 : 0; }
     const t = tms.get(f.fecha);
     if (t) f.tms = filas[i + 1]?.zexi.alm.slice(-2) === '01' ? t.get(llave) ?? 0 : 0;
+    if (f.deSap) { const s = planSiguiente(f.fecha); if (s) f.tmsD1 = s.get(llave) ?? 0; }
     const w = frc.get(lunesDe(f.fecha));
     if (w) {
       let semana = semanas.get(f.fecha);

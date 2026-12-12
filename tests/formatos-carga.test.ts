@@ -482,3 +482,23 @@ test('una tabla de la jefa con fechas volteadas al pegarla: se corrigen y se cue
   if (l.formato !== 'tablas_jefa') return;
   assert.deepEqual([l.tablas[0].dia, l.tablas[0].corregidas], [[46362, 46363, 46364], 1]);
 });
+
+test('TMS D+1 de las filas armadas con SAP: el TMS CD del plan del día siguiente (hasta 3 días), en todas las filas de la llave', () => {
+  const sab = d('2026-12-12'), lun = d('2026-12-14'), vie = d('2026-12-11');
+  // Sábado: dos filas de SAP (marca 0) y una vieja (sin marca); viernes, una del Excel de la jefa (marca 1).
+  const lista: [number, string, string, number | null][] = [[sab, '9909', 'AV01', 0], [sab, '9909', 'AV28', 0], [sab, '2511', 'AV01', null], [vie, '9909', 'AV01', 1]];
+  const n = lista.length, cero = () => new Array(n).fill(0), nulos = () => new Array(n).fill(null);
+  const materiales = [...new Set(lista.map(x => x[1]))], alms = [...new Set(lista.map(x => x[2]))];
+  const columnas = {
+    tipo: 'inventario', version: 1, fecha: lista.map(x => x[0]), cd: cero(), cds: ['Cúcuta'], centro: cero(), centros: ['AV20'],
+    material: lista.map(x => materiales.indexOf(x[1])), materiales: materiales.map(m => `${m}|x`), canal: cero(), canales: [''], categoria: cero(), categorias: [''],
+    empaque: cero(), empaques: [''], portafolio: cero(), portafolios: [''], piso: cero(), calidad: cero(), bloqueado: cero(),
+    transitos: cero(), frc: cero(), tms: cero(), tmsD1: new Array(n).fill(4), so: cero(), noShow: cero(), soMtd: cero(), noShowMtd: cero(),
+    unidades: cero(), capacidad: cero(), safety: nulos(), maximo: nulos(), alm: lista.map(x => alms.indexOf(x[2])), alms, deExcel: lista.map(x => x[3]),
+  } as unknown as ColumnasInventario;
+  const filas = filasInventario(columnas);
+  const plan = (dia: number, valores: [string, number][]): ColumnasComplemento => ({ tipo: 'tms_cd', version: 1, fecha: valores.map(() => dia), clave: valores.map(x => x[0]), valor: valores.map(x => x[1]) });
+  // Solo el plan del lunes (el sábado no tiene plan del domingo): es el día siguiente del sábado.
+  aplicarComplementos(filas, { tms_cd: plan(lun, [['AV209909', 55.5]]) });
+  assert.deepEqual(filas.map(f => f.tmsD1), [55.5, 55.5, 4, 4], 'en las dos filas de SAP de la llave; la vieja y la del Excel no cambian');
+});

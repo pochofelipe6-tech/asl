@@ -7,9 +7,9 @@
 import { porId } from './dom';
 import { MESES, isoDeDia } from '../shared/t1';
 import {
-  CDS_PLANTA, GERENCIA_DE_CD, LIMITES_OCUPACION, LIMITES_OCUPACION_PISO, calcularInventario, filasInventario, formaAprendida, formaTransitosTms, hlPorCd, luz, opcionesInventario, ordenOcupacion, semanaDeDia, textoForma,
+  CDS_PLANTA, GERENCIA_DE_CD, LIMITES_OCUPACION, LIMITES_OCUPACION_PISO, calcularInventario, filasInventario, formaTransitosTms, hlPorCd, luz, opcionesInventario, ordenOcupacion, semanaDeDia, textoForma,
 } from '../shared/inventario';
-import type { FilaInventario, FormaAprendida, Luz, OcupacionCd, ResultadoInventario } from '../shared/inventario';
+import type { FilaInventario, Luz, OcupacionCd, ResultadoInventario } from '../shared/inventario';
 import { HOJAS } from '../shared/hojas-inventario-definiciones';
 import { calcularPivote, claveItem, compararItems, dimension, normal } from '../shared/pivote';
 import type { Dato } from '../shared/pivote';
@@ -373,47 +373,17 @@ function tablaRanking(lista: readonly { cd: string; hl: number }[]): HTMLTableEl
   return t;
 }
 
-/**
- * ¿El día lo armó la app con los archivos de SAP? Es posterior al último día que vino de un Excel de la jefa (marca
- * deExcel o su segunda tabla de Ocupación, que SAP nunca trae; los tránsitos de Llave TSO no sirven aquí porque la foto
- * del 4. Tránsitos también los pone). Se calcula una vez por datos.
- */
-let ultimoDelExcel: { fuente: Fuente; dia: number } | null = null;
-/** Cómo suele pegar la jefa los Tránsitos y el TMS (formaAprendida), una vez por datos cargados. */
-let formaCalculada: { fuente: Fuente; forma: ReturnType<typeof formaAprendida> } | null = null;
-function formaDeLaJefa() {
-  if (formaCalculada?.fuente !== fuenteInventario) formaCalculada = { fuente: fuenteInventario, forma: formaAprendida(fuenteInventario.filas) };
-  return formaCalculada.forma;
-}
-function armadoConSap(dia: number): boolean {
-  if (ultimoDelExcel?.fuente !== fuenteInventario) {
-    let ultimo = -Infinity;
-    for (const [d, lista] of fuenteInventario.porFecha) if (d > ultimo && lista.some(f => f.deExcel || f.hojaPiso)) ultimo = d;
-    ultimoDelExcel = { fuente: fuenteInventario, dia: ultimo };
-  }
-  return Number.isFinite(ultimoDelExcel.dia) && dia > ultimoDelExcel.dia;
-}
-
 function pintarOcupacion(r: ResultadoInventario) {
   porId('ocFecha').textContent = fecha(hoyComoDia());
   const porCd = [...r.ocupacion.porCd].sort((a, b) => ordenOcupacion(a.cd, b.cd));
-  // Arriba de la tabla: si el día lo armó la app con SAP (puede no cuadrar con el Excel) o cómo pegó la jefa los
-  // Tránsitos y el TMS (en entero o con decimales) si el día viene de su Excel.
+  // Arriba de la tabla, solo si el día viene del Excel de la jefa: cómo pegó los Tránsitos y el TMS (en entero o con
+  // decimales). Los días que arma la app con SAP no llevan aviso (el usuario lo pidió el 12/12/2026).
   const avisoSap = porId('ocAvisoSap');
   const delDia = fuenteInventario.porFecha.get(r.dia) ?? [];
-  const deSap = porCd.length > 0 && armadoConSap(r.dia);
-  const deJefa = porCd.length > 0 && !deSap && delDia.some(f => f.deExcel);
-  avisoSap.hidden = !deSap && !deJefa;
+  const deJefa = porCd.length > 0 && delDia.some(f => f.deExcel);
+  avisoSap.hidden = !deJefa;
   avisoSap.dataset.tipo = deJefa ? 'info' : '';
-  if (deSap) {
-    const forma = formaDeLaJefa();
-    const como = (x: FormaAprendida) => `${x.forma === 'enteros' ? 'en entero' : 'con decimales'} (${x.forma === 'enteros' ? x.enteros : x.dias - x.enteros} de ${x.dias} días)`;
-    avisoSap.textContent = `El ${fecha(r.dia)} lo armó la app con los archivos de SAP (ZEXI, Tran y plan TMS). `
-      + (forma.transitos.dias || forma.tms.dias
-        ? `Los Tránsitos van ${como(forma.transitos)} y el TMS ${como(forma.tms)}, como los pegó tu jefa en la mayoría de sus últimos Excel. `
-        : 'Los Tránsitos y el TMS van con decimales, como salen de SAP. ')
-      + 'Si hoy ella lo hizo distinto o cambió una capacidad, puede no cuadrar por unas unidades: sube su «3.1. Inventario Regional Norte» de este día en Carga de datos y la app toma sus números tal cual.';
-  } else if (deJefa) {
+  if (deJefa) {
     const x = formaTransitosTms(delDia.filter(f => f.deExcel));
     avisoSap.textContent = `El ${fecha(r.dia)} viene del Excel de tu jefa: pegó los Tránsitos ${textoForma(x.transitos)} y el TMS ${textoForma(x.tms)}, y así quedan aquí, iguales a su Excel.`;
   } else avisoSap.textContent = '';
