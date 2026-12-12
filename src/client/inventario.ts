@@ -7,9 +7,9 @@
 import { porId } from './dom';
 import { MESES, isoDeDia } from '../shared/t1';
 import {
-  CDS_PLANTA, GERENCIA_DE_CD, LIMITES_OCUPACION, LIMITES_OCUPACION_PISO, calcularInventario, filasInventario, formaTransitosTms, hlPorCd, luz, opcionesInventario, ordenOcupacion, semanaDeDia, textoForma,
+  CDS_PLANTA, GERENCIA_DE_CD, LIMITES_OCUPACION, LIMITES_OCUPACION_PISO, calcularInventario, filasInventario, formaAprendida, formaTransitosTms, hlPorCd, luz, opcionesInventario, ordenOcupacion, semanaDeDia, textoForma,
 } from '../shared/inventario';
-import type { FilaInventario, Luz, OcupacionCd, ResultadoInventario } from '../shared/inventario';
+import type { FilaInventario, FormaAprendida, Luz, OcupacionCd, ResultadoInventario } from '../shared/inventario';
 import { HOJAS } from '../shared/hojas-inventario-definiciones';
 import { calcularPivote, claveItem, compararItems, dimension, normal } from '../shared/pivote';
 import type { Dato } from '../shared/pivote';
@@ -274,7 +274,7 @@ function tablaPiso(r: ResultadoInventario, porCd: readonly OcupacionCd[]): HTMLT
   t.createCaption().textContent = `Ocupación con PT Piso y descargas, ${fecha(r.dia)}`;
   t.caption!.className = 'cc-oculto';
   encabezados(t.createTHead().insertRow(), [
-    'CD', 'PT Piso', 'Descarga T1', 'Descarga T1 D+1', 'No Show', 'Capacidad',
+    'CD', ['PT Piso', '', 'Como en el Excel de tu jefa: el HL total del CD (el de la primera tabla)'], 'Descarga T1', 'Descarga T1 D+1', 'No Show', 'Capacidad',
     ['% Ocupación', '', 'PT Piso ÷ Capacidad'], ['% Ocupación', '', '(PT Piso + Descarga T1 + Descarga T1 D+1 − No Show) ÷ Capacidad'],
     ['No Show TMS D+1', 'oc-cab-negra'], ['Inventarios', 'oc-cab-gris', 'Fecha del último inventario'],
   ]);
@@ -289,7 +289,9 @@ function tablaPiso(r: ResultadoInventario, porCd: readonly OcupacionCd[]): HTMLT
     const m = valoresDe(r.dia, o.cd);
     const v = { descargaT1: m.descargaT1 ?? x?.descargaT1 ?? undefined, descargaT1D1: m.descargaT1D1 ?? x?.descargaT1D1 ?? undefined, noShow: m.noShow ?? x?.noShow ?? undefined, noShowD1: m.noShowD1 ?? x?.noShowD1 ?? undefined };
     const [d1, d2, ns, nsd] = [v.descargaT1 ?? 0, v.descargaT1D1 ?? 0, v.noShow ?? 0, v.noShowD1 ?? 0];
-    const piso = x?.piso ?? o.piso;
+    // En la columna «PT Piso» de esta tabla la jefa pega el HL total del CD (el de la primera tabla), no el PT Piso:
+    // así lo hizo el 28/11 y el 12/12/2026. Se pone lo mismo.
+    const piso = x?.piso ?? o.total;
     celda(tr, o.cd, 'oc-cd', true);
     celda(tr, num(piso));
     celda(tr, entrada(`d1|${o.cd}`, 'd1', v.descargaT1, `Descarga T1 de ${o.cd}`, x => ponerValor(r.dia, o.cd, 'descargaT1', x)), 'oc-escribir');
@@ -377,6 +379,12 @@ function tablaRanking(lista: readonly { cd: string; hl: number }[]): HTMLTableEl
  * del 4. Tránsitos también los pone). Se calcula una vez por datos.
  */
 let ultimoDelExcel: { fuente: Fuente; dia: number } | null = null;
+/** Cómo suele pegar la jefa los Tránsitos y el TMS (formaAprendida), una vez por datos cargados. */
+let formaCalculada: { fuente: Fuente; forma: ReturnType<typeof formaAprendida> } | null = null;
+function formaDeLaJefa() {
+  if (formaCalculada?.fuente !== fuenteInventario) formaCalculada = { fuente: fuenteInventario, forma: formaAprendida(fuenteInventario.filas) };
+  return formaCalculada.forma;
+}
 function armadoConSap(dia: number): boolean {
   if (ultimoDelExcel?.fuente !== fuenteInventario) {
     let ultimo = -Infinity;
@@ -398,9 +406,13 @@ function pintarOcupacion(r: ResultadoInventario) {
   avisoSap.hidden = !deSap && !deJefa;
   avisoSap.dataset.tipo = deJefa ? 'info' : '';
   if (deSap) {
-    avisoSap.textContent = `El ${fecha(r.dia)} lo armó la app con los archivos de SAP (ZEXI, Tran y plan TMS), que traen los tránsitos y el TMS con decimales. `
-      + 'Tu jefa a veces los pega redondeados a mano y la capacidad la toma de su archivo Capacidades País, así que puede no cuadrar por unas unidades. '
-      + 'Para que quede igual a su Excel, sube su «3.1. Inventario Regional Norte» de este día en Carga de datos: la app toma sus números tal cual.';
+    const forma = formaDeLaJefa();
+    const como = (x: FormaAprendida) => `${x.forma === 'enteros' ? 'en entero' : 'con decimales'} (${x.forma === 'enteros' ? x.enteros : x.dias - x.enteros} de ${x.dias} días)`;
+    avisoSap.textContent = `El ${fecha(r.dia)} lo armó la app con los archivos de SAP (ZEXI, Tran y plan TMS). `
+      + (forma.transitos.dias || forma.tms.dias
+        ? `Los Tránsitos van ${como(forma.transitos)} y el TMS ${como(forma.tms)}, como los pegó tu jefa en la mayoría de sus últimos Excel. `
+        : 'Los Tránsitos y el TMS van con decimales, como salen de SAP. ')
+      + 'Si hoy ella lo hizo distinto o cambió una capacidad, puede no cuadrar por unas unidades: sube su «3.1. Inventario Regional Norte» de este día en Carga de datos y la app toma sus números tal cual.';
   } else if (deJefa) {
     const x = formaTransitosTms(delDia.filter(f => f.deExcel));
     avisoSap.textContent = `El ${fecha(r.dia)} viene del Excel de tu jefa: pegó los Tránsitos ${textoForma(x.transitos)} y el TMS ${textoForma(x.tms)}, y así quedan aquí, iguales a su Excel.`;

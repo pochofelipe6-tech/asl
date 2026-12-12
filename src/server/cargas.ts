@@ -18,6 +18,8 @@ const LIMITE_CUERPO = '8mb';
 const LIMITE_DESCOMPRIMIDO = 80 * 1024 * 1024;
 /** Lo juntado de todas las cargas puede pesar más que un archivo suelto. */
 const LIMITE_CONSOLIDADO = 400 * 1024 * 1024;
+/** Tiempo máximo de cada consulta al guardar una carga (Supabase deja 2 minutos; con internet lento no alcanza). */
+const TIEMPO_GUARDADO = '10min';
 
 interface UsuarioSesion { sub: string; nombre: string }
 type Columnas = Record<string, unknown>;
@@ -232,6 +234,7 @@ export function rutasCargas(pool: pg.Pool | null, sesion: (req: Request) => Usua
       const client = await db.connect();
       try {
         await client.query('begin');
+        await client.query(`set local statement_timeout = '${TIEMPO_GUARDADO}'`);
         await client.query('select pg_advisory_xact_lock(hashtext($1))', [`t1_cargas:${tipo}`]);
         const ya = await client.query('select carga_id from public.t1_consolidado where tipo = $1', [tipo]);
         if (!ya.rows[0]) {
@@ -322,6 +325,9 @@ export function rutasCargas(pool: pg.Pool | null, sesion: (req: Request) => Usua
         const client = await pool.connect();
         try {
           await client.query('begin');
+          // Con internet lento (el servidor local), bajar y volver a subir lo juntado (varios MB) pasa de los 2 minutos
+          // que Supabase deja por consulta y cancela el guardado: en esta transacción se dan 10.
+          await client.query(`set local statement_timeout = '${TIEMPO_GUARDADO}'`);
           // Una carga a la vez por tipo: la siguiente se junta sobre lo que dejó la anterior.
           await client.query('select pg_advisory_xact_lock(hashtext($1))', [`t1_cargas:${tipo}`]);
           const vigente = (await client.query('select carga_id from public.t1_consolidado where tipo = $1', [tipo])).rows[0];

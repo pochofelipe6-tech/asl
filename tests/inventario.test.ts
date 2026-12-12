@@ -211,3 +211,17 @@ test('forma de Tránsitos y TMS: en entero si todos los que no son 0 vienen sin 
   assert.deepEqual(formaTransitosTms([{ transitos: 0, tms: 0 }]), { transitos: null, tms: null });
   assert.equal(textoForma('enteros'), 'en entero');
 });
+
+test('forma aprendida: la que más usó la jefa en sus últimos días del Excel; los días de SAP se redondean así', async () => {
+  const { formaAprendida, redondearComoLaJefa } = await import('../src/shared/inventario.ts');
+  const fila = (fecha: number, transitos: number, tms: number, marca: 'excel' | 'sap' | 'vieja') =>
+    ({ fecha, transitos, tms, deExcel: marca === 'excel', deSap: marca === 'sap' }) as never;
+  // Excel: tránsitos en entero 2 de 3 días; TMS con decimales 3 de 3.
+  const filas = [fila(1, 10, 1.5, 'excel'), fila(2, 4.5, 2.25, 'excel'), fila(3, 7, 0.5, 'excel'), fila(4, 114.05, 9.6, 'sap'), fila(0, 3.3, 1.7, 'vieja')] as { transitos: number; tms: number }[];
+  const f = formaAprendida(filas as never);
+  assert.deepEqual(f, { transitos: { forma: 'enteros', enteros: 2, dias: 3 }, tms: { forma: 'decimales', enteros: 0, dias: 3 } });
+  redondearComoLaJefa(filas as never, f);
+  assert.deepEqual(filas.map(x => [x.transitos, x.tms]), [[10, 1.5], [4.5, 2.25], [7, 0.5], [114, 9.6], [3.3, 1.7]], 'solo la fila de SAP; las del Excel y las viejas no se tocan');
+  // Sin días del Excel: con decimales, como salen de SAP.
+  assert.equal(formaAprendida([fila(4, 1.5, 1.5, 'sap')]).transitos.forma, 'decimales');
+});

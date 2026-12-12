@@ -469,6 +469,8 @@ export interface FilaInventario {
   transitosLlave: number | null;
   /** Viene de un Excel de la jefa (3.1 o 1.1): sus Tránsitos, TMS y FRC se quedan como en el Excel. */
   deExcel: boolean;
+  /** La armó la app con el ZEXI de SAP (marca 0): sus Tránsitos y TMS toman la forma que suele usar la jefa (formaAprendida). */
+  deSap: boolean;
   hojaPiso: { piso: number | null; descargaT1: number | null; descargaT1D1: number | null; noShow: number | null; noShowD1: number | null; inventario: number | null; capacidad: number | null } | null;
   /** Columnas que solo muestra la hoja ZEXI (null o '' si la carga es anterior y no las trae). */
   zexi: {
@@ -498,7 +500,7 @@ export function filasInventario(c: ColumnasInventario): FilaInventario[] {
       frc: c.frc[i], tms: c.tms[i], tmsD1: c.tmsD1[i], so: c.so[i], noShow: c.noShow[i], soMtd: c.soMtd[i], noShowMtd: c.noShowMtd[i],
       unidades: c.unidades[i], capacidad: c.capacidad[i], safety: c.safety[i], maximo: c.maximo[i],
       inventarioFiscal: c.inventarioFiscal?.[i] ?? null, preventaRegional: c.preventaRegional?.[i] ?? null,
-      hojaPiso: hojaPiso(i), transitosLlave: c.hojaTransitos?.[i] ?? null, deExcel: c.deExcel?.[i] === 1,
+      hojaPiso: hojaPiso(i), transitosLlave: c.hojaTransitos?.[i] ?? null, deExcel: c.deExcel?.[i] === 1, deSap: c.deExcel?.[i] === 0,
       zexi: {
         alm: alm(i), um: um(i), produccion: produccion(i), focosSai: focosSai(i),
         libre: libre(i), inControl: inControl(i), bloqueado1: bloqueado1(i), brr: brr(i), factor: factor(i), cc: cc(i), capacidadZexi: capacidadZexi(i), preventa: preventa(i), frcW: frcW(i), bajasYtd: bajasYtd(i),
@@ -726,6 +728,39 @@ export function formaTransitosTms(filasDelDia: readonly Pick<FilaInventario, 'tr
 }
 /** «en entero», «con decimales» o «sin datos», para los avisos. */
 export const textoForma = (f: FormaNumeros) => (f === 'enteros' ? 'en entero' : f === 'decimales' ? 'con decimales' : 'sin datos');
+
+/** Cuántos de los últimos días que vinieron del Excel de la jefa se miran para saber cómo suele pegar. */
+export const DIAS_FORMA = 8;
+export interface FormaAprendida { forma: 'enteros' | 'decimales'; enteros: number; dias: number }
+/**
+ * Cómo suele pegar la jefa los Tránsitos y el TMS: la forma que más usó en sus últimos DIAS_FORMA días que vinieron de
+ * su Excel (en empate o sin días, con decimales, como salen de SAP). Del 02/12 al 11/12/2026: Tránsitos en entero 5 de 8
+ * días y TMS con decimales 7 de 8; el 12/12 los pegó justo así.
+ */
+export function formaAprendida(filas: readonly FilaInventario[]): { transitos: FormaAprendida; tms: FormaAprendida } {
+  const porDia = new Map<number, FilaInventario[]>();
+  for (const f of filas) if (f.deExcel) { let l = porDia.get(f.fecha); if (!l) porDia.set(f.fecha, l = []); l.push(f); }
+  const ultimos = [...porDia.keys()].sort((a, b) => b - a).slice(0, DIAS_FORMA).map(d => formaTransitosTms(porDia.get(d)!));
+  const de = (k: 'transitos' | 'tms'): FormaAprendida => {
+    const con = ultimos.map(x => x[k]).filter(x => x !== null);
+    const enteros = con.filter(x => x === 'enteros').length;
+    return { forma: enteros * 2 > con.length ? 'enteros' : 'decimales', enteros, dias: con.length };
+  };
+  return { transitos: de('transitos'), tms: de('tms') };
+}
+/**
+ * Los días que armó la app con SAP toman la forma que suele usar la jefa: si ella los redondea, cada fila se redondea a
+ * entero (así quedan sus números: el 11/12 y el 12/12, todas las filas iguales al redondear). Los demás no se tocan.
+ */
+export function redondearComoLaJefa(filas: FilaInventario[], forma = formaAprendida(filas)): void {
+  const t = forma.transitos.forma === 'enteros', m = forma.tms.forma === 'enteros';
+  if (!t && !m) return;
+  for (const f of filas) {
+    if (!f.deSap) continue;
+    if (t) f.transitos = Math.round(f.transitos);
+    if (m) f.tms = Math.round(f.tms);
+  }
+}
 
 /** HL del día por CD, con las plantas (la tabla CD | HL a la derecha de la hoja «Ocupación»), de mayor a menor. */
 export function hlPorCd(filas: readonly FilaInventario[], f: { dia: number; cds?: readonly string[] | null; canales?: readonly string[]; categorias?: readonly string[] }): { cd: string; hl: number }[] {

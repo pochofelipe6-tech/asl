@@ -17,7 +17,7 @@
 //   ZEXI solo en esos días, con las mismas fórmulas del Excel (aplicarComplementos). ZLTIC sale del listado «Tran» de
 //   SAP; TMS CD y TMS Plantas, del plan TMS que llega por correo (formato-tms.ts), como las arma la jefa.
 // La lectura de los archivos está en formatos-lector.ts y formato-tablas-jefa.ts (solo la usa Carga de datos).
-import { CDS_PLANTA } from './inventario.ts';
+import { CDS_PLANTA, redondearComoLaJefa } from './inventario.ts';
 import type { FilaInventario } from './inventario.ts';
 import { diaDeIso, fechaDeDia } from './t1.ts';
 import type { Viaje } from './viajes.ts';
@@ -379,6 +379,8 @@ export function aplicarComplementos(filas: FilaInventario[], guardados: Compleme
   // Primero las tablas de la jefa: los tránsitos por llave del ZLTIC del día van antes que la foto vigente del 4. Tránsitos.
   aplicarTablasJefa(filas, guardados);
   aplicarFotos(filas, guardados);
+  // Los días armados con SAP, con los Tránsitos y el TMS como suele pegarlos la jefa (en entero o con decimales).
+  redondearComoLaJefa(filas);
   return filas;
 }
 

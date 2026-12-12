@@ -1080,6 +1080,7 @@ var TABLA_FALTANTE3 = "Falta crear la tabla de cargas. Ejecuta supabase/t1_schem
 var LIMITE_CUERPO = "8mb";
 var LIMITE_DESCOMPRIMIDO = 80 * 1024 * 1024;
 var LIMITE_CONSOLIDADO = 400 * 1024 * 1024;
+var TIEMPO_GUARDADO = "10min";
 var mesDe = (dia) => isoDeDia(dia).slice(0, 7);
 function combinarColumnas(esquema, base, diasBase, nuevo, diasNuevo, porMes = false) {
   const grupos = esquema.grupos ?? [];
@@ -1266,6 +1267,7 @@ function rutasCargas(pool, sesion, modulo, tipos) {
       const client = await db.connect();
       try {
         await client.query("begin");
+        await client.query(`set local statement_timeout = '${TIEMPO_GUARDADO}'`);
         await client.query("select pg_advisory_xact_lock(hashtext($1))", [`t1_cargas:${tipo}`]);
         const ya = await client.query("select carga_id from public.t1_consolidado where tipo = $1", [tipo]);
         if (!ya.rows[0]) {
@@ -1379,6 +1381,7 @@ function rutasCargas(pool, sesion, modulo, tipos) {
         const client = await pool.connect();
         try {
           await client.query("begin");
+          await client.query(`set local statement_timeout = '${TIEMPO_GUARDADO}'`);
           await client.query("select pg_advisory_xact_lock(hashtext($1))", [`t1_cargas:${tipo}`]);
           const vigente = (await client.query("select carga_id from public.t1_consolidado where tipo = $1", [tipo])).rows[0];
           const antes = vigente ? { id: String(vigente.carga_id), columnas: leer(await datosDe(client, tipo, String(vigente.carga_id)), LIMITE_CONSOLIDADO) } : await juntarTodo(client, tipo);
@@ -2457,7 +2460,7 @@ var limiteRegistro = rateLimit({
   legacyHeaders: false,
   message: { error: "Demasiados registros desde esta red. Int\xE9ntalo m\xE1s tarde." }
 });
-var dbFrescura = process.env.SUPABASE_DB_URL ? new pg.Pool({ connectionString: process.env.SUPABASE_DB_URL, max: 3, connectionTimeoutMillis: 15e3 }) : null;
+var dbFrescura = process.env.SUPABASE_DB_URL ? new pg.Pool({ connectionString: process.env.SUPABASE_DB_URL, max: 3, connectionTimeoutMillis: 6e4 }) : null;
 dbFrescura?.on("error", (error) => console.error("Conexi\xF3n a Supabase cerrada:", error.message));
 dbFrescura?.on("connect", (cliente) => cliente.on("error", (error) => console.error("Conexi\xF3n a Supabase cortada mientras se usaba:", error.message)));
 var abrirSesion = (res, sesion) => {

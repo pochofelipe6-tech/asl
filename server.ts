@@ -92,7 +92,7 @@ const limiteRegistro = rateLimit({
   message: { error: 'Demasiados registros desde esta red. Inténtalo más tarde.' },
 });
 
-const dbFrescura = process.env.SUPABASE_DB_URL ? new pg.Pool({ connectionString: process.env.SUPABASE_DB_URL, max: 3, connectionTimeoutMillis: 15000 }) : null;
+const dbFrescura = process.env.SUPABASE_DB_URL ? new pg.Pool({ connectionString: process.env.SUPABASE_DB_URL, max: 3, connectionTimeoutMillis: 60000 }) : null;
 // Supabase corta las conexiones que quedan quietas (ECONNRESET). Sin este aviso, el pool lanza el error sin dueño y
 // tumba el servidor; con él, la conexión rota se descarta y la próxima consulta abre otra.
 dbFrescura?.on('error', error => console.error('Conexión a Supabase cerrada:', error.message));

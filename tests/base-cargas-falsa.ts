@@ -13,7 +13,7 @@ export function baseFalsa({ conTablaJuntado = true } = {}) {
   let reloj = Date.UTC(2026, 10, 1);
   const consulta = async (sql: string, params: unknown[] = []) => {
     const s = sql.replace(/\s+/g, ' ').trim();
-    if (/^(begin|commit|rollback)$/.test(s) || s.startsWith('select pg_advisory_xact_lock')) return { rows: [] };
+    if (/^(begin|commit|rollback)$/.test(s) || s.startsWith('select pg_advisory_xact_lock') || s.startsWith('set local statement_timeout')) return { rows: [] };
     if (s.startsWith('delete from public.t1_cargas where tipo = $1 and id = any($2)')) {
       const ids = new Set(params[1] as string[]);
       const antes = cargas.length;
