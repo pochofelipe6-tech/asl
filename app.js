@@ -2459,6 +2459,7 @@ var limiteRegistro = rateLimit({
 });
 var dbFrescura = process.env.SUPABASE_DB_URL ? new pg.Pool({ connectionString: process.env.SUPABASE_DB_URL, max: 3, connectionTimeoutMillis: 15e3 }) : null;
 dbFrescura?.on("error", (error) => console.error("Conexi\xF3n a Supabase cerrada:", error.message));
+dbFrescura?.on("connect", (cliente) => cliente.on("error", (error) => console.error("Conexi\xF3n a Supabase cortada mientras se usaba:", error.message)));
 var abrirSesion = (res, sesion) => {
   const token = jwt.sign({ sub: sesion.sub, cedula: sesion.cedula, nombre: sesion.nombre, rol: sesion.rol }, JWT_SECRET, { expiresIn: DURACION_SESION / 1e3 });
   res.cookie(COOKIE, token, {

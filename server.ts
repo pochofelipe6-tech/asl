@@ -96,6 +96,10 @@ const dbFrescura = process.env.SUPABASE_DB_URL ? new pg.Pool({ connectionString:
 // Supabase corta las conexiones que quedan quietas (ECONNRESET). Sin este aviso, el pool lanza el error sin dueño y
 // tumba el servidor; con él, la conexión rota se descarta y la próxima consulta abre otra.
 dbFrescura?.on('error', error => console.error('Conexión a Supabase cerrada:', error.message));
+// Ese aviso solo cubre las conexiones quietas: mientras una está en uso (pool.connect(), p. ej. al guardar una carga),
+// pg le quita el suyo, y si la red se corta justo ahí el error queda sin dueño y también tumba el servidor. Cada
+// conexión lleva su propio aviso desde que se abre; la consulta en curso falla con su error y se responde normal.
+dbFrescura?.on('connect', cliente => cliente.on('error', error => console.error('Conexión a Supabase cortada mientras se usaba:', error.message)));
 
 const abrirSesion = (res: Response, sesion: Sesion) => {
   const token = jwt.sign({ sub: sesion.sub, cedula: sesion.cedula, nombre: sesion.nombre, rol: sesion.rol }, JWT_SECRET, { expiresIn: DURACION_SESION / 1000 });
