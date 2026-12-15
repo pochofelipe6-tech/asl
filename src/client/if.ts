@@ -352,6 +352,58 @@ function abrirPanelCds() {
 }
 porId('ifKpiCdsBoton').addEventListener('click', abrirPanelCds);
 
+/**
+ * Las demás tarjetas («HL reportados», «HL vencidos», «menos de 30 días», «más de 90 días»): al tocarlas, de qué CD
+ * sale la cifra (con los mismos filtros de la página): HL, lotes, parte de la cifra y parte de los HL del CD.
+ */
+const TARJETAS_POR_CD: Record<string, { titulo: string; color: string; es: (f: FilaIf) => boolean }> = {
+  ifKpiHlBoton: { titulo: 'HL reportados', color: '#2f7bff', es: () => true },
+  ifKpiVencidoBoton: { titulo: 'HL vencidos', color: COLOR_RANGO.Vencido, es: f => f.rango === 'Vencido' },
+  ifKpiRiesgoBoton: { titulo: 'HL que vencen en menos de 30 días', color: COLOR_RANGO['15-30 Dias'], es: f => EN_RIESGO.has(f.rango) },
+  ifKpiFrescoBoton: { titulo: 'HL con más de 90 días', color: COLOR_RANGO['>90 Dias'], es: f => f.rango === '>90 Dias' },
+};
+function abrirPanelTarjeta(id: string) {
+  if (filtro.dia === null) return;
+  const t = TARJETAS_POR_CD[id];
+  const por = new Map<string, { nombre: string; codigos: Set<string>; hl: number; lotes: number; delCd: number }>();
+  for (const f of filtradas()) {
+    const x = por.get(f.nombreCd) ?? { nombre: f.nombreCd, codigos: new Set<string>(), hl: 0, lotes: 0, delCd: 0 };
+    x.codigos.add(f.cd); x.delCd += f.hl;
+    if (t.es(f)) { x.hl += f.hl; x.lotes += 1; }
+    por.set(f.nombreCd, x);
+  }
+  const con = [...por.values()].filter(x => x.lotes).sort((a, b) => b.hl - a.hl || porTexto(a.nombre, b.nombre));
+  const sin = [...por.values()].filter(x => !x.lotes).map(x => x.nombre).sort(porTexto);
+  const total = con.reduce((s, x) => s + x.hl, 0);
+  const maximo = con[0]?.hl || 1;
+  const filasTabla = con.map(x => {
+    const b = crear('button', 'if-panel-rango if-panel-cd-fila');
+    b.type = 'button';
+    b.append(crear('strong', undefined, x.nombre), crear('span', 'if-panel-codigos', ` (${[...x.codigos].sort(porTexto).join(', ')})`));
+    b.setAttribute('aria-label', `${x.nombre}: filtrar la página por este CD`);
+    b.addEventListener('click', () => { panel.close(); filtro.cd = x.nombre; campo.cd.value = x.nombre; pintar(); });
+    const barra = crear('span', 'if-panel-parte'); const relleno = crear('i'); relleno.style.width = `${x.hl / maximo * 100}%`; relleno.style.background = t.color; barra.append(relleno);
+    const parte = crear('span', 'if-panel-pct'); parte.append(barra, pct(x.hl, total));
+    return [b, cifra(x.lotes), hl(x.hl), parte, pct(x.hl, x.delCd)];
+  });
+  const contenido: Node[] = [];
+  if (con.length) {
+    const tablaCd = tabla([['CD'], ['Lotes', 'num'], ['HL', 'num'], [`De los ${t.titulo}`, 'num'], ['De los HL del CD', 'num']], filasTabla);
+    const pie = tablaCd.createTFoot().insertRow();
+    for (const [texto, num] of [['Total', false], [cifra(con.reduce((s, x) => s + x.lotes, 0)), true], [hl(total), true], ['100 %', true], [pct(total, [...por.values()].reduce((s, x) => s + x.delCd, 0)), true]] as const) {
+      const td = pie.insertCell(); td.textContent = texto; if (num) td.className = 'num';
+    }
+    const caja = crear('div', 't1-tabla-caja'); caja.append(tablaCd);
+    contenido.push(caja);
+  } else contenido.push(crear('p', 'if-panel-vacio', 'Ningún CD tiene HL en esto con los filtros de la página.'));
+  if (sin.length) contenido.push(crear('p', 'if-panel-nota', `${plural(sin.length, 'CD no tiene', 'CD no tienen')} HL en esto: ${sin.join(', ')}.`));
+  contenido.push(crear('p', 'if-panel-nota', 'Toca un CD para ver la página solo con ese CD. Las cifras usan los mismos filtros de la página.'));
+  const filtros = [filtro.cd, filtro.linea, filtro.empaque, filtro.rango && NOMBRE_RANGO[filtro.rango as RangoIf]].filter(Boolean);
+  abrirPanel(t.titulo, `${fechaLarga(filtro.dia)}${filtros.length ? ` · ${filtros.join(' · ')}` : ''} · ${hl(total)} HL de ${plural(con.length, 'CD', 'CD')}`,
+    porId(id).querySelector('.if-kpi-icono svg')?.innerHTML ?? ICONO_PIN, ...contenido);
+}
+for (const id of Object.keys(TARJETAS_POR_CD)) porId(id).addEventListener('click', () => abrirPanelTarjeta(id));
+
 /** Lo de cada rango con los filtros (menos el de rango): HL, lotes, cajas, productos y CD. */
 function porRango() {
   const lista = filtradas(true);
@@ -526,10 +578,11 @@ function pintarCds() {
       pila.append(parte);
     }
     boton.append(crear('span', 'if-col-total', hl(x.total)), pila, crear('span', 'if-col-nombre', x.nombre));
-    // Al pasar el mouse: los 9 rangos de la leyenda con sus HL y su parte del CD, y el total.
+    // Al pasar el mouse: los 9 rangos de la leyenda con sus HL y su parte del CD, y el total, redondeados (sin decimales).
+    const pctEntero = (v: number) => (x.total ? `${Math.round(v / x.total * 100).toLocaleString('es-CO')} %` : '—');
     conTip(boton, () => [`${x.nombre} (${[...x.codigos].sort(porTexto).join(', ')})`, [
-      ...RANGOS_IF.map(r => ({ nombre: NOMBRE_RANGO[r], valor: `${hl(x.r.get(r) ?? 0)} HL · ${pct(x.r.get(r) ?? 0, x.total)}`, color: COLOR_RANGO[r] })),
-      { nombre: `Total · ${plural(x.lotes, 'lote', 'lotes')}`, valor: `${hl(x.total)} HL`, fuerte: true },
+      ...RANGOS_IF.map(r => ({ nombre: NOMBRE_RANGO[r], valor: `${cifra(x.r.get(r) ?? 0)} HL · ${pctEntero(x.r.get(r) ?? 0)}`, color: COLOR_RANGO[r] })),
+      { nombre: `Total · ${plural(x.lotes, 'lote', 'lotes')}`, valor: `${cifra(x.total)} HL`, fuerte: true },
     ], filtro.cd === cd ? 'Clic para quitar este filtro' : 'Clic para filtrar la página por este CD']);
     boton.addEventListener('click', () => { ocultarTip(); elegir('cd', cd); });
     li.append(boton);
