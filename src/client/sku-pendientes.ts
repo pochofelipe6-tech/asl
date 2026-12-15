@@ -168,6 +168,7 @@ export function pintarPendientes(foco?: string) {
         f.append(p);
       }
       const acciones = crear('div', 'cd-alta-acciones');
+      acciones.dataset.escribe = ''; // Guardar y quitar: solo administradores (en modo consulta no se ve).
       const ahora = guardando?.material === k ? guardando.accion : null;
       const quitar = crear('button', 'pv-btn fm-btn-sec', ahora === 'quitar' ? 'Quitando…' : 'Quitar de la lista');
       quitar.type = 'button'; quitar.id = `${id}Quitar`; quitar.disabled = guardando !== null;

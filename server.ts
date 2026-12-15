@@ -8,6 +8,7 @@ import jwt from 'jsonwebtoken';
 import pg from 'pg';
 import XLSX from 'xlsx';
 import { rutasExcel } from './src/server/excel.ts';
+import { soloAdministradoresEscriben } from './src/server/permisos.ts';
 import { rutasPreventas } from './src/server/preventas.ts';
 import { rutasFormularios } from './src/server/formularios.ts';
 import { rutasSolicitudes } from './src/server/solicitudes.ts';
@@ -122,6 +123,10 @@ app.post('/api/logout', (req, res) => {
   res.clearCookie(COOKIE);
   res.status(204).end();
 });
+
+// Solo los administradores cargan o cambian datos; los demás usuarios solo ven y consultan (src/server/permisos.ts).
+// Entrar, registrarse y salir van antes y no pasan por aquí; el panel de usuarios ya pide administrador.
+app.use('/api', soloAdministradoresEscriben(sesionVigente));
 
 /** Sesión válida y usuario todavía activo en la base (si lo desactivaron, la sesión se cierra). */
 async function sesionVigente(req: Request, res: Response): Promise<(Sesion & { rol: string }) | null> {

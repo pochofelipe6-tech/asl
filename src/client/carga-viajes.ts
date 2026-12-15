@@ -172,7 +172,8 @@ export function pintarViajes(resumen: HTMLElement) {
     alElegir: (f, nombres) => elegirEnSegmentacion(l, f, nombres, datosDia.dia),
     bloqueo: c => bloqueo(compuesta, plantilla, dia, c),
     alEditar: cambios => void editar(l, plantilla, dia, cambios),
-    alPegar: (desde, texto) => (plantilla.nombre === 'DATA' && dia ? pegarEnData(l, dia, desde, texto) : false),
+    // En modo consulta pegar no hace nada (se da por atendido).
+    alPegar: (desde, texto) => (document.documentElement.hasAttribute('data-solo-lectura') ? true : plantilla.nombre === 'DATA' && dia ? pegarEnData(l, dia, desde, texto) : false),
   });
   if (aviso) estado.textContent = aviso;
 }
@@ -249,6 +250,8 @@ function elegirEnSegmentacion(l: Libro, f: FiltroLibro, nombres: string[] | null
 
 /** Lo que la app arma no se edita ahí: las tablas dinámicas, las filas del Tran en DATA y el VTTP de SAP. */
 function bloqueo(c: HojaCompuesta, plantilla: HojaLibro, dia: Dia | null, x: Celda): string | null {
+  // Modo consulta (no es administrador): se ve todo, pero no se escribe (el servidor tampoco lo guardaría).
+  if (document.documentElement.hasAttribute('data-solo-lectura')) return 'solo un administrador puede cambiar datos; tu usuario puede ver y consultar.';
   for (const z of c.zonas) {
     if (x.f < z.f1 || x.f > z.f2 || x.c < z.c1 || x.c > z.c2) continue;
     if (z.tipo === 'tabla') return `es la tabla dinámica «${z.nombre}»: la calcula la app con la DATA del día.`;
@@ -436,6 +439,8 @@ function pintarBarra(l: Libro, barra: HTMLElement, c: HojaCompuesta, dia: Dia | 
     eliminar.addEventListener('click', () => void moverFilas(l, h.nombre, -1));
     elementos.push(insertar, eliminar);
   }
+  // Todo lo de esta barra cambia datos: solo administradores (en modo consulta no se ve).
+  for (const e of elementos) e.dataset.escribe = '';
   barra.replaceChildren(...elementos);
 }
 
@@ -502,6 +507,7 @@ function botonSubirLibro(texto: string): HTMLElement {
   const input = entradaArchivo(archivo => void subirLibro(archivo));
   boton.addEventListener('click', () => input.click());
   const caja = crear('span', 'lb-subir'); caja.append(boton, input);
+  caja.dataset.escribe = ''; // Solo administradores.
   return caja;
 }
 

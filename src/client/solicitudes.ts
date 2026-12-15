@@ -840,6 +840,7 @@ function pintarTop(lista: readonly Registro[]) {
 function botonAccion(clase: 'ver' | 'editar' | 'eliminar', texto: string, r: Registro, hacer: () => void) {
   const boton = crear('button', `so-accion ${clase}`);
   boton.type = 'button';
+  if (clase !== 'ver') boton.dataset.escribe = ''; // Editar y eliminar: solo administradores.
   boton.title = texto;
   boton.setAttribute('aria-label', `${texto} la solicitud de ${describir(r)}, material ${r.respuestas.material ?? ''}`);
   boton.append(icono(TRAZOS[clase]));
@@ -1269,6 +1270,10 @@ porId('soCentros').replaceChildren(...CENTROS_DESTINO.map(c => new Option(`${c.c
 filtroCentro.append(...CENTROS_DESTINO.map(c => new Option(`${c.codigo} · ${c.cd}`, c.codigo)));
 filtroFecha.value = claveDia(new Date());
 mostrarVista(location.hash === '#solicitudes' ? 'solicitudes' : 'nueva');
+// Modo consulta (no es administrador): no se registran solicitudes; se abre el tablero.
+const aConsulta = () => { if (document.documentElement.hasAttribute('data-solo-lectura') && vistaActual === 'nueva') mostrarVista('solicitudes'); };
+document.addEventListener('solo-lectura', aConsulta);
+aConsulta();
 enlazar(campos, pintarHistorial);
 enlazar(edicion);
 aprender([]);

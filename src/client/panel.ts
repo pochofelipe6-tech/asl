@@ -497,8 +497,10 @@ async function start() {
     const [userResponse, indexResponse] = await Promise.all([fetch('/api/me'), fetch('/api/frescura/indice.json')]);
     if (userResponse.status === 401) { location.href = '/'; return; }
     if (!userResponse.ok) throw new Error('No se pudo cargar la información del usuario.');
-    const user: { nombre: string } = await userResponse.json();
+    const user: { nombre: string; rol?: string } = await userResponse.json();
     porId('userName').textContent = user.nombre;
+    // Solo los administradores importan el Excel de frescura (el servidor lo exige): a los demás se les esconde.
+    document.documentElement.toggleAttribute('data-solo-lectura', user.rol !== 'administrador');
     if (!indexResponse.ok) {
       const error: { error?: string } = await indexResponse.json().catch(() => ({}));
       throw new Error(error.error || 'No se pudo cargar el informe.');

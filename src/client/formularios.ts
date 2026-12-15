@@ -1902,6 +1902,7 @@ function filaRespuesta(r: Registro): HTMLLIElement {
     const b = crear('button', `fm-accion ${clase}`);
     b.type = 'button';
     b.dataset.accion = clase;
+    b.dataset.escribe = ''; // Editar y eliminar: solo administradores.
     b.setAttribute('aria-label', `${texto} el reporte de ${describir(r)}`);
     b.append(icono(TRAZOS_ACCION[clase], 'fm-ico'), texto);
     b.addEventListener('click', () => { origen = { id: r.id, accion: clase }; hacer(); });
@@ -2310,7 +2311,11 @@ for (const boton of document.querySelectorAll<HTMLButtonElement>('button[data-vi
   });
 }
 
+// Modo consulta (no es administrador): no se llena el formulario; se abren los reportes.
+const aConsulta = () => { if (document.documentElement.hasAttribute('data-solo-lectura') && !vistas.llenar.hidden) document.querySelector<HTMLButtonElement>('button[data-view="respuestas"]')?.click(); };
+document.addEventListener('solo-lectura', aConsulta);
 armarFormulario();
 armarFormularioEdicion();
+aConsulta();
 armarPestanas();
 armarEncabezadoCd();

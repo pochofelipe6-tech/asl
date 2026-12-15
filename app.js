@@ -285,6 +285,27 @@ function rutasExcel(pool, sesion, alImportar) {
   return router;
 }
 
+// src/server/permisos.ts
+var SOLO_ADMINISTRADOR = "Solo un administrador puede cargar o cambiar datos. Tu usuario puede ver y consultar la informaci\xF3n.";
+function soloAdministradoresEscriben(sesion) {
+  return async (req, res, next) => {
+    if (req.method === "GET" || req.method === "HEAD" || req.method === "OPTIONS") {
+      next();
+      return;
+    }
+    const s = await sesion(req, res);
+    if (!s) {
+      res.status(401).json({ error: "Inicia sesi\xF3n para guardar datos." });
+      return;
+    }
+    if (s.rol !== "administrador") {
+      res.status(403).json({ error: SOLO_ADMINISTRADOR });
+      return;
+    }
+    next();
+  };
+}
+
 // src/server/preventas.ts
 import express2 from "express";
 import { randomUUID as randomUUID2 } from "node:crypto";
@@ -2480,6 +2501,7 @@ app.post("/api/logout", (req, res) => {
   res.clearCookie(COOKIE);
   res.status(204).end();
 });
+app.use("/api", soloAdministradoresEscriben(sesionVigente));
 async function sesionVigente(req, res) {
   const sesion = leerSesion(req);
   if (!sesion) return null;

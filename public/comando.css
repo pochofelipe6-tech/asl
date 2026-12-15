@@ -133,3 +133,6 @@ html[data-tema='claro'] .account .cc-boton-inicio .pv-ico{color:#8a6600}
   .t1-page>.header,.aa-page>.header{position:sticky;top:0;z-index:40;box-shadow:0 12px 28px -20px #000c}
   html[data-tema='claro'] .t1-page>.header,html[data-tema='claro'] .aa-page>.header{box-shadow:0 12px 28px -22px #25304b80}
 }
+/* Modo consulta (usuarios que no son administradores): no se ve nada que suba, guarde, edite o elimine datos. El
+   servidor también lo rechaza; esto solo evita ofrecerlo. Lo marca modulos.ts (y panel.ts) según el rol. */
+html[data-solo-lectura] [data-escribe]{display:none !important}

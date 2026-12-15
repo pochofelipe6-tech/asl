@@ -258,6 +258,7 @@ function pintarFormatos() {
       const b = crear('button', clase);
       b.type = 'button';
       b.disabled = subiendo;
+      b.dataset.escribe = ''; // Solo administradores (en modo consulta no se ve).
       b.append(icono(ICO_SUBIR, 'cd-formato-boton-ico'));
       if (texto) b.append(crear('span', 'cd-formato-texto', texto), flechaBoton());
       b.setAttribute('aria-label', `${listo ? 'Subir otro archivo' : 'Subir el archivo'} «${nombre}»`);

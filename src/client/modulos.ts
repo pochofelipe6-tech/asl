@@ -42,6 +42,14 @@ document.getElementById('logout')?.addEventListener('click', async () => {
     if (estado) estado.textContent = 'No se pudo cerrar sesión. Inténtalo de nuevo.';
   }
 });
+/**
+ * Modo consulta: <html data-solo-lectura> esconde (con CSS) lo marcado con data-escribe, y las páginas que editan en
+ * su lugar (celdas, tablas) lo miran antes de dejar escribir. Se avisa con el evento «solo-lectura» por si ya pintaron.
+ */
+function marcarSoloLectura(solo: boolean) {
+  document.documentElement.toggleAttribute('data-solo-lectura', solo);
+  document.dispatchEvent(new CustomEvent('solo-lectura', { detail: solo }));
+}
 async function cargarUsuario() {
   try {
     const respuesta = await fetch('/api/me');
@@ -49,6 +57,9 @@ async function cargarUsuario() {
     if (!respuesta.ok) throw new Error();
     const usuario = await respuesta.json();
     if (nombre) nombre.textContent = usuario.nombre;
+    // Solo los administradores cargan o cambian datos (el servidor lo exige): a los demás se les esconde todo lo marcado
+    // con data-escribe (subir archivos, guardar, editar, eliminar, llenar formularios). Ver y consultar sigue igual.
+    marcarSoloLectura(usuario.rol !== 'administrador');
     if (usuario.rol === 'administrador') void mostrarPanelUsuarios();
   } catch {
     if (estado) estado.textContent = 'No se pudo consultar la sesión. Recarga la página para reintentar.';

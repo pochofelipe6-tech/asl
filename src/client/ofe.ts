@@ -1593,6 +1593,7 @@ function textoOrigen(m: MontacargasDeLista): { sello: string; detalle: string } 
 function botonMc(texto: string, clase: string, etiqueta: string, trazos: string | null, accion: () => void): HTMLButtonElement {
   const b = crear('button', `fm-accion ${clase}`);
   b.type = 'button';
+  b.dataset.escribe = ''; // Corregir, agregar o quitar montacargas: solo administradores.
   b.setAttribute('aria-label', etiqueta);
   if (trazos) b.append(icono(trazos));
   b.append(texto);

@@ -2,7 +2,7 @@
 <header class="header pv-header"><a class="brand" href="/modulos"><img class="cc-logo" src="/img/comando/logo-comando.png" alt="Comando Central · Team WH North Regional"><span><strong>TORRE CONTROL</strong><small>Regional Norte</small></span></a>
 <div class="account"><a class="cc-boton-inicio" href="/modulos"><svg class="pv-ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 11.5 12 4l9 7.5"/><path d="M5.5 10v10h4.5v-6h4v6h4.5V10"/></svg>Inicio</a><button id="themeToggle" class="theme-toggle" type="button" aria-pressed="false"><span class="theme-bulb" aria-hidden="true"><svg viewBox="0 0 32 32"><g class="bulb-rays"><path d="M16 1v3M5.4 5.5l2.1 2.1M1.5 15h3M26.5 15h3M24.5 7.6l2.1-2.1"/></g><path class="bulb-glass" d="M10 20c0-1.8-2.4-3.1-2.4-6.7a8.4 8.4 0 0 1 16.8 0C24.4 16.9 22 18.2 22 20z"/><path class="bulb-base" d="M10.5 23h11M11.5 26h9M14 29h4"/><path class="bulb-filament" d="M13 20v-5l3 2 3-2v5"/></svg></span><span id="themeLabel">Modo claro</span></button><span class="pv-user"><svg class="pv-ico" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="8" r="3.6"/><path d="M5 20.5v-1a7 7 0 0 1 14 0v1"/></svg><span id="userName">Usuario</span></span><button class="logout" id="logout" type="button">Cerrar sesión</button></div></header><p id="sessionStatus" class="session-status" role="status"></p>
 <main class="preventa-app pv-anim t1-app ofe-app">
-<section class="pv-hero t1-hero" aria-labelledby="ofeTitulo"><h1 id="ofeTitulo">OFE</h1><div class="t1-hero-datos"><button type="button" id="ofeSubir" class="t1-boton"><svg class="t1-ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 15V4M7.5 8.5 12 4l4.5 4.5M5 19.5h14"/></svg>Subir Excel</button><button type="button" id="ofeAbrirMontacargas" class="t1-boton-sec ofe-boton-hero" aria-haspopup="dialog" aria-controls="ofeMc"><svg class="t1-ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 17v-6h6.5l2-5H14v11M14 14h3.5M17.5 3.5v15h4"/><circle cx="6" cy="18" r="2"/><circle cx="12" cy="18" r="2"/></svg>Montacargas</button><p id="ofeHeroDatos" class="t1-hero-fuente ofe-hero-fuente">Consultando los datos cargados…</p></div></section>
+<section class="pv-hero t1-hero" aria-labelledby="ofeTitulo"><h1 id="ofeTitulo">OFE</h1><div class="t1-hero-datos"><button type="button" id="ofeSubir" data-escribe class="t1-boton"><svg class="t1-ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 15V4M7.5 8.5 12 4l4.5 4.5M5 19.5h14"/></svg>Subir Excel</button><button type="button" id="ofeAbrirMontacargas" class="t1-boton-sec ofe-boton-hero" aria-haspopup="dialog" aria-controls="ofeMc"><svg class="t1-ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 17v-6h6.5l2-5H14v11M14 14h3.5M17.5 3.5v15h4"/><circle cx="6" cy="18" r="2"/><circle cx="12" cy="18" r="2"/></svg>Montacargas</button><p id="ofeHeroDatos" class="t1-hero-fuente ofe-hero-fuente">Consultando los datos cargados…</p></div></section>
 
 <!-- Filtros (los segmentadores del Power BI): mandan sobre todo lo de abajo. Por defecto, el mes de la última fecha de Data FMS. -->
 <section id="ofeFiltros" class="t1-filtros t1-anima" style="--i:0" aria-labelledby="ofeFiltrosTitulo">
@@ -36,7 +36,7 @@
 <section id="ofeVacio" class="t1-card t1-vacio" aria-labelledby="ofeVacioTitulo" hidden>
 <span class="t1-vacio-icono" aria-hidden="true"><svg viewBox="0 0 64 52"><path class="t1-vacio-lado" d="M32 24 50 15v19L32 45z"/><path class="t1-vacio-frente" d="M32 24 14 15v19l18 11z"/><path class="t1-vacio-tapa" d="M14 15 32 6l18 9-18 9z"/></svg></span>
 <h2 id="ofeVacioTitulo">Aún no hay datos de OFE</h2><p>Sube Data FMS.xlsx para ver el uso de los montacargas.</p>
-<div class="t1-vacio-acciones"><button type="button" id="ofeVacioSubir" class="t1-boton">Subir Excel</button></div>
+<div class="t1-vacio-acciones"><button type="button" id="ofeVacioSubir" data-escribe class="t1-boton">Subir Excel</button></div>
 </section>
 
 <!-- Tablero en la distribución del Power BI (lienzo de 2970): turno | composición | ralentí por máquina;
@@ -85,7 +85,7 @@
 <p id="ofeMcEstado" class="fm-estado ofe-mc-estado" role="status" aria-live="polite"></p>
 <div class="fm-dialogo-acciones">
 <button type="button" id="ofeMcCerrar" class="pv-btn fm-btn-sec">Cerrar</button>
-<button type="button" id="ofeMcAgregar" class="pv-btn pv-btn-primary"><svg class="pv-ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>Agregar montacargas</button>
+<button type="button" id="ofeMcAgregar" data-escribe class="pv-btn pv-btn-primary"><svg class="pv-ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>Agregar montacargas</button>
 <button type="button" id="ofeMcVolver" class="pv-btn fm-btn-sec" hidden>Cancelar</button>
 <button type="submit" id="ofeMcGuardar" form="ofeMcForm" class="pv-btn pv-btn-primary" hidden><svg class="pv-ico" viewBox="0 0 24 24" aria-hidden="true"><path d="m5 12.5 4.5 4.5L19 7.5"/></svg>Guardar</button>
 </div>
