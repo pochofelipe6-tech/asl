@@ -44,8 +44,11 @@ const DIA = 24 * HORA;
 function nombresDe(p: Pregunta): string[] {
   const nombres = [p.titulo, p.id, p.id.replace(/_/g, ' '), ...(p.corto ? [p.corto] : [])];
   if (p.id === 'cd') nombres.push('centro de distribucion', 'centro');
-  // En Microsoft Forms las estibas plásticas se llaman «cajas plásticas» («Cantidad de cajas plásticas 330cc x 30»).
-  if (/estibas plasticas/.test(normal(p.titulo))) nombres.push(normal(p.titulo).replace('estibas plasticas', 'cajas plasticas'));
+  // La pregunta dice «Cantidad de cajas plásticas 330cc x 30», como en Microsoft Forms; un Excel hecho a mano puede
+  // decir «estibas plásticas»: también se reconoce (en los dos casos se escriben cajas).
+  const titulo = normal(p.titulo);
+  if (titulo.includes('cajas plasticas')) nombres.push(titulo.replace('cajas plasticas', 'estibas plasticas'));
+  if (titulo.includes('estibas plasticas')) nombres.push(titulo.replace('estibas plasticas', 'cajas plasticas'));
   return nombres.map(normal);
 }
 

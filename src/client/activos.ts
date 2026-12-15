@@ -9,8 +9,8 @@ import { CDS_REGIONAL_NORTE } from '../shared/formularios';
 import { FORMULARIO_ACTIVOS, leerConteosExcel } from '../shared/activos-excel';
 import type { LecturaConteos } from '../shared/activos-excel';
 import {
-  CAJAS, ESTIBAS, HL, ISOTANQUES, diaColombia, diasEntre, finDeMes, mesesConConteos, primerDiaConConteos,
-  resumirActivos, sumarDias, totalCajas, totalEstibas, totalIsotanques, ultimoDiaConConteos,
+  CAJAS, DIAS_DE_CONTEO, ESTIBAS, HL, ISOTANQUES, diaColombia, diasEntre, finDeMes, mesesConConteos, primerDiaConConteos,
+  cifraEstibas, resumirActivos, sumarDias, totalCajas, totalEstibas, totalIsotanques, ultimoDiaConConteos,
 } from '../shared/activos';
 import type { Cantidades, Conteo, Referencia, ResumenActivos } from '../shared/activos';
 
@@ -22,6 +22,7 @@ const sinMovimiento = matchMedia('(prefers-reduced-motion: reduce)');
 
 const cifra = (n: number, decimales = 0) => n.toLocaleString('es-CO', { maximumFractionDigits: decimales });
 const cifraHl = (n: number) => cifra(n, 2);
+const cifraEntera = (n: number) => cifra(n);
 /** Mediodía UTC del día: así el formato no cambia de día por la zona horaria del equipo. */
 const fechaDe = (dia: string) => new Date(`${dia}T12:00:00Z`);
 const formatoFecha = new Intl.DateTimeFormat('es-CO', { day: '2-digit', month: '2-digit', year: 'numeric', timeZone: 'UTC' });
@@ -99,7 +100,7 @@ function contar(el: HTMLElement, valor: number, formato: (n: number) => string =
 
 function pintarTotales(r: ResumenActivos) {
   contar(porId('aaKpiEstibas'), totalEstibas(r.total));
-  contar(porId('aaKpiCajas'), totalCajas(r.total));
+  contar(porId('aaKpiCajas'), totalCajas(r.total), cifraEstibas);
   contar(porId('aaKpiIsotanques'), totalIsotanques(r.total));
   contar(porId('aaKpiHl'), r.total.hl_pendientes_verter, cifraHl);
   const notaIso = `Llenos + vacíos · Necesidad: ${cifra(r.total.necesidad_isotanques)}`;
@@ -135,21 +136,22 @@ addEventListener('scroll', ocultarTip, { passive: true });
 
 // ---------- Donas ----------
 
-interface Dona { caja: HTMLElement; refs: readonly Referencia[]; unidad: string; nombre: string }
+interface Dona { caja: HTMLElement; refs: readonly Referencia[]; unidad: string; nombre: string; formato?: (n: number) => string }
 const donas = {
   estibas: { caja: porId('aaDonaEstibas'), refs: ESTIBAS, unidad: 'estibas', nombre: 'Estibas por tipo' },
-  cajas: { caja: porId('aaDonaCajas'), refs: CAJAS, unidad: 'estibas plásticas', nombre: 'Estibas plásticas por referencia' },
+  cajas: { caja: porId('aaDonaCajas'), refs: CAJAS, unidad: 'estibas plásticas', nombre: 'Estibas plásticas por referencia', formato: cifraEstibas },
   isotanques: { caja: porId('aaDonaIsotanques'), refs: ISOTANQUES, unidad: 'isotanques', nombre: 'Isotanques' },
 } satisfies Record<string, Dona>;
 
 const porcentaje = (parte: number, total: number) => (total ? `${(parte / total * 100).toLocaleString('es-CO', { maximumFractionDigits: 1 })} %` : '0 %');
 
 function pintarDona(d: Dona, c: Cantidades) {
+  const formato = d.formato ?? cifraEntera;
   const valores = d.refs.map(r => c[r.clave]);
   const total = valores.reduce((a, b) => a + b, 0);
   const R = 78, GROSOR = 24, CENTRO = 100;
   const svg = nodo('svg', { viewBox: '0 0 200 200', class: 'aa-dona', role: 'img' });
-  svg.setAttribute('aria-label', `${d.nombre}: ${d.refs.map((r, i) => `${r.nombre} ${cifra(valores[i])}`).join(', ')}. Total ${cifra(total)}.`);
+  svg.setAttribute('aria-label', `${d.nombre}: ${d.refs.map((r, i) => `${r.nombre} ${formato(valores[i])}`).join(', ')}. Total ${formato(total)}.`);
   svg.append(nodo('circle', { cx: CENTRO, cy: CENTRO, r: R, class: 'aa-dona-pista', 'stroke-width': GROSOR }));
   const conValor = valores.filter(v => v > 0).length;
   // 2 px de separación entre partes (en unidades de pathLength = 100).
@@ -169,7 +171,7 @@ function pintarDona(d: Dona, c: Cantidades) {
     const mostrar = (evento: PointerEvent) => {
       svg.classList.add('aa-enfoque');
       seg.classList.add('activo');
-      mostrarTip(r.nombre, [{ nombre: 'Cantidad', valor: `${cifra(v)} ${d.unidad}`, color: colorDe(r.clave), fuerte: true }, { nombre: 'Del total', valor: porcentaje(v, total) }], evento.clientX, evento.clientY);
+      mostrarTip(r.nombre, [{ nombre: 'Cantidad', valor: `${formato(v)} ${d.unidad}`, color: colorDe(r.clave), fuerte: true }, { nombre: 'Del total', valor: porcentaje(v, total) }], evento.clientX, evento.clientY);
     };
     seg.addEventListener('pointermove', mostrar);
     seg.addEventListener('pointerleave', () => { svg.classList.remove('aa-enfoque'); seg.classList.remove('activo'); ocultarTip(); });
@@ -178,7 +180,7 @@ function pintarDona(d: Dona, c: Cantidades) {
     inicio += largo;
   });
   const centro = crear('div', 'aa-dona-centro');
-  centro.append(crear('strong', undefined, cifra(total)), crear('span', undefined, d.unidad));
+  centro.append(crear('strong', undefined, formato(total)), crear('span', undefined, d.unidad));
   const figura = crear('div', 'aa-dona-figura');
   figura.append(svg, centro);
 
@@ -191,7 +193,7 @@ function pintarDona(d: Dona, c: Cantidades) {
     const nombre = crear('span', 'aa-dona-nombre');
     nombre.append(crear('i', `aa-muestra ${colorDe(r.clave)}`), r.nombre);
     const cifras = crear('span', 'aa-dona-cifras');
-    cifras.append(crear('b', undefined, cifra(valores[i])), crear('small', undefined, porcentaje(valores[i], total)));
+    cifras.append(crear('b', undefined, formato(valores[i])), crear('small', undefined, porcentaje(valores[i], total)));
     li.append(nombre, cifras);
     const seg = segmentos[i];
     if (seg) {
@@ -228,11 +230,11 @@ function nuevoGrafico(caja: string, subtitulo: string, nombre: string, tipo: Gra
 }
 const graficos: Record<string, Grafico> = {
   cdEstibas: nuevoGrafico('aaGCdEst', 'aaGCdEstS', 'Estibas por CD y tipo', 'cd', ESTIBAS, 'estibas'),
-  cdCajas: nuevoGrafico('aaGCdCaj', 'aaGCdCajS', 'Estibas plásticas por CD y referencia', 'cd', CAJAS, 'estibas plásticas'),
+  cdCajas: nuevoGrafico('aaGCdCaj', 'aaGCdCajS', 'Estibas plásticas por CD y referencia', 'cd', CAJAS, 'estibas plásticas', cifraEstibas),
   cdIsotanques: nuevoGrafico('aaGCdIso', 'aaGCdIsoS', 'Isotanques por CD', 'cd', ISOTANQUES, 'isotanques'),
   cdHl: nuevoGrafico('aaGCdHl', 'aaGCdHlS', 'HL pendientes por verter por CD', 'cd', [HL], 'HL', cifraHl),
   diaEstibas: nuevoGrafico('aaGDiaEst', 'aaGDiaEstS', 'Estibas por día y tipo', 'dia', ESTIBAS, 'estibas'),
-  diaCajas: nuevoGrafico('aaGDiaCaj', 'aaGDiaCajS', 'Estibas plásticas por día y referencia', 'dia', CAJAS, 'estibas plásticas'),
+  diaCajas: nuevoGrafico('aaGDiaCaj', 'aaGDiaCajS', 'Estibas plásticas por día y referencia', 'dia', CAJAS, 'estibas plásticas', cifraEstibas),
   diaIsotanques: nuevoGrafico('aaGDiaIso', 'aaGDiaIsoS', 'Isotanques por día', 'dia', ISOTANQUES, 'isotanques'),
   diaHl: nuevoGrafico('aaGDiaHl', 'aaGDiaHlS', 'HL pendientes por verter por día', 'dia', [HL], 'HL', cifraHl),
 };
@@ -502,14 +504,15 @@ function mesDeTendencia() {
 
 function pintarGraficos(r: ResumenActivos, rMes: ResumenActivos) {
   const cds = r.porCd.size;
-  const enCds = `${plural(cds, 'CD', 'CD')} · de mayor a menor`;
+  const soloLmv = atajo === 'semana' ? ' · solo lunes, miércoles y viernes' : '';
+  const enCds = `${plural(cds, 'CD', 'CD')} · de mayor a menor${soloLmv}`;
   ponerColumnas(graficos.cdEstibas, columnasPorCd(r, ESTIBAS), enCds);
   ponerColumnas(graficos.cdCajas, columnasPorCd(r, CAJAS), enCds);
   ponerColumnas(graficos.cdIsotanques, columnasPorCd(r, ISOTANQUES), enCds);
   ponerColumnas(graficos.cdHl, columnasPorCd(r, [HL]), enCds);
   // Tendencia diaria: todo el mes, sin importar los días elegidos; solo cambia al cambiar de mes (o de CD).
   const { mes, desde, hasta } = mesDeTendencia();
-  const enDias = `${mayuscula(formatoMes.format(fechaDe(`${mes}-01`)))} · ${plural(rMes.porDia.size, 'día con conteos', 'días con conteos')}`;
+  const enDias = `${mayuscula(formatoMes.format(fechaDe(`${mes}-01`)))} · ${plural(rMes.porDia.size, 'día con conteos', 'días con conteos')}${soloLmv}`;
   ponerColumnas(graficos.diaEstibas, columnasPorDia(rMes, ESTIBAS, desde, hasta), enDias);
   ponerColumnas(graficos.diaCajas, columnasPorDia(rMes, CAJAS, desde, hasta), enDias);
   ponerColumnas(graficos.diaIsotanques, columnasPorDia(rMes, ISOTANQUES, desde, hasta), enDias);
@@ -520,6 +523,8 @@ function pintarGraficos(r: ResumenActivos, rMes: ResumenActivos) {
 
 const COLUMNAS_TABLA = [...ESTIBAS, ...CAJAS, ...ISOTANQUES, { clave: 'necesidad_isotanques', nombre: 'Necesidad de isotanques', corto: 'Necesidad' }, HL] as const;
 const FIN_GRUPO = new Set(['estibas_c', 'cajas_225cc_x38', 'necesidad_isotanques']);
+/** Columnas de estibas plásticas (cajas ÷ factor): se muestran con cifraEstibas. */
+const ES_PLASTICA = new Set<string>(CAJAS.map(r => r.clave));
 
 /** Ícono lleno (ubicación del CD o gota de HL) para la tabla por CD. */
 function iconoTabla(cual: 'pin' | 'gota'): SVGSVGElement {
@@ -535,7 +540,7 @@ function celdasDe(fila: HTMLTableRowElement, c: Cantidades, total = false) {
   for (const col of COLUMNAS_TABLA) {
     const v = c[col.clave];
     const hl = col.clave === 'hl_pendientes_verter';
-    const texto = hl ? cifraHl(v) : cifra(v);
+    const texto = hl ? cifraHl(v) : ES_PLASTICA.has(col.clave) ? cifraEstibas(v) : cifra(v);
     const td = crear('td', `num${FIN_GRUPO.has(col.clave) ? ' aa-fin-grupo' : ''}${v ? '' : ' aa-cero'}${hl ? ' aa-td-hl' : ''}`, total && hl ? undefined : texto);
     if (total && hl) {
       const pildora = crear('span', 'aa-hl-total');
@@ -569,7 +574,7 @@ function pintarTabla(r: ResumenActivos) {
   pie.append(th);
   celdasDe(pie, r.total, true);
   porId('aaTablaPie').replaceChildren(pie);
-  porId('aaTablaSub').textContent = `${textoPeriodo(filtro.desde, filtro.hasta)} · ${plural(filas.length, 'CD', 'CD')} · suma de ${plural(r.conteos, 'conteo', 'conteos')}`;
+  porId('aaTablaSub').textContent = `${textoPeriodo(filtro.desde, filtro.hasta)}${atajo === 'semana' ? ' (solo lunes, miércoles y viernes)' : ''} · ${plural(filas.length, 'CD', 'CD')} · suma de ${plural(r.conteos, 'conteo', 'conteos')}`;
   const faltan = filtro.cd ? [] : CDS_REGIONAL_NORTE.filter(cd => !r.porCd.has(cd));
   const sin = porId('aaSinConteo');
   sin.hidden = !faltan.length;
@@ -584,6 +589,9 @@ function rellenarMeses() {
   if (!meses.includes(actual)) meses.unshift(actual);
   campoMes.replaceChildren(new Option('Elegir mes', ''), ...meses.map(m => new Option(mayuscula(formatoMes.format(fechaDe(`${m}-01`))), m)));
 }
+
+/** El filtro de la página; con «Últimos 7 días», solo los conteos de lunes, miércoles y viernes. */
+const filtroConDias = () => ({ ...filtro, diasSemana: atajo === 'semana' ? DIAS_DE_CONTEO : undefined });
 
 /** Pone el rango del atajo elegido. */
 function aplicarAtajo(nuevo: Atajo) {
@@ -668,6 +676,9 @@ function pintarResumen(r: ResumenActivos) {
   if (atajo === 'ultimo' && r.conteos && filtro.desde !== h) {
     hijos.push(crear('span', 'aa-resumen-nota aa-resumen-aviso', `${filtro.cd ? `${filtro.cd} no tiene` : 'No hay'} conteos de hoy: se muestra el último día con conteos.`));
   }
+  if (atajo === 'semana' && r.conteos) {
+    hijos.push(crear('span', 'aa-resumen-nota', 'Las tarjetas y los anillos suman todos los días; las gráficas y la tabla de abajo, solo los conteos de lunes, miércoles y viernes.'));
+  }
   if (r.repetidos) {
     const nota = crear('span', 'aa-resumen-nota', `${plural(r.repetidos, 'reenvío', 'reenvíos')} del mismo día no se ${r.repetidos === 1 ? 'suma' : 'suman'}: de cada CD cuenta el último conteo del día.`);
     hijos.push(nota);
@@ -698,6 +709,7 @@ function pintarVacio(r: ResumenActivos) {
 function pintar() {
   if (!registros) return;
   pintarFiltros();
+  // Tarjetas y anillos: todos los días elegidos. Gráficas y tabla de abajo: con «Últimos 7 días», solo lunes, miércoles y viernes.
   const r = resumirActivos(registros, filtro);
   pintarResumen(r);
   pintarTotales(r);
@@ -706,9 +718,11 @@ function pintar() {
   pintarDona(donas.estibas, r.total);
   pintarDona(donas.cajas, r.total);
   pintarDona(donas.isotanques, r.total);
+  const conDias = filtroConDias();
+  const rAbajo = conDias.diasSemana ? resumirActivos(registros, conDias) : r;
   const { desde, hasta } = mesDeTendencia();
-  pintarGraficos(r, resumirActivos(registros, { desde, hasta, cd: filtro.cd }));
-  pintarTabla(r);
+  pintarGraficos(rAbajo, resumirActivos(registros, { desde, hasta, cd: filtro.cd, diasSemana: conDias.diasSemana }));
+  pintarTabla(rAbajo);
 }
 
 // ---------- Carga ----------
@@ -775,7 +789,7 @@ function pintarSubida() {
   const hijos: Node[] = [];
   if (lectura.faltan.length) {
     hijos.push(crear('p', 'aa-subir-problema', `El archivo no trae ${lectura.faltan.length === 1 ? 'la columna' : 'las columnas'}: ${lectura.faltan.join(', ')}.`),
-      crear('p', undefined, 'Sirve el Excel que descarga Microsoft Forms del formulario «Control de inventarios», o uno con las columnas CD, Fecha, Tipo A, Tipo B, Tipo C, HL pendientes por verter, Isotanques vacíos, Isotanques llenos, Necesidad de isotanques y las de estibas plásticas (330cc x 30, 750cc x 16, 1000cc x 13, 250cc x 38, 225cc x 38).'));
+      crear('p', undefined, 'Sirve el Excel que descarga Microsoft Forms del formulario «Control de inventarios», o uno con las columnas CD, Fecha, Tipo A, Tipo B, Tipo C, HL pendientes por verter, Isotanques vacíos, Isotanques llenos, Necesidad de isotanques y las de cajas plásticas (330cc x 30, 750cc x 16, 1000cc x 13, 250cc x 38, 225cc x 38).'));
   } else {
     // Lo nuevo: cuántos conteos, de qué días y cuánto suman (con la misma regla de la página: el último por CD y día).
     const nuevo = crear('section', 'aa-subir-bloque');
@@ -802,7 +816,7 @@ function pintarSubida() {
     if (lectura.conteos.length) {
       const r = resumirActivos(lectura.conteos, {});
       filaDato(datos, 'Estibas', cifra(totalEstibas(r.total)));
-      filaDato(datos, 'Estibas plásticas', cifra(totalCajas(r.total)));
+      filaDato(datos, 'Estibas plásticas', cifraEstibas(totalCajas(r.total)));
       filaDato(datos, 'Isotanques', cifra(totalIsotanques(r.total)));
       filaDato(datos, 'HL por verter', cifraHl(r.total.hl_pendientes_verter));
     }

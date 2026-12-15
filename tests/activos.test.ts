@@ -73,7 +73,8 @@ test('las cajas vacías (null) valen 0 y los totales suman lo que dice el Power 
   assert.equal(c.cajas_750cc_x16, 0);
   assert.equal(c.cajas_225cc_x38, 0);
   assert.equal(totalEstibas(c), 10);
-  assert.equal(totalCajas(c), 70);
+  // Las cajas se pasan a estibas plásticas: 10 ÷ 45 + 20 ÷ 45 + 40 ÷ 36.
+  assert.ok(Math.abs(totalCajas(c) - (10 / 45 + 20 / 45 + 40 / 36)) < 1e-9, String(totalCajas(c)));
   assert.equal(totalIsotanques(c), 10);
   assert.deepEqual(ESTIBAS.map(e => e.corto), ['Tipo A', 'Tipo B', 'Tipo C']);
   assert.deepEqual(CAJAS.map(e => e.nombre), ['Estibas plásticas 250', 'Estibas plásticas 330', 'Estibas plásticas 750', 'Estibas plásticas 1000', 'Estibas plásticas 225']);
@@ -131,4 +132,31 @@ test('ayudas de días: sumar, recorrer un rango y fin de mes', () => {
   assert.equal(finDeMes('2026-02'), '2026-02-28');
   assert.equal(finDeMes('2028-02'), '2028-02-29');
   assert.equal(finDeMes('2026-12'), '2026-12-31');
+});
+
+test('estibas plásticas = cajas ÷ cajas por estiba de cada referencia (la tabla del usuario)', () => {
+  const c = cantidadesDe({ cajas_330cc_x30: 6713, cajas_750cc_x16: 5394, cajas_1000cc_x13: 11210, cajas_250cc_x38: 7847, cajas_225cc_x38: 5323 });
+  assert.deepEqual([c.cajas_330cc_x30, c.cajas_750cc_x16, c.cajas_1000cc_x13, c.cajas_250cc_x38, c.cajas_225cc_x38].map(Math.round), [149, 150, 311, 174, 99]);
+});
+
+test('«Últimos 7 días» solo cuenta lunes, miércoles y viernes (diasSemana)', async () => {
+  const { DIAS_DE_CONTEO, diaSemana } = await import('../src/shared/activos.ts');
+  // 14/12/2026 es lunes; 15 martes; 16 miércoles; 18 viernes; 19 sábado. Hora de Colombia: 10:00 = 15:00 UTC.
+  assert.deepEqual(['2026-12-14', '2026-12-15', '2026-12-16', '2026-12-18', '2026-12-19'].map(diaSemana), [1, 2, 3, 5, 6]);
+  const conteos = ['2026-12-14', '2026-12-15', '2026-12-16', '2026-12-18', '2026-12-19'].map((d, i) => conteo(String(i), 'Galapa', `${d}T10:00`, { estibas_a: 10 ** i }));
+  const r = resumirActivos(conteos, { desde: '2026-12-13', hasta: '2026-12-19', diasSemana: DIAS_DE_CONTEO });
+  assert.equal(r.conteos, 3);
+  assert.equal(r.total.estibas_a, 1 + 100 + 1000, 'lunes, miércoles y viernes; no el martes ni el sábado');
+  assert.equal(resumirActivos(conteos, { desde: '2026-12-13', hasta: '2026-12-19' }).conteos, 5, 'sin el filtro, todos');
+});
+
+test('cifraEstibas: enteras como en la tabla del usuario, y unas pocas cajas no se ven como 0', async () => {
+  const { cifraEstibas } = await import('../src/shared/activos.ts');
+  assert.equal(cifraEstibas(0), '0');
+  assert.equal(cifraEstibas(6713 / 45), '149');
+  assert.equal(cifraEstibas(5323 / 54), '99');
+  assert.equal(cifraEstibas(20 / 45), '0,4', '20 cajas de 250cc no son «0» estibas');
+  assert.equal(cifraEstibas(1 / 54), '0,02', 'una sola caja de 225cc');
+  assert.equal(cifraEstibas(0.5), '1');
+  assert.equal(cifraEstibas(52_345.6), '52.346');
 });

@@ -18,6 +18,13 @@ test('el formulario conserva las 13 preguntas del Microsoft Form con claves úni
   assert.deepEqual(formulario.secciones.map(s => s.titulo), ['Centro De Distribución', 'Información de estibas', 'Información de HL bloqueados', 'Información de estibas plásticas']);
 });
 
+test('las 5 preguntas de la sección de estibas plásticas piden cajas, como el Microsoft Form (la app las divide)', () => {
+  assert.deepEqual(formulario.secciones[3].preguntas.map(p => p.titulo), [
+    'Cantidad de cajas plásticas 330cc x 30', 'Cantidad de cajas plásticas 750cc x 16', 'Cantidad de cajas plásticas 1000cc x 13',
+    'Cantidad de cajas plásticas 250cc x 38', 'Cantidad de cajas plásticas 225cc x 38',
+  ]);
+});
+
 test('normaliza números, acepta coma decimal en HL y deja vacías las cajas opcionales', () => {
   const r = normalizarRespuestas(formulario, { ...completas, cajas_330cc_x30: ' 40 ', extra: 'se ignora' });
   assert.equal(r.cd, 'Galapa');

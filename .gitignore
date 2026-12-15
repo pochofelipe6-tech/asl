@@ -8,3 +8,6 @@ datos/frescura/
 datos/consolidado/
 
 datos/preventas/preview-*.png
+
+# Datos de trabajo de Tránsitos: no se suben
+transito-*.json
