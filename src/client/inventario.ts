@@ -282,7 +282,6 @@ function tablaPiso(r: ResultadoInventario, porCd: readonly OcupacionCd[]): HTMLT
   const s = { piso: 0, d1: 0, d2: 0, ns: 0, cap: 0, nsd: 0 };
   const delExcel = new Map<string, NonNullable<FilaInventario['hojaPiso']>>();
   for (const f of fuenteInventario.porFecha.get(r.dia) ?? []) if (f.hojaPiso && !delExcel.has(f.cd)) delExcel.set(f.cd, f.hojaPiso);
-  avisoPiso(r.dia, porCd.map(o => o.cd), delExcel);
   for (const o of porCd) {
     const tr = cuerpo.insertRow();
     const x = delExcel.get(o.cd);
@@ -316,42 +315,6 @@ function tablaPiso(r: ResultadoInventario, porCd: readonly OcupacionCd[]): HTMLT
   celda(pie, num(s.nsd), 'oc-pie-negro');
   celda(pie, '', 'oc-sin-borde');
   return t;
-}
-
-/**
- * El PT Piso de la segunda tabla se pega a mano en el Excel y a veces se queda de otro día. Si lo que trae el reporte
- * suma lo mismo que el Total HL o el PT Piso de un día anterior (de esos mismos CD), se avisa encima de la tabla: la
- * tabla se sigue mostrando como en el Excel. Se calcula una vez por día y por datos cargados.
- */
-let pisoPegado: { fuente: Fuente; dia: number; llave: string; texto: string } | null = null;
-function avisoPiso(dia: number, cds: readonly string[], delExcel: ReadonlyMap<string, NonNullable<FilaInventario['hojaPiso']>>) {
-  const caja = porId('ocAvisoPiso');
-  // Los CD que se ven cambian con los filtros: también son parte de la llave.
-  const llave = cds.join('\u0000');
-  if (pisoPegado?.fuente !== fuenteInventario || pisoPegado.dia !== dia || pisoPegado.llave !== llave) {
-    let texto = '';
-    const pegados = cds.map(cd => delExcel.get(cd)?.piso).filter((x): x is number => typeof x === 'number');
-    if (pegados.length) {
-      const pegado = pegados.reduce((a, b) => a + b, 0);
-      const enTabla = new Set(cds.filter(cd => typeof delExcel.get(cd)?.piso === 'number'));
-      const sumas = (d: number) => {
-        let piso = 0, total = 0;
-        for (const f of fuenteInventario.porFecha.get(d) ?? []) if (enTabla.has(f.cd)) { piso += f.piso; total += f.total; }
-        return { piso, total };
-      };
-      const propio = sumas(dia);
-      if (Math.abs(propio.piso - pegado) > 1 && Math.abs(propio.total - pegado) > 1) {
-        const otro = [...fuenteInventario.dias].reverse().filter(d => d < dia).map(d => ({ d, ...sumas(d) }))
-          .find(x => Math.abs(x.total - pegado) <= 1 || Math.abs(x.piso - pegado) <= 1);
-        texto = otro
-          ? `Ojo: en el Excel, el PT Piso de esta tabla no es del ${fecha(dia)}: es el ${Math.abs(otro.total - pegado) <= 1 ? 'Total HL' : 'PT Piso'} del ${fecha(otro.d)} (esta tabla se pega a mano y no se ha vuelto a pegar). Aquí se muestra igual que en el Excel.`
-          : `Ojo: en el Excel, el PT Piso de esta tabla no cuadra con el inventario del ${fecha(dia)} (esta tabla se pega a mano). Aquí se muestra igual que en el Excel.`;
-      }
-    }
-    pisoPegado = { fuente: fuenteInventario, dia, llave, texto };
-  }
-  caja.textContent = pisoPegado.texto;
-  caja.hidden = !pisoPegado.texto;
 }
 
 /** Tabla CD | HL de la derecha de la hoja: todos los CD con las plantas, de mayor a menor; los 3 más pequeños en amarillo claro. */
@@ -389,7 +352,6 @@ function pintarOcupacion(r: ResultadoInventario) {
   } else avisoSap.textContent = '';
   if (!porCd.length) {
     for (const id of ['ocTabla1', 'ocTabla2', 'ocRanking']) porId(id).replaceChildren(vacio());
-    porId('ocAvisoPiso').hidden = true;
   } else {
     porId('ocTabla1').replaceChildren(tablaOcupacion(r, porCd));
     porId('ocTabla2').replaceChildren(tablaPiso(r, porCd));
