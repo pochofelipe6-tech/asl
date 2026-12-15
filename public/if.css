@@ -162,3 +162,6 @@ html[data-tema="claro"] .if-top-pista{background:#eceef3}
 .if-agregar:disabled{opacity:.5;cursor:wait}
 #ifRevisar.if-soltar{outline:3px dashed var(--cc-amarillo,#ffd100);outline-offset:-10px}
 @media (max-width:640px){.if-agregar{margin-right:0}}
+/* Panel de una tarjeta: de qué CD sale la cifra */
+.if-panel-cd-fila{text-align:left}
+.if-panel-codigos{color:var(--t1-tenue);font-size:11.5px}
