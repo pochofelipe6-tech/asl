@@ -5,9 +5,10 @@ import { gzipSync } from 'node:zlib';
 import { baseFalsa } from './base-cargas-falsa.ts';
 import { rutasForecast } from '../src/server/t1.ts';
 import {
-  TABLAS_FORECAST, calcularTabla, forecastVacio, fuenteFrc, itemsDe, lunesIso, pasarSemanaAFrc, semanaIso, tdCuboW, textoPagina,
-  validarColumnasForecast,
+  TABLAS_FORECAST, calcularTabla, forecastVacio, frcSemanalDe, fuenteFrc, itemsDe, lunesIso, pasarSemanaAFrc, semanaIso, tdCuboW,
+  textoPagina, validarColumnasForecast,
 } from '../src/shared/forecast.ts';
+import { fotosComplemento, validarColumnasComplemento } from '../src/shared/formatos-carga.ts';
 import type { ColumnasForecast, FilaCubo } from '../src/shared/forecast.ts';
 
 // Días de Excel: 07/12/2026 (lunes, semana 50), 08/12/2026 y 14/12/2026 (lunes, semana 51).
@@ -79,6 +80,21 @@ test('TD Cubo W reparte la semana en 6 días y la pasa a FRC Día', () => {
   assert.match(r.origen.frc, /semana 51/);
   assert.equal(validarColumnasForecast(r), null);
   assert.equal(c.fecha.length, 4, 'lo guardado no se toca');
+});
+
+test('FRC Semanal para el Inventario: suma de FRC Día por Llave 3 (CD & SKU & Semana), con el lunes de su semana', () => {
+  const c = datos();
+  const todo = frcSemanalDe(c, M50)!;
+  assert.equal(validarColumnasComplemento('frc_semanal')(todo), null, 'el servidor del inventario lo acepta');
+  assert.deepEqual(todo.clave, ['AG01251250', 'AG03251250', 'AG01312850', 'AG01251251']);
+  assert.deepEqual(todo.valor, [1.5, 2, 3, 4]);
+  assert.deepEqual(todo.fecha, [L50, L50, L50, L51], 'desde el martes cuenta toda su semana');
+  // Con la pasada de la semana 51 (6 días × 2 hl), la semana suma 12 y el inventario la busca por su llave.
+  const r = pasarSemanaAFrc(c, tdCuboW(c, 51));
+  const fotos = fotosComplemento(frcSemanalDe(r, L51 + 3));
+  assert.deepEqual(fotos.map(f => f.dia), [L51], 'solo la semana 51');
+  assert.equal(fotos[0].valores.get('ag01251251'), 12);
+  assert.equal(frcSemanalDe(r, L51 + 7), null, 'sin semanas desde ahí');
 });
 
 test('cada carga del forecast reemplaza todo lo guardado', async () => {

@@ -13,6 +13,8 @@ import { compartidos, hojasDelLibro } from './inventario-excel.ts';
 import { LectorHoja } from './hoja-xml.ts';
 import type { ValorCelda } from './hoja-xml.ts';
 import { MESES } from './t1.ts';
+import { lunesDe } from './formatos-carga.ts';
+import type { ColumnasComplemento } from './formatos-carga.ts';
 
 export type Dato = string | number;
 /** El elemento «(en blanco)» de las tablas dinámicas: las filas vacías del rango de la hoja. */
@@ -752,5 +754,31 @@ export function pasarSemanaAFrc(c: ColumnasForecast, td: TdCuboW, maestros?: Mae
   }
   for (const d of td.dias) r.semanas[String(d)] = td.semana;
   r.origen.frc = archivo ? `${archivo} (semana ${td.semana})` : `CuboW semana ${td.semana}`;
+  return r;
+}
+
+// ---------- FRC Semanal para el Inventario ----------
+
+/**
+ * La tabla «FRC Semanal» que la jefa pega en la hoja Tránsitos del 1.1 (TablaDinámica5 de FRC Día): suma de Forecast
+ * Día por Semana y Llave 3 (Cód. & SKU & Semana). Va al Inventario como la tabla de la jefa «frc_semanal»
+ * (formatos-carga.ts), con el lunes de su semana, y de ahí salen el FRC W y el FRC de cada día. Solo las semanas que
+ * empiezan desde «desde» (las anteriores ya quedaron en el historial del inventario). null si no hay ninguna.
+ */
+export function frcSemanalDe(c: ColumnasForecast, desde: number): ColumnasComplemento | null {
+  const inicio = lunesDe(desde);
+  const suma = new Map<string, { lunes: number; valor: number }>();
+  for (let i = 0; i < c.fecha.length; i++) {
+    const dia = c.fecha[i];
+    if (dia < inicio) continue;
+    const clave = `${c.cods[c.cod[i]]}${c.skus[c.sku[i]]}${semanaDe(c, dia)}`;
+    const lunes = lunesDe(dia);
+    const x = suma.get(clave);
+    if (!x) suma.set(clave, { lunes, valor: c.valor[i] });
+    else { x.valor += c.valor[i]; if (lunes < x.lunes) x.lunes = lunes; }
+  }
+  if (!suma.size) return null;
+  const r: ColumnasComplemento = { tipo: 'frc_semanal', version: 1, fecha: [], clave: [], valor: [] };
+  for (const [clave, x] of [...suma].sort((a, b) => a[1].lunes - b[1].lunes)) { r.fecha.push(x.lunes); r.clave.push(clave); r.valor.push(x.valor); }
   return r;
 }

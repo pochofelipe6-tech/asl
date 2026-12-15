@@ -8,13 +8,13 @@ import { comprimir } from './alta-base-datos';
 import { SIN_CONEXION, consultarEstados, crear, pedirBaseDatos } from './inventario-comun';
 import { hojaExcel } from './hoja-excel';
 import type { ColumnaHoja, EstiloCelda } from './hoja-excel';
-import { fechaDeDia } from '../shared/t1';
+import { diaDeIso, fechaDeDia } from '../shared/t1';
 import { maestrosBaseDatos } from '../shared/base-datos';
 import { maestrosIf } from '../shared/if-cd';
 import {
-  COLUMNAS_CUBO, COLUMNAS_FRC, COLUMNAS_VALIDACION, SEGMENTADORES, TABLAS_FORECAST, calcularTabla, claveDato, fuenteCubo,
-  fuenteFrc, fuentePlana, fuenteValidacion, itemsDe, juntarForecast, leerArchivoForecast, pasaFiltro, pasarSemanaAFrc,
-  semanaIso, semanasCubo, tdCuboW, textoPagina,
+  COLUMNAS_CUBO, COLUMNAS_FRC, COLUMNAS_VALIDACION, SEGMENTADORES, TABLAS_FORECAST, calcularTabla, claveDato, frcSemanalDe,
+  fuenteCubo, fuenteFrc, fuentePlana, fuenteValidacion, itemsDe, juntarForecast, leerArchivoForecast, pasaFiltro,
+  pasarSemanaAFrc, semanaDe, semanaIso, semanasCubo, tdCuboW, textoPagina,
 } from '../shared/forecast';
 import type {
   ColumnasForecast, Dato, Filtro, Fuente, FilaTabla, HojaForecast, LecturaForecast, MaestrosForecast, ResultadoTabla,
@@ -679,6 +679,7 @@ function revisarArchivo(l: LecturaForecast, archivo: string) {
   }
   const faltan = [!l.frc && 'FRC Día', !l.validacion && 'Validación diaria', !l.cubo && 'CuboW'].filter(Boolean);
   if (faltan.length && columnas) lineas.push(`Lo guardado de ${faltan.join(', ')} queda como está.`);
+  if (l.frc) lineas.push(AVISO_INVENTARIO);
   abrirDialogo('Revisar antes de guardar', archivo, lineas, 'Guardar', async () => {
     await subir(juntarForecast(columnas, l, archivo), archivo, `Listo: ${archivo} guardado.`);
     if (l.cubo && !l.frc) elegirHoja('tdcubo');
@@ -711,10 +712,35 @@ function revisarSemana(td: TdCuboW) {
     `Se pegan las ${miles(td.plana.length)} filas de la lista F:I (${miles(porDia)} por día) al final de FRC Día, como lo hace la jefa.`,
     `Forecast de la semana: ${entero(td.sumaLista)} hl (FRC Día = hl / 6 del CuboW).`,
     ya ? `FRC Día ya tiene ${plural(ya, 'fila', 'filas')} de esos días: se reemplazan.` : 'FRC Día aún no tiene esos días.',
+    AVISO_INVENTARIO,
   ], 'Pasar al FRC Día', async () => {
     const maestros = await maestrosForecast();
     await subir(pasarSemanaAFrc(columnas!, td, maestros), `CuboW semana ${td.semana} → FRC Día`, `Listo: la semana ${td.semana} quedó en FRC Día (${miles(td.plana.length)} filas).`);
   });
+}
+
+/** Hoy en el computador, como día de Excel. */
+function hoyLocal(): number {
+  const d = new Date();
+  return diaDeIso(`${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`);
+}
+const AVISO_INVENTARIO = 'También pasa al Inventario el FRC Semanal (de la semana pasada en adelante), como la tabla FRC Semanal que la jefa pega en el 1.1: con él salen el FRC W y el FRC de los días que la app arma con SAP.';
+/**
+ * Pasa al Inventario el FRC Semanal de la semana pasada en adelante (frcSemanalDe): es la tabla «FRC Semanal» de Carga
+ * de datos. Las semanas anteriores no se tocan: ya están en el historial del inventario. Devuelve las semanas que pasó.
+ */
+async function pasarFrcAlInventario(datos: ColumnasForecast): Promise<number[]> {
+  const frc = frcSemanalDe(datos, hoyLocal() - 7);
+  if (!frc) return [];
+  const semanas = [...new Set(frc.fecha)].sort((a, b) => a - b).map(lunes => semanaDe(datos, lunes));
+  const respuesta = await fetch('/api/inventario/cargar/frc_semanal', {
+    method: 'POST', body: await comprimir(JSON.stringify(frc)),
+    headers: { 'Content-Type': 'application/octet-stream', 'x-archivo': encodeURIComponent(`Forecast · FRC Semanal semana${semanas.length === 1 ? '' : 's'} ${semanas.join(', ')}`) },
+  });
+  if (respuesta.status === 401) { location.replace('/'); return []; }
+  const r = await respuesta.json().catch(() => ({}));
+  if (!respuesta.ok) throw new Error(r.error || 'No se pudo guardar.');
+  return semanas;
 }
 
 async function subir(datos: ColumnasForecast, archivo: string, mensaje: string) {
@@ -733,7 +759,12 @@ async function subir(datos: ColumnasForecast, archivo: string, mensaje: string) 
     // Lo recién subido queda como copia local: no hace falta volver a descargarlo.
     if (r.creado_en) await guardarCopia(urlDatos({ creado_en: r.creado_en }), new Response(texto, { headers: { 'Content-Type': 'application/json' } }));
     dialogo.close();
-    avance(mensaje, 'ok');
+    try {
+      const semanas = await pasarFrcAlInventario(datos);
+      avance(semanas.length ? `${mensaje} También quedó en el Inventario el FRC Semanal de la${semanas.length === 1 ? '' : 's'} semana${semanas.length === 1 ? '' : 's'} ${semanas.join(' y ')}.` : mensaje, 'ok');
+    } catch (error) {
+      avance(`${mensaje} Pero el FRC Semanal no pasó al Inventario (${error instanceof TypeError ? 'sin conexión' : (error as Error).message}). Vuelve a guardar para reintentarlo.`, 'error');
+    }
     await cargar();
   } catch (error) {
     textoGuardar.textContent = 'Reintentar';
