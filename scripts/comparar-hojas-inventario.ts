@@ -79,8 +79,22 @@ for (const hoja of HOJAS) {
     // Columnas: los títulos del Excel (fila anterior a los datos) contra los de la app.
     const titulosEx = v.valores.map((_, k) => normal(String(celdas.get(ref(primera - 1, rg.col1 + v.nEtiquetas + k))?.v ?? '')));
     v.valores.forEach((c, k) => { if (normal(c.titulo) !== titulosEx[k] && !(t.columna && /^\d+$/.test(titulosEx[k]))) errores.push(`columna ${k + 1}: Excel «${titulosEx[k]}», app «${normal(c.titulo)}»`); });
-    // Cada fila con su camino completo (las etiquetas que no se repiten se toman de la fila de arriba).
-    const caminos = (filas: { etiquetas: string[] }[]) => { let antes: string[] = []; return filas.map(f => { const c = f.etiquetas.map((x, i) => (x === '' && !f.etiquetas[0].startsWith('Total') ? antes[i] ?? '' : x)); antes = c; return c.join(' | ').toLowerCase(); }); };
+    // Cada fila con su camino completo (las etiquetas que no se repiten se toman de la fila de arriba). En un subtotal
+    // («Total …») lo que va después no se hereda: si no, arrastraría el material de la fila de arriba, que en un empate
+    // de orden puede ser otro.
+    const caminos = (filas: { etiquetas: string[] }[]) => {
+      let antes: string[] = [];
+      return filas.map(f => {
+        let enTotal = f.etiquetas[0].startsWith('Total');
+        const c = f.etiquetas.map((x, i) => {
+          if (enTotal) return x;
+          if (/^total /i.test(x)) { enTotal = true; return x; }
+          return x === '' ? antes[i] ?? '' : x;
+        });
+        antes = c;
+        return c.join(' | ').toLowerCase();
+      });
+    };
     const camE = caminos(ex), camA = caminos(app);
     const igual = (x: Dato | null, c: Celda | undefined) => {
       const ve = c?.v ?? null;
