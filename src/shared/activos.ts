@@ -117,7 +117,14 @@ export interface FiltroActivos {
   hasta?: string;
   /** Solo este CD. Vacío: todos. */
   cd?: string;
+  /** Solo los conteos de estos días de la semana (0 domingo … 6 sábado). Sin él, todos. */
+  diasSemana?: readonly number[];
 }
+
+/** Los días en que los CD cuentan: «Últimos 7 días» muestra solo lunes, miércoles y viernes (pedido del 15/12/2026). */
+export const DIAS_DE_CONTEO: readonly number[] = [1, 3, 5];
+/** Día de la semana (0 domingo … 6 sábado) de un día «AAAA-MM-DD». */
+export const diaSemana = (dia: string) => new Date(`${dia}T00:00:00Z`).getUTCDay();
 
 export interface Fila { cantidades: Cantidades; conteos: number }
 
@@ -142,6 +149,7 @@ export function resumirActivos<T extends Conteo>(conteos: readonly T[], filtro: 
     if (!cd || Number.isNaN(ms)) return false;
     if (filtro.cd && cd !== filtro.cd) return false;
     const dia = diaDe(ms);
+    if (filtro.diasSemana && !filtro.diasSemana.includes(diaSemana(dia))) return false;
     return (!filtro.desde || dia >= filtro.desde) && (!filtro.hasta || dia <= filtro.hasta);
   };
   const delFiltro = conteos.filter(pasa);

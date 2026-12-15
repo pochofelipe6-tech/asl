@@ -138,3 +138,14 @@ test('estibas plásticas = cajas ÷ cajas por estiba de cada referencia (la tabl
   const c = cantidadesDe({ cajas_330cc_x30: 6713, cajas_750cc_x16: 5394, cajas_1000cc_x13: 11210, cajas_250cc_x38: 7847, cajas_225cc_x38: 5323 });
   assert.deepEqual([c.cajas_330cc_x30, c.cajas_750cc_x16, c.cajas_1000cc_x13, c.cajas_250cc_x38, c.cajas_225cc_x38].map(Math.round), [149, 150, 311, 174, 99]);
 });
+
+test('«Últimos 7 días» solo cuenta lunes, miércoles y viernes (diasSemana)', async () => {
+  const { DIAS_DE_CONTEO, diaSemana } = await import('../src/shared/activos.ts');
+  // 14/12/2026 es lunes; 15 martes; 16 miércoles; 18 viernes; 19 sábado. Hora de Colombia: 10:00 = 15:00 UTC.
+  assert.deepEqual(['2026-12-14', '2026-12-15', '2026-12-16', '2026-12-18', '2026-12-19'].map(diaSemana), [1, 2, 3, 5, 6]);
+  const conteos = ['2026-12-14', '2026-12-15', '2026-12-16', '2026-12-18', '2026-12-19'].map((d, i) => conteo(String(i), 'Galapa', `${d}T10:00`, { estibas_a: 10 ** i }));
+  const r = resumirActivos(conteos, { desde: '2026-12-13', hasta: '2026-12-19', diasSemana: DIAS_DE_CONTEO });
+  assert.equal(r.conteos, 3);
+  assert.equal(r.total.estibas_a, 1 + 100 + 1000, 'lunes, miércoles y viernes; no el martes ni el sábado');
+  assert.equal(resumirActivos(conteos, { desde: '2026-12-13', hasta: '2026-12-19' }).conteos, 5, 'sin el filtro, todos');
+});

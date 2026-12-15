@@ -9,7 +9,7 @@ import { CDS_REGIONAL_NORTE } from '../shared/formularios';
 import { FORMULARIO_ACTIVOS, leerConteosExcel } from '../shared/activos-excel';
 import type { LecturaConteos } from '../shared/activos-excel';
 import {
-  CAJAS, ESTIBAS, HL, ISOTANQUES, diaColombia, diasEntre, finDeMes, mesesConConteos, primerDiaConConteos,
+  CAJAS, DIAS_DE_CONTEO, ESTIBAS, HL, ISOTANQUES, diaColombia, diasEntre, finDeMes, mesesConConteos, primerDiaConConteos,
   resumirActivos, sumarDias, totalCajas, totalEstibas, totalIsotanques, ultimoDiaConConteos,
 } from '../shared/activos';
 import type { Cantidades, Conteo, Referencia, ResumenActivos } from '../shared/activos';
@@ -569,7 +569,7 @@ function pintarTabla(r: ResumenActivos) {
   pie.append(th);
   celdasDe(pie, r.total, true);
   porId('aaTablaPie').replaceChildren(pie);
-  porId('aaTablaSub').textContent = `${textoPeriodo(filtro.desde, filtro.hasta)} · ${plural(filas.length, 'CD', 'CD')} · suma de ${plural(r.conteos, 'conteo', 'conteos')}`;
+  porId('aaTablaSub').textContent = `${textoPeriodo(filtro.desde, filtro.hasta)}${atajo === 'semana' ? ' (solo lunes, miércoles y viernes)' : ''} · ${plural(filas.length, 'CD', 'CD')} · suma de ${plural(r.conteos, 'conteo', 'conteos')}`;
   const faltan = filtro.cd ? [] : CDS_REGIONAL_NORTE.filter(cd => !r.porCd.has(cd));
   const sin = porId('aaSinConteo');
   sin.hidden = !faltan.length;
@@ -584,6 +584,9 @@ function rellenarMeses() {
   if (!meses.includes(actual)) meses.unshift(actual);
   campoMes.replaceChildren(new Option('Elegir mes', ''), ...meses.map(m => new Option(mayuscula(formatoMes.format(fechaDe(`${m}-01`))), m)));
 }
+
+/** El filtro de la página; con «Últimos 7 días», solo los conteos de lunes, miércoles y viernes. */
+const filtroConDias = () => ({ ...filtro, diasSemana: atajo === 'semana' ? DIAS_DE_CONTEO : undefined });
 
 /** Pone el rango del atajo elegido. */
 function aplicarAtajo(nuevo: Atajo) {
@@ -655,6 +658,7 @@ porId('aaVacioTodos').addEventListener('click', () => {
 
 function pintarResumen(r: ResumenActivos) {
   const partes = [textoPeriodo(filtro.desde, filtro.hasta)];
+  if (atajo === 'semana') partes.push('solo lunes, miércoles y viernes');
   if (filtro.cd) partes.unshift(filtro.cd);
   if (!r.conteos) partes.push('sin conteos');
   else {
@@ -698,7 +702,7 @@ function pintarVacio(r: ResumenActivos) {
 function pintar() {
   if (!registros) return;
   pintarFiltros();
-  const r = resumirActivos(registros, filtro);
+  const r = resumirActivos(registros, filtroConDias());
   pintarResumen(r);
   pintarTotales(r);
   pintarVacio(r);
@@ -707,7 +711,7 @@ function pintar() {
   pintarDona(donas.cajas, r.total);
   pintarDona(donas.isotanques, r.total);
   const { desde, hasta } = mesDeTendencia();
-  pintarGraficos(r, resumirActivos(registros, { desde, hasta, cd: filtro.cd }));
+  pintarGraficos(r, resumirActivos(registros, { desde, hasta, cd: filtro.cd, diasSemana: filtroConDias().diasSemana }));
   pintarTabla(r);
 }
 
