@@ -30,7 +30,10 @@ export interface LecturaConteos {
   hasta: string | null;
 }
 
-const normal = (s: unknown) => String(s ?? '').normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/\s+/g, ' ').trim().toLowerCase();
+// Sin tildes, mayúsculas ni espacios de sobra, y sin los signos del principio o del final: Microsoft Forms exporta
+// algunas preguntas con punto («Cantidad de estibas tipo B.», «Necesidad de isotanques.», 15/12/2026).
+const normal = (s: unknown) => String(s ?? '').normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/\s+/g, ' ')
+  .replace(/^[\s.,:;¿?¡!*]+|[\s.,:;¿?¡!*]+$/g, '').toLowerCase();
 
 /** Encabezados de la fecha del conteo, en orden de preferencia (Microsoft Forms en español e inglés, o a mano). */
 const COLUMNAS_FECHA = ['hora de finalizacion', 'completion time', 'fecha', 'fecha del conteo', 'fecha de envio', 'fecha envio', 'dia', 'hora de inicio', 'start time'];

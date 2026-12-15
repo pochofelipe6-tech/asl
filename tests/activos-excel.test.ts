@@ -86,3 +86,12 @@ test('sin la fila de títulos o sin columnas obligatorias no se lee nada y se di
   assert.deepEqual(l.faltan, ['Tipo B', 'Tipo C', 'HL pendientes por verter', 'Isotanques vacíos', 'Isotanques llenos', 'Necesidad de isotanques']);
   assert.equal(l.conteos.length, 0);
 });
+
+test('títulos de Microsoft Forms con punto al final («Cantidad de estibas tipo B.») se reconocen igual', () => {
+  const conPunto = TITULOS_FORMS.map((t, i) => (i >= 7 && i <= 12 ? `${t}.` : t));
+  const l = leerConteosExcel([conPunto, [1, 46366.3, 46366.35, 'anon', '', 'Montería', 120, 30, 5, 12.5, 2, 1, 0, 40, null, 3, null, 0]], '2026-12-10');
+  assert.deepEqual(l.faltan, []);
+  assert.equal(l.conteos.length, 1);
+  assert.equal(l.conteos[0].respuestas.estibas_b, 30);
+  assert.equal(l.conteos[0].respuestas.necesidad_isotanques, 0);
+});
