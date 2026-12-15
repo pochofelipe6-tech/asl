@@ -21,6 +21,12 @@ export function baseFalsa({ conTablaJuntado = true } = {}) {
       estado.borrados += antes - cargas.length;
       return { rows: [], rowCount: antes - cargas.length };
     }
+    if (s.startsWith('delete from public.t1_cargas where tipo = $1 and id <> $2')) {
+      const antes = cargas.length;
+      for (let i = cargas.length - 1; i >= 0; i--) if (cargas[i].tipo === params[0] && cargas[i].id !== params[1]) cargas.splice(i, 1);
+      estado.borrados += antes - cargas.length;
+      return { rows: [], rowCount: antes - cargas.length };
+    }
     if (s.startsWith('delete')) { estado.borrados++; return { rows: [] }; }
     if (s.startsWith("select id, to_char(desde, 'YYYY-MM') as desde")) {
       return { rows: cargas.filter(c => c.tipo === params[0] && c.id !== params[1]).map(c => ({ id: c.id, desde: c.desde.slice(0, 7), hasta: c.hasta.slice(0, 7) })) };
@@ -60,6 +66,9 @@ export function baseFalsa({ conTablaJuntado = true } = {}) {
       estado.pedidasJuntado++;
       const j = juntado.get(String(params[0]));
       return { rows: j && j.carga_id === params[1] ? [{ datos: j.datos.toString('base64') }] : [] };
+    }
+    if (s.startsWith('select id from public.t1_cargas where tipo = $1 order by creado_en desc, id desc limit 1')) {
+      return { rows: cargas.filter(c => c.tipo === params[0]).sort((a, b) => +b.creado_en - +a.creado_en).slice(0, 1).map(c => ({ id: c.id })) };
     }
     if (s.startsWith('select id from public.t1_cargas')) {
       return { rows: cargas.filter(c => c.tipo === params[0]).sort((a, b) => +a.creado_en - +b.creado_en).map(c => ({ id: c.id })) };

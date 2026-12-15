@@ -13,6 +13,8 @@ import { isoDeDia } from '../shared/t1.ts';
 // - Los tipos con reemplazo «mes» (Seguimiento T1: el reporte mensual que se sube cada día, del 1 a hoy) reemplazan el
 //   mes completo: los días de esos meses que traían cargas anteriores se quitan aunque el archivo nuevo no los traiga,
 //   y las cargas anteriores que solo tenían días de esos meses se borran. Queda solo el último reporte de cada mes.
+// - Los tipos con reemplazo «todo» (el libro de Forecast, que trae todo cada vez) reemplazan lo guardado completo y
+//   borran las cargas anteriores.
 const TABLA_FALTANTE = 'Falta crear la tabla de cargas. Ejecuta supabase/t1_schema.sql en Supabase.';
 const LIMITE_CUERPO = '8mb';
 const LIMITE_DESCOMPRIMIDO = 80 * 1024 * 1024;
@@ -46,8 +48,11 @@ export interface TipoDeCarga {
   /** Día de Excel de cada fila: con él se reemplazan las fechas de una carga nueva y se guarda el rango. */
   dias(datos: never): number[];
   esquema: Esquema;
-  /** 'dia' (por defecto): la carga nueva reemplaza solo sus días. 'mes': reemplaza el mes completo de sus fechas. */
-  reemplazo?: 'dia' | 'mes';
+  /**
+   * 'dia' (por defecto): la carga nueva reemplaza solo sus días. 'mes': reemplaza el mes completo de sus fechas.
+   * 'todo': la carga nueva es todo lo guardado (no se junta con las anteriores, que se borran).
+   */
+  reemplazo?: 'dia' | 'mes' | 'todo';
 }
 
 /** Mes (aaaa-mm) de un día de Excel. */
@@ -212,7 +217,9 @@ export function rutasCargas(pool: pg.Pool | null, sesion: (req: Request) => Usua
 
   /** Junta todas las cargas guardadas de un tipo, de la más vieja a la más nueva (cada una manda en sus fechas). */
   const juntarTodo = async (db: Consulta, tipo: string): Promise<{ id: string; columnas: Columnas } | null> => {
-    const { rows } = await db.query('select id from public.t1_cargas where tipo = $1 order by creado_en, id', [tipo]);
+    const { rows } = await db.query(tipos[tipo].reemplazo === 'todo'
+      ? 'select id from public.t1_cargas where tipo = $1 order by creado_en desc, id desc limit 1'
+      : 'select id from public.t1_cargas where tipo = $1 order by creado_en, id', [tipo]);
     let actual: { id: string; columnas: Columnas } | null = null;
     for (const { id } of rows) {
       const fila = (await db.query("select encode(datos, 'base64') as datos from public.t1_cargas where id = $1", [id])).rows[0];
@@ -330,8 +337,10 @@ export function rutasCargas(pool: pg.Pool | null, sesion: (req: Request) => Usua
           await client.query(`set local statement_timeout = '${TIEMPO_GUARDADO}'`);
           // Una carga a la vez por tipo: la siguiente se junta sobre lo que dejó la anterior.
           await client.query('select pg_advisory_xact_lock(hashtext($1))', [`t1_cargas:${tipo}`]);
+          const todo = tipos[tipo].reemplazo === 'todo';
           const vigente = (await client.query('select carga_id from public.t1_consolidado where tipo = $1', [tipo])).rows[0];
-          const antes = vigente
+          // Con reemplazo «todo» lo anterior no se usa: no hace falta bajarlo.
+          const antes = todo ? null : vigente
             ? { id: String(vigente.carga_id), columnas: leer(await datosDe(client, tipo, String(vigente.carga_id)), LIMITE_CONSOLIDADO) }
             : await juntarTodo(client, tipo);
           const { rows } = await client.query(
@@ -344,6 +353,7 @@ export function rutasCargas(pool: pg.Pool | null, sesion: (req: Request) => Usua
             ? combinarColumnas(tipos[tipo].esquema, antes.columnas, tipos[tipo].dias(antes.columnas as never), columnas, dias, porMes)
             : columnas;
           let borradas = 0;
+          if (todo) borradas = (await client.query('delete from public.t1_cargas where tipo = $1 and id <> $2', [tipo, id])).rowCount ?? 0;
           if (porMes) {
             // Las cargas anteriores que solo tenían días de los meses de este reporte ya no sirven: se borran.
             const meses = new Set(dias.map(mesDe));

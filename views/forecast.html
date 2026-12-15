@@ -1,0 +1,59 @@
+<!doctype html><html lang="es"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><link rel="icon" type="image/png" sizes="32x32" href="/img/comando/favicon-32.png"><link rel="icon" type="image/png" sizes="64x64" href="/img/comando/favicon-64.png"><link rel="apple-touch-icon" href="/img/comando/apple-touch-icon.png"><title>Forecast · Comando Central</title><script>try { document.documentElement.dataset.tema = localStorage.getItem('frescura-tema') || 'oscuro'; } catch (_) {}</script><link rel="stylesheet" href="/modulos.css"><link rel="stylesheet" href="/control-design.css"><link rel="stylesheet" href="/comando.css"><link rel="stylesheet" href="/preventas.css"><link rel="stylesheet" href="/formularios.css"><link rel="stylesheet" href="/t1.css"><link rel="stylesheet" href="/bajas.css"><link rel="stylesheet" href="/wip.css"><link rel="stylesheet" href="/hoja-excel.css"><link rel="stylesheet" href="/inventario.css"><link rel="stylesheet" href="/forecast.css"><script type="module" src="/js/modulos.js"></script><script type="module" src="/js/forecast.js"></script></head><body class="pv-page t1-page bj-page fc-page">
+<header class="header pv-header"><a class="brand" href="/modulos"><img class="cc-logo" src="/img/comando/logo-comando.png" alt="Comando Central · Team WH North Regional"><span><strong>TORRE CONTROL</strong><small>Regional Norte</small></span></a>
+<div class="account"><a class="cc-boton-inicio" href="/modulos#service-level"><svg class="pv-ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 11.5 12 4l9 7.5"/><path d="M5.5 10v10h4.5v-6h4v6h4.5V10"/></svg>Inicio</a><button id="themeToggle" class="theme-toggle" type="button" aria-pressed="false"><span class="theme-bulb" aria-hidden="true"><svg viewBox="0 0 32 32"><g class="bulb-rays"><path d="M16 1v3M5.4 5.5l2.1 2.1M1.5 15h3M26.5 15h3M24.5 7.6l2.1-2.1"/></g><path class="bulb-glass" d="M10 20c0-1.8-2.4-3.1-2.4-6.7a8.4 8.4 0 0 1 16.8 0C24.4 16.9 22 18.2 22 20z"/><path class="bulb-base" d="M10.5 23h11M11.5 26h9M14 29h4"/><path class="bulb-filament" d="M13 20v-5l3 2 3-2v5"/></svg></span><span id="themeLabel">Modo claro</span></button><span class="pv-user"><svg class="pv-ico" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="8" r="3.6"/><path d="M5 20.5v-1a7 7 0 0 1 14 0v1"/></svg><span id="userName">Usuario</span></span><button class="logout" id="logout" type="button">Cerrar sesión</button></div></header><p id="sessionStatus" class="session-status" role="status"></p>
+<main class="preventa-app pv-anim t1-app bj-app fc-app">
+<!-- Forecast (src/client/forecast.ts): el «5. Forecast Diario 2026» de la jefa con sus cuatro hojas (FRC Día, Validación
+     diaria, CuboW y TD Cubo W) y sus 11 tablas dinámicas, calculadas como en el Excel (src/shared/forecast.ts). -->
+<section class="pv-hero t1-hero" aria-labelledby="fcTitulo"><h1 id="fcTitulo">Forecast <em>· diario por CD y SKU</em></h1><div class="t1-hero-datos"><button type="button" id="fcSubir" data-escribe class="t1-boton"><svg class="t1-ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 15V4M7.5 8.5 12 4l4.5 4.5M5 19.5h14"/></svg>Subir archivo</button><p id="fcHeroDatos" class="t1-hero-fuente"></p></div></section>
+
+<section id="fcEstado" class="t1-filtros t1-anima" style="--i:0" aria-label="Estado del forecast">
+<p id="fcResumen" class="t1-resumen" role="status" aria-live="polite">Cargando el forecast…</p>
+<div id="fcProgreso" class="t1-progreso" role="status" aria-live="polite" hidden><span class="t1-progreso-barra" aria-hidden="true"><i></i></span><span id="fcProgresoTexto"></span></div>
+</section>
+
+<section id="fcVacio" class="t1-card t1-vacio" aria-labelledby="fcVacioTitulo" hidden>
+<span class="t1-vacio-icono" aria-hidden="true"><svg viewBox="0 0 64 52"><path class="t1-vacio-lado" d="M32 24 50 15v19L32 45z"/><path class="t1-vacio-frente" d="M32 24 14 15v19l18 11z"/><path class="t1-vacio-tapa" d="M14 15 32 6l18 9-18 9z"/></svg></span>
+<h2 id="fcVacioTitulo">Aún no hay forecast guardado</h2><p>Sube el libro «5. Forecast Diario 2026» (hojas FRC Día, Validación diaria, CuboW y TD Cubo W). Después, cada semana basta con subir el CuboW que sale del cubo y pasar la semana al FRC Día desde la hoja TD Cubo W, como lo hace la jefa.</p>
+<div class="t1-vacio-acciones"><button type="button" id="fcVacioSubir" data-escribe class="t1-boton">Subir archivo</button></div>
+</section>
+
+<div id="fcTablero" class="t1-tablero fc-tablero" hidden>
+<!-- Pestañas: las hojas del libro, en su orden (Validación diaria está oculta en el Excel). -->
+<div class="in-pestanas t1-chips in-hojas fc-hojas" role="tablist" aria-label="Hojas del forecast" id="fcHojas">
+<button type="button" class="t1-chip" role="tab" id="fcTab-frc" data-hoja="frc" aria-controls="fcPanel" aria-selected="true">FRC Día</button>
+<button type="button" class="t1-chip" role="tab" id="fcTab-validacion" data-hoja="validacion" aria-controls="fcPanel" aria-selected="false" tabindex="-1">Validación diaria</button>
+<button type="button" class="t1-chip" role="tab" id="fcTab-cubo" data-hoja="cubo" aria-controls="fcPanel" aria-selected="false" tabindex="-1">CuboW</button>
+<button type="button" class="t1-chip" role="tab" id="fcTab-tdcubo" data-hoja="tdcubo" aria-controls="fcPanel" aria-selected="false" tabindex="-1">TD Cubo W</button>
+</div>
+<section id="fcPanel" class="t1-card fc-panel" role="tabpanel" aria-labelledby="fcTab-frc">
+<div class="t1-card-cabeza"><span class="t1-circulo" aria-hidden="true"><svg class="t1-ico" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M3 9.5h18M3 14.5h18M9 9.5V20"/></svg></span><div><h2 id="fcHojaT" class="fc-hoja-titulo"></h2><p id="fcHojaS"></p></div><div id="fcAcciones" class="fc-acciones"></div></div>
+<div id="fcSegmentadores" class="fc-segmentadores"></div>
+<div id="fcExtra"></div>
+<div id="fcTablas" class="in-hoja-tablas fc-tablas"></div>
+<div id="fcDatos" class="fc-datos"></div>
+</section>
+</div>
+<input id="fcArchivo" type="file" accept=".xlsx,.xlsm,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet,application/vnd.ms-excel.sheet.macroEnabled.12" hidden>
+</main>
+
+<!-- Revisión antes de guardar (archivo subido o semana que se pasa al FRC Día). -->
+<dialog id="fcDialogo" class="fm-lienzo fm-dialogo wip-revisar fc-dialogo" aria-labelledby="fcDialogoTitulo" aria-describedby="fcDialogoDetalle">
+<div class="wip-revisar-marco">
+<div class="fm-form-head fm-dialogo-cabeza"><span class="fm-head-icono" aria-hidden="true"><svg class="t1-ico" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M3 9.5h18M3 14.5h18M9 9.5V20"/></svg></span><div class="fm-head-texto"><h2 id="fcDialogoTitulo"></h2><p id="fcDialogoDetalle"></p></div><button type="button" id="fcDialogoX" class="fm-dialogo-cerrar" aria-label="Cerrar"><svg class="pv-ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"/></svg></button></div>
+<div id="fcDialogoCuerpo" class="fm-dialogo-cuerpo"></div>
+<div class="fm-dialogo-acciones"><button type="button" id="fcDialogoCancelar" class="pv-btn fm-btn-sec">Cancelar</button><button type="button" id="fcDialogoGuardar" data-escribe class="pv-btn pv-btn-primary"><svg class="pv-ico" viewBox="0 0 24 24" aria-hidden="true"><path d="m5 12.5 4.5 4.5L19 7.5"/></svg><span id="fcDialogoGuardarTexto">Guardar</span></button></div>
+</div>
+</dialog>
+
+<!-- Lista de elementos de un filtro (como el desplegable de una tabla dinámica del Excel). -->
+<div id="fcFiltro" class="fc-filtro" role="dialog" aria-modal="false" aria-labelledby="fcFiltroTitulo" hidden>
+<p id="fcFiltroTitulo" class="fc-filtro-titulo"></p>
+<input id="fcFiltroBuscar" class="t1-multi-buscar" type="search" placeholder="Buscar…" aria-label="Buscar en la lista">
+<label class="t1-casilla fc-filtro-todos"><input id="fcFiltroTodos" type="checkbox"><span>(Seleccionar todo)</span></label>
+<div id="fcFiltroLista" class="fc-filtro-lista"></div>
+<p id="fcFiltroNota" class="fc-filtro-nota" hidden></p>
+<div class="fc-filtro-acciones"><button type="button" id="fcFiltroCancelar" class="t1-boton-sec">Cancelar</button><button type="button" id="fcFiltroAceptar" class="t1-boton">Aceptar</button></div>
+</div>
+<p id="fcAnuncio" class="cc-oculto" aria-live="polite"></p>
+<footer>BAVARIA · TORRE CONTROL · REGIONAL NORTE</footer>
+</body></html>

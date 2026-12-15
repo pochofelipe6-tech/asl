@@ -13,6 +13,8 @@ import { ESQUEMA_BAJAS, validarColumnasBajas } from '../shared/bajas.ts';
 import type { ColumnasBajas } from '../shared/bajas.ts';
 import { ESQUEMA_IF, validarColumnasIf } from '../shared/if-cd.ts';
 import type { ColumnasIf } from '../shared/if-cd.ts';
+import { diasForecast, validarColumnasForecast } from '../shared/forecast.ts';
+import type { ColumnasForecast } from '../shared/forecast.ts';
 import { ESQUEMA_INVENTARIO, validarColumnasInventario } from '../shared/inventario.ts';
 import type { ColumnasInventario } from '../shared/inventario.ts';
 import { ESQUEMA_TRANSITOS, validarColumnasTransitos } from '../shared/transitos.ts';
@@ -63,6 +65,14 @@ export const rutasOfe = (pool: pg.Pool | null, sesion: Sesion) => {
 /** IF (Índice de Frescura por almacén): los archivos de los CD de un día, juntos; cada carga es un día (src/shared/if-cd.ts). */
 export const rutasIf = (pool: pg.Pool | null, sesion: Sesion) => rutasCargas(pool, sesion, 'IF', {
   if_cd: { validar: validarColumnasIf, dias: (d: ColumnasIf) => d.fecha, esquema: ESQUEMA_IF },
+});
+
+/**
+ * Forecast: el «5. Forecast Diario» completo (FRC Día, Validación diaria y CuboW, src/shared/forecast.ts). Cada carga
+ * trae todo y reemplaza lo anterior (la página junta lo nuevo con lo guardado antes de subir).
+ */
+export const rutasForecast = (pool: pg.Pool | null, sesion: Sesion) => rutasCargas(pool, sesion, 'Forecast', {
+  forecast: { validar: validarColumnasForecast, dias: (d: ColumnasForecast) => diasForecast(d), esquema: { filas: [] }, reemplazo: 'todo' },
 });
 
 /** Bajas: un Excel de SAP por mes; cada archivo llena las fechas contables que trae. */
