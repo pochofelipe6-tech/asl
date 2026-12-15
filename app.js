@@ -1902,6 +1902,46 @@ function validarColumnasTablas(datos) {
   return null;
 }
 
+// src/shared/base-datos.ts
+var MAX_FILAS_BASE_DATOS = 2e5;
+var ESQUEMA_BASE_DATOS = { filas: ["fecha", "fila", "valores", "formato"], indices: { hoja: "hojas" } };
+function validarColumnasBaseDatos(datos) {
+  const d = datos;
+  if (!d || d.tipo !== "base_datos" || d.version !== 1) return "El tipo de archivo no coincide.";
+  const n = d.fecha?.length ?? 0;
+  if (n < 1 || n > MAX_FILAS_BASE_DATOS) return "Las columnas no son v\xE1lidas.";
+  if (!Array.isArray(d.fecha) || !d.fecha.every((x) => x === 0)) return "Las fechas no son v\xE1lidas.";
+  if (!Array.isArray(d.fila) || d.fila.length !== n || !d.fila.every((x) => Number.isInteger(x) && x > 0)) return "Los n\xFAmeros de fila no son v\xE1lidos.";
+  if (!Array.isArray(d.hojas) || !d.hojas.length || !d.hojas.every((h) => typeof h === "string" && h.length <= 2e4)) return "La lista de hojas no es v\xE1lida.";
+  if (!Array.isArray(d.hoja) || d.hoja.length !== n || !d.hoja.every((i) => Number.isInteger(i) && i >= 0 && i < d.hojas.length)) return "La columna de hojas no es v\xE1lida.";
+  if (!Array.isArray(d.valores) || d.valores.length !== n || !d.valores.every((x) => typeof x === "string" && x.length <= 4e4)) return "Las celdas no son v\xE1lidas.";
+  if (!Array.isArray(d.formato) || d.formato.length !== n || !d.formato.every((x) => x === null || typeof x === "string" && x.length <= 2e3)) return "Los formatos no son v\xE1lidos.";
+  return null;
+}
+
+// src/shared/if-cd.ts
+var MAX_FILAS_IF = 3e6;
+var ESQUEMA_IF = {
+  filas: ["fecha", "cantidad", "vencimiento"],
+  indices: { cd: "cds", material: "materiales", archivo: "archivos" }
+};
+function validarColumnasIf(datos) {
+  const d = datos;
+  if (!d || d.tipo !== "if_cd" || d.version !== 1) return "El tipo de archivo no coincide.";
+  const n = d.fecha?.length ?? 0;
+  if (n < 1 || n > MAX_FILAS_IF) return "Las columnas no son v\xE1lidas.";
+  const numeros = (a) => Array.isArray(a) && a.length === n && a.every((x) => typeof x === "number" && Number.isFinite(x));
+  if (!numeros(d.fecha) || !d.fecha.every((x) => Number.isInteger(x) && x > 2e4 && x < 8e4)) return "Las fechas no son v\xE1lidas.";
+  if (!numeros(d.cantidad)) return "Las cantidades no son v\xE1lidas.";
+  if (!numeros(d.vencimiento) || !d.vencimiento.every(Number.isInteger)) return "Las fechas de vencimiento no son v\xE1lidas.";
+  for (const [col, lista] of Object.entries(ESQUEMA_IF.indices)) {
+    const valores = d[lista], idx = d[col];
+    if (!Array.isArray(valores) || !valores.every((v) => typeof v === "string" && v.length <= 200)) return `La lista ${String(lista)} no es v\xE1lida.`;
+    if (!Array.isArray(idx) || idx.length !== n || !idx.every((i) => Number.isInteger(i) && i >= 0 && i < valores.length)) return `La columna ${String(col)} no es v\xE1lida.`;
+  }
+  return null;
+}
+
 // src/shared/formatos-carga.ts
 var COMPLEMENTOS = {
   capacidades: { archivo: "Capacidades Pa\xEDs", hoja: "Capacidades", clave: 2, valor: 5, columnas: "C (CD) y F (capacidad)", que: "Capacidad de cada CD (hoja Ocupaci\xF3n)", unidad: "hl" },
@@ -1949,23 +1989,6 @@ function validarColumnasComplemento(tipo) {
     if (!Array.isArray(d.valor) || d.valor.length !== n || !d.valor.every((x) => typeof x === "number" && Number.isFinite(x))) return "Los valores no son v\xE1lidos.";
     return null;
   };
-}
-
-// src/shared/base-datos.ts
-var MAX_FILAS_BASE_DATOS = 2e5;
-var ESQUEMA_BASE_DATOS = { filas: ["fecha", "fila", "valores", "formato"], indices: { hoja: "hojas" } };
-function validarColumnasBaseDatos(datos) {
-  const d = datos;
-  if (!d || d.tipo !== "base_datos" || d.version !== 1) return "El tipo de archivo no coincide.";
-  const n = d.fecha?.length ?? 0;
-  if (n < 1 || n > MAX_FILAS_BASE_DATOS) return "Las columnas no son v\xE1lidas.";
-  if (!Array.isArray(d.fecha) || !d.fecha.every((x) => x === 0)) return "Las fechas no son v\xE1lidas.";
-  if (!Array.isArray(d.fila) || d.fila.length !== n || !d.fila.every((x) => Number.isInteger(x) && x > 0)) return "Los n\xFAmeros de fila no son v\xE1lidos.";
-  if (!Array.isArray(d.hojas) || !d.hojas.length || !d.hojas.every((h) => typeof h === "string" && h.length <= 2e4)) return "La lista de hojas no es v\xE1lida.";
-  if (!Array.isArray(d.hoja) || d.hoja.length !== n || !d.hoja.every((i) => Number.isInteger(i) && i >= 0 && i < d.hojas.length)) return "La columna de hojas no es v\xE1lida.";
-  if (!Array.isArray(d.valores) || d.valores.length !== n || !d.valores.every((x) => typeof x === "string" && x.length <= 4e4)) return "Las celdas no son v\xE1lidas.";
-  if (!Array.isArray(d.formato) || d.formato.length !== n || !d.formato.every((x) => x === null || typeof x === "string" && x.length <= 2e3)) return "Los formatos no son v\xE1lidos.";
-  return null;
 }
 
 // src/shared/viajes.ts
@@ -2034,6 +2057,9 @@ var rutasOfe = (pool, sesion) => {
   router.use("/montacargas", rutasMontacargas(pool, sesion));
   return router;
 };
+var rutasIf = (pool, sesion) => rutasCargas(pool, sesion, "IF", {
+  if_cd: { validar: validarColumnasIf, dias: (d) => d.fecha, esquema: ESQUEMA_IF }
+});
 var rutasBajas = (pool, sesion) => rutasCargas(pool, sesion, "Bajas", {
   bajas: { validar: validarColumnasBajas, dias: (d) => d.fecha, esquema: ESQUEMA_BAJAS }
 });
@@ -2532,6 +2558,7 @@ app.use("/api/t1", rutasT1(dbFrescura, leerSesion));
 app.use("/api/wip", rutasWip(dbFrescura, leerSesion));
 app.use("/api/ofe", rutasOfe(dbFrescura, leerSesion));
 app.use("/api/bajas", rutasBajas(dbFrescura, leerSesion));
+app.use("/api/if", rutasIf(dbFrescura, leerSesion));
 app.use("/api/inventario", rutasInventario(dbFrescura, leerSesion));
 app.get("/api/frescura/indice.json", async (req, res) => {
   if (!leerSesion(req)) {
@@ -2747,6 +2774,7 @@ app.get("/t1", paginaProtegida("t1.html"));
 app.get("/wip", paginaProtegida("wip.html"));
 app.get("/ofe", paginaProtegida("ofe.html"));
 app.get("/bajas", paginaProtegida("bajas.html"));
+app.get("/if", paginaProtegida("if.html"));
 app.get("/inventario", paginaProtegida("inventario.html"));
 app.get("/carga-datos", paginaProtegida("carga-datos.html"));
 var server_default = app;
