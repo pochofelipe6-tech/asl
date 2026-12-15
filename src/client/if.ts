@@ -639,9 +639,28 @@ const botonGuardar = porId<HTMLButtonElement>('ifRevisarGuardar');
 const textoGuardar = porId('ifRevisarGuardarTexto');
 const progreso = porId('ifProgreso'), progresoTexto = porId('ifProgresoTexto');
 let subiendo = false;
+/** Mientras la revisión está abierta, los archivos que se escojan o se arrastren se suman a la lista. */
+let agregarArchivos: ((lista: File[]) => Promise<void>) | null = null;
+const botonAgregar = porId<HTMLButtonElement>('ifRevisarAgregar');
 
 for (const id of ['ifSubir', 'ifVacioSubir']) porId(id).addEventListener('click', () => { if (!subiendo) entrada.click(); });
-entrada.addEventListener('change', () => { const lista = [...(entrada.files ?? [])]; entrada.value = ''; if (lista.length) void revisarArchivos(lista); });
+entrada.addEventListener('change', () => {
+  const lista = [...(entrada.files ?? [])]; entrada.value = '';
+  if (!lista.length) return;
+  if (dialogo.open && agregarArchivos) void agregarArchivos(lista); else void revisarArchivos(lista);
+});
+botonAgregar.addEventListener('click', () => { if (!subiendo) entrada.click(); });
+// También se pueden arrastrar archivos a la ventana de revisión.
+const esExcel = (a: File) => /\.xls[xm]$/i.test(a.name);
+dialogo.addEventListener('dragover', e => { if (agregarArchivos && e.dataTransfer?.types.includes('Files')) { e.preventDefault(); dialogo.classList.add('if-soltar'); } });
+dialogo.addEventListener('dragleave', e => { if (!dialogo.contains(e.relatedTarget as Node | null)) dialogo.classList.remove('if-soltar'); });
+dialogo.addEventListener('drop', e => {
+  dialogo.classList.remove('if-soltar');
+  if (!agregarArchivos || !e.dataTransfer?.files.length) return;
+  e.preventDefault();
+  void agregarArchivos([...e.dataTransfer.files].filter(esExcel));
+});
+dialogo.addEventListener('close', () => { agregarArchivos = null; dialogo.classList.remove('if-soltar'); });
 
 function avance(texto: string, tipo: '' | 'ok' | 'error' = '') { progreso.hidden = !texto; progreso.dataset.tipo = tipo; progresoTexto.textContent = texto; }
 
@@ -674,8 +693,8 @@ async function revisarArchivos(archivos: File[]) {
   lecturas.forEach((l, i) => { if (l.cds.some(cd => vistos.has(cd))) incluir[i] = false; else l.cds.forEach(cd => vistos.add(cd)); });
   const v = { dia: diaDeNombres(archivos.map(a => a.name)) ?? hoyComoDia() - 1 };
 
-  porId('ifRevisarDetalle').textContent = `${plural(lecturas.length, 'archivo', 'archivos')} · nada se guarda hasta que confirmes.`;
   const pintarRevision = () => {
+    porId('ifRevisarDetalle').textContent = `${plural(lecturas.length, 'archivo', 'archivos')} · puedes agregar más · nada se guarda hasta que confirmes.`;
     const zona = crear('div', 'wip-rev-fecha');
     const etiqueta = crear('label', 't1-campo');
     const campoDia = crear('input'); campoDia.type = 'date'; campoDia.id = 'ifRevDia'; campoDia.value = isoDeDia(v.dia); campoDia.required = true;
@@ -723,6 +742,26 @@ async function revisarArchivos(archivos: File[]) {
     textoGuardar.textContent = hayRepetidos ? 'Hay CD repetidos' : `Guardar ${plural(cdsNuevos.size, 'CD', 'CD')} del ${fecha(v.dia)}`;
   };
   pintarRevision();
+
+  // «Agregar más archivos» (o arrastrarlos): se leen y se suman a la lista, con el mismo día.
+  agregarArchivos = async (nuevos: File[]) => {
+    if (subiendo || !nuevos.length) return;
+    subiendo = true; botonAgregar.disabled = true; botonGuardar.disabled = true;
+    try {
+      for (const [i, a] of nuevos.entries()) {
+        textoGuardar.textContent = `Leyendo ${i + 1} de ${nuevos.length}…`;
+        if (lecturas.some(l => l.archivo === a.name)) { errores.push(`${a.name} ya está en la lista.`); continue; }
+        try {
+          const l = await leerArchivoIf(a, a.name);
+          // Si trae un CD que ya viene en otro archivo marcado, entra sin marcar (se elige cuál vale).
+          incluir.push(!lecturas.some((x, k) => incluir[k] && x.cds.some(cd => l.cds.includes(cd))));
+          lecturas.push(l);
+        } catch (e) { errores.push((e as Error).message); }
+      }
+    } finally { subiendo = false; botonAgregar.disabled = false; }
+    pintarRevision();
+    cuerpoDialogo.lastElementChild?.scrollIntoView({ block: 'end', behavior: 'smooth' });
+  };
 
   const guardar = async () => {
     const elegidos = lecturas.filter((_, i) => incluir[i]);

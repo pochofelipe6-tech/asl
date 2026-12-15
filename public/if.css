@@ -157,3 +157,8 @@ html[data-tema="claro"] .if-top-pista{background:#eceef3}
 /* El encabezado es oscuro en los dos temas: el botón secundario va claro sobre él. */
 .if-page .t1-hero .t1-boton-sec{color:#fff;border-color:#ffffff59;background:#ffffff12}
 .if-page .t1-hero .t1-boton-sec:hover:not(:disabled){background:#ffffff24}
+/* Revisión: «Agregar más archivos» a la izquierda y aviso al arrastrar archivos encima */
+.if-agregar{margin-right:auto}
+.if-agregar:disabled{opacity:.5;cursor:wait}
+#ifRevisar.if-soltar{outline:3px dashed var(--cc-amarillo,#ffd100);outline-offset:-10px}
+@media (max-width:640px){.if-agregar{margin-right:0}}
