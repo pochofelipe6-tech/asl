@@ -13,6 +13,9 @@ import {
 } from '../shared/if-cd';
 import type { ColumnasIf, FilaIf, LecturaIf, MaestrosIf, RangoIf } from '../shared/if-cd';
 import { COLUMNAS_EXCEL } from '../shared/excel';
+import { CDS_REGIONAL_NORTE } from '../shared/formularios';
+import { fotoDeCd } from './fotos-cd';
+import type { FotoCd } from './fotos-cd';
 
 // ---------- Formatos ----------
 
@@ -34,6 +37,7 @@ function crear<K extends keyof HTMLElementTagNameMap>(etiqueta: K, clase?: strin
   if (texto !== undefined) el.textContent = texto;
   return el;
 }
+const sinTildes = (t: string) => t.normalize('NFD').replace(/[̀-ͯ]/g, '').trim().toLowerCase();
 const SVG = 'http://www.w3.org/2000/svg';
 function nodo<K extends keyof SVGElementTagNameMap>(etiqueta: K, atributos: Record<string, string | number>, texto?: string): SVGElementTagNameMap[K] {
   const el = document.createElementNS(SVG, etiqueta);
@@ -41,6 +45,52 @@ function nodo<K extends keyof SVGElementTagNameMap>(etiqueta: K, atributos: Reco
   if (texto !== undefined) el.textContent = texto;
   return el;
 }
+
+// ---------- Ventanita de detalle (al pasar el mouse) ----------
+
+interface FilaTip { nombre: string; valor: string; color?: string; fuerte?: boolean }
+const tip = porId('ifTip');
+function mostrarTip(titulo: string, filasTip: readonly FilaTip[], x: number, y: number, pista?: string) {
+  const lista = crear('dl', 't1-tip-filas');
+  for (const f of filasTip) {
+    const dt = crear('dt', f.fuerte ? 't1-tip-total' : undefined);
+    if (f.color) { const i = crear('i', 'if-tip-clave'); i.style.setProperty('--c', f.color); dt.append(i); }
+    dt.append(f.nombre);
+    lista.append(dt, crear('dd', f.fuerte ? 't1-tip-total' : undefined, f.valor));
+  }
+  tip.replaceChildren(crear('strong', 't1-tip-titulo', titulo), lista);
+  if (pista) tip.append(crear('p', 't1-tip-pista', pista));
+  tip.hidden = false;
+  const caja = tip.getBoundingClientRect();
+  tip.style.left = `${Math.min(Math.max(8, x - caja.width / 2), innerWidth - caja.width - 8)}px`;
+  tip.style.top = `${y - caja.height - 14 < 8 ? y + 18 : y - caja.height - 14}px`;
+}
+const ocultarTip = () => { tip.hidden = true; };
+addEventListener('scroll', ocultarTip, { passive: true });
+/** La ventanita sale al pasar el mouse y también al llegar con el teclado (Tab), encima del elemento. */
+function conTip(el: Element, datos: () => [string, readonly FilaTip[], string?]) {
+  el.addEventListener('pointermove', e => { const [t, f, p] = datos(); mostrarTip(t, f, (e as PointerEvent).clientX, (e as PointerEvent).clientY, p); });
+  el.addEventListener('pointerleave', ocultarTip);
+  el.addEventListener('focus', () => { const r = el.getBoundingClientRect(); const [t, f, p] = datos(); mostrarTip(t, f, r.left + r.width / 2, r.top, p); });
+  el.addEventListener('blur', ocultarTip);
+}
+
+// ---------- Panel de detalle (CD que reportaron y detalle por rango) ----------
+
+const panel = porId<HTMLDialogElement>('ifPanel');
+const ICONO_PIN = '<path d="M12 21s-6.5-5.6-6.5-11a6.5 6.5 0 0 1 13 0c0 5.4-6.5 11-6.5 11z"/><circle cx="12" cy="10" r="2.4"/>';
+const ICONO_BARRAS = '<path d="M6 20V11M12 20V5M18 20v-6"/>';
+function abrirPanel(titulo: string, detalle: string, icono: string, ...contenido: Node[]) {
+  ocultarTip();
+  porId('ifPanelTitulo').textContent = titulo;
+  porId('ifPanelDetalle').textContent = detalle;
+  porId('ifPanelIcono').innerHTML = `<svg viewBox="0 0 24 24">${icono}</svg>`;
+  const cuerpo = porId('ifPanelCuerpo');
+  cuerpo.replaceChildren(...contenido);
+  cuerpo.scrollTop = 0;
+  if (!panel.open) panel.showModal();
+}
+for (const id of ['ifPanelX', 'ifPanelCerrar']) porId(id).addEventListener('click', () => panel.close());
 
 // ---------- Rangos ----------
 
@@ -191,8 +241,11 @@ function pintar() {
   porId('ifKpiHlNota').textContent = `${plural(lista.length, 'lote', 'lotes')} · ${cifra(lista.reduce((s, f) => s + f.cajas, 0))} cajas`;
   const cdsDia = new Set(filas.filter(f => f.fecha === filtro.dia).map(f => f.nombreCd));
   porId('ifKpiCds').textContent = cifra(cdsDia.size);
-  const faltan = cdsEsperados(filtro.dia).filter(cd => !cdsDia.has(cd));
-  porId('ifKpiCdsNota').textContent = faltan.length ? `Faltan: ${faltan.join(', ')}` : 'No falta ninguno de los días anteriores';
+  const { reportaron, faltan } = cdsDelDia(filtro.dia);
+  const todos = reportaron.length + faltan.length;
+  porId('ifKpiCdsNota').textContent = faltan.length
+    ? `${cifra(faltan.length)} de ${cifra(todos)} sin reportar: ${faltan.map(c => c.nombre).join(', ')}`
+    : `Reportaron los ${cifra(todos)} CD`;
   porId('ifKpiVencido').textContent = hl(vencido);
   porId('ifKpiVencidoNota').textContent = `${pct(vencido, total)} de los HL`;
   porId('ifKpiRiesgo').textContent = hl(riesgo);
@@ -208,72 +261,244 @@ function pintar() {
   pintarTablaCd();
   pintarLotes();
 }
-/** Los CD que reportaron en los 7 días guardados anteriores al elegido: si hoy no está alguno, se dice que falta. */
-function cdsEsperados(dia: number): string[] {
-  const antes = dias.filter(d => d < dia).slice(0, 7);
-  return [...new Set(filas.filter(f => antes.includes(f.fecha)).map(f => f.nombreCd))].sort(porTexto);
+interface CdDelDia { nombre: string; codigos: string[]; lotes: number; hl: number; riesgo: number; ultimo: number | null }
+/**
+ * Todos los CD: los de la regional (lista del formulario de inventarios) y los que alguna vez mandaron IF, comparados
+ * por nombre sin tildes. Los que mandaron archivo ese día (con lotes y HL) y los que no (con su último IF anterior).
+ */
+function cdsDelDia(dia: number): { reportaron: CdDelDia[]; faltan: CdDelDia[] } {
+  const todos = new Map<string, CdDelDia>();
+  const de = (nombre: string) => {
+    const k = sinTildes(nombre);
+    let x = todos.get(k);
+    if (!x) { x = { nombre, codigos: [], lotes: 0, hl: 0, riesgo: 0, ultimo: null }; todos.set(k, x); }
+    return x;
+  };
+  for (const f of filas) {
+    const x = de(f.nombreCd);
+    if (!x.codigos.includes(f.cd)) x.codigos.push(f.cd);
+    if (f.fecha === dia) { x.lotes += 1; x.hl += f.hl; if (f.rango === 'Vencido' || EN_RIESGO.has(f.rango)) x.riesgo += f.hl; }
+    else if (f.fecha < dia && (x.ultimo === null || f.fecha > x.ultimo)) x.ultimo = f.fecha;
+  }
+  for (const nombre of CDS_REGIONAL_NORTE) {
+    if (todos.has(sinTildes(nombre))) continue;
+    // El nombre con tildes y los códigos, de la tabla de CD de Base Datos si está.
+    const deBase = [...maestros.cd].filter(([, c]) => sinTildes(c.nombre) === sinTildes(nombre));
+    const x = de(deBase[0]?.[1].nombre || nombre);
+    x.codigos.push(...deBase.map(([codigo]) => codigo));
+  }
+  const lista = [...todos.values()].map(x => ({ ...x, codigos: x.codigos.sort(porTexto) })).sort((a, b) => porTexto(a.nombre, b.nombre));
+  return { reportaron: lista.filter(x => x.lotes), faltan: lista.filter(x => !x.lotes) };
+}
+
+/** El panel de la tarjeta «CD que reportaron»: todos los CD, los que reportaron ese día y los que no. */
+function abrirPanelCds() {
+  if (filtro.dia === null) return;
+  const { reportaron, faltan } = cdsDelDia(filtro.dia);
+  const seccion = (titulo: string, clase: string, cds: readonly CdDelDia[], vacio: string) => {
+    const s = crear('section', `if-panel-grupo ${clase}`);
+    const h = crear('h3', 'if-panel-subtitulo');
+    h.append(crear('span', 'if-panel-punto'), `${titulo} `, crear('span', 'if-panel-cuenta', cifra(cds.length)));
+    s.append(h);
+    if (!cds.length) { s.append(crear('p', 'if-panel-vacio', vacio)); return s; }
+    const ul = crear('ul', 'if-panel-cds');
+    for (const x of cds) {
+      const li = crear('li');
+      const codigos = x.codigos.length ? x.codigos.join(', ') : 'Sin código';
+      const tarjeta = x.lotes ? crear('button', 'if-panel-cd if-panel-cd-ok') : crear('div', 'if-panel-cd if-panel-cd-falta');
+      // De fondo, una foto de la ciudad del CD (si hay); si no, un degradado.
+      const foto = fotoDeCd(x.nombre);
+      if (foto) { tarjeta.style.setProperty('--foto', `url("${foto.archivo}")`); usadas.set(foto.archivo, { cd: x.nombre, ...foto }); }
+      const marca = crear('span', 'if-panel-cd-marca', x.lotes ? 'Reportó' : 'Sin reporte');
+      const texto = crear('span', 'if-panel-cd-texto');
+      texto.append(crear('strong', 'if-panel-cd-nombre', x.nombre), crear('span', 'if-panel-cd-codigo', codigos));
+      if (x.lotes) {
+        texto.append(crear('span', 'if-panel-cd-dato', `${hl(x.hl)} HL · ${plural(x.lotes, 'lote', 'lotes')}`),
+          crear('span', 'if-panel-cd-dato', `< 30 días o vencido: ${pct(x.riesgo, x.hl)}`));
+        const b = tarjeta as HTMLButtonElement;
+        b.type = 'button';
+        b.setAttribute('aria-label', `${x.nombre} (${codigos}): ${hl(x.hl)} HL en ${plural(x.lotes, 'lote', 'lotes')}. Filtrar la página por este CD.`);
+        b.addEventListener('click', () => { panel.close(); filtro.cd = x.nombre; campo.cd.value = x.nombre; pintar(); });
+      } else {
+        texto.append(crear('span', 'if-panel-cd-dato', x.ultimo === null ? 'Sin IF antes de este día' : `Último IF: ${fecha(x.ultimo)}`));
+      }
+      tarjeta.append(marca, texto);
+      li.append(tarjeta);
+      ul.append(li);
+    }
+    s.append(ul);
+    return s;
+  };
+  const usadas = new Map<string, FotoCd & { cd: string }>();
+  const grupos = [
+    seccion('Reportaron', 'if-panel-ok', reportaron, 'Ningún CD mandó archivo este día.'),
+    seccion('No reportaron', 'if-panel-falta', faltan, 'Todos los CD mandaron su archivo este día.'),
+  ];
+  // Créditos de las fotos (Wikimedia Commons, licencias libres): plegados al final.
+  const creditos = crear('details', 'if-panel-creditos');
+  creditos.append(crear('summary', undefined, 'Créditos de las fotos'));
+  const lista = crear('ul');
+  for (const f of [...usadas.values()].sort((a, b) => porTexto(a.cd, b.cd))) {
+    const li = crear('li');
+    const enlace = crear('a', undefined, f.lugar); enlace.href = f.fuente; enlace.target = '_blank'; enlace.rel = 'noopener noreferrer';
+    li.append(`${f.cd}: `, enlace, ` · ${f.autor} · ${f.licencia}`);
+    lista.append(li);
+  }
+  creditos.append(lista);
+  abrirPanel('CD del IF', `${fechaLarga(filtro.dia)} · ${plural(reportaron.length, 'reportó', 'reportaron')} · ${cifra(faltan.length)} sin reportar`, ICONO_PIN,
+    ...grupos,
+    crear('p', 'if-panel-nota', 'Toca un CD que reportó para ver la página solo con ese CD. La lista junta los CD de la regional y los que alguna vez mandaron IF.'),
+    ...(usadas.size ? [creditos] : []));
+}
+porId('ifKpiCdsBoton').addEventListener('click', abrirPanelCds);
+
+/** Lo de cada rango con los filtros (menos el de rango): HL, lotes, cajas, productos y CD. */
+function porRango() {
+  const lista = filtradas(true);
+  const valores = RANGOS_IF.map(r => {
+    const l = lista.filter(f => f.rango === r);
+    return { r, v: l.reduce((s, f) => s + f.hl, 0), lotes: l.length, cajas: l.reduce((s, f) => s + f.cajas, 0),
+      productos: new Set(l.map(f => f.material)).size, cds: new Set(l.map(f => f.nombreCd)).size };
+  });
+  return { lista, valores, total: valores.reduce((s, x) => s + x.v, 0) };
+}
+const etiquetaRango = (r: RangoIf) => (r === '>90 Dias' ? '≥ 90' : r === '0' ? 'Hoy' : r.replace(' Dias', ''));
+/** Cifras del eje: 50K, 1,5M… */
+const cifraEje = (n: number) => (n >= 1e6 ? `${(n / 1e6).toLocaleString('es-CO', { maximumFractionDigits: 1 })}M`
+  : n >= 1000 ? `${(n / 1000).toLocaleString('es-CO', { maximumFractionDigits: 1 })}K` : n.toLocaleString('es-CO', { maximumFractionDigits: 1 }));
+/** Un paso redondo (1, 2, 2,5 o 5 por una potencia de 10) para unas 5 líneas de guía. */
+function pasoEje(maximo: number) {
+  const crudo = maximo / 5, base = 10 ** Math.floor(Math.log10(crudo));
+  return ([1, 2, 2.5, 5, 10].find(m => m * base >= crudo) ?? 10) * base;
+}
+/** El color mezclado con blanco (t de 0 a 1): la parte de arriba de cada barra, más clara. */
+function aclarar(hex: string, t: number) {
+  const n = parseInt(hex.slice(1), 16);
+  return `rgb(${[16, 8, 0].map(c => Math.round(((n >> c) & 255) + (255 - ((n >> c) & 255)) * t)).join(',')})`;
 }
 
 /** Barras verticales: HL por rango (con los filtros, menos el de rango). Tocar una barra filtra por ese rango. */
 function pintarRangos() {
   const caja = porId('ifGRango');
-  const lista = filtradas(true);
-  const valores = RANGOS_IF.map(r => ({ r, v: lista.reduce((s, f) => s + (f.rango === r ? f.hl : 0), 0) }));
-  const total = valores.reduce((s, x) => s + x.v, 0);
-  porId('ifGRangoS').textContent = `${hl(total)} HL en total`;
-  const ancho = Math.max(320, Math.floor(caja.clientWidth || 560)), alto = 240, abajo = 44, arriba = 22;
-  const tope = Math.max(1, ...valores.map(x => x.v));
-  const paso = ancho / valores.length, barra = Math.min(46, paso * 0.62);
-  const svg = nodo('svg', { viewBox: `0 0 ${ancho} ${alto}`, class: 'bj-svg if-svg', role: 'img', 'aria-label': 'HL por rango de días para vencer' });
+  const { valores, total } = porRango();
+  porId('ifGRangoS').textContent = `Distribución de los HL por días para vencer · ${hl(total)} HL en total`;
+  const ancho = Math.max(340, Math.floor(caja.clientWidth || 620)), alto = 280, izq = 46, abajo = 46, arriba = 28;
+  const plano = alto - abajo - arriba;
+  const maximo = Math.max(...valores.map(x => x.v));
+  const paso = maximo > 0 ? pasoEje(maximo) : 1;
+  const tope = Math.max(paso, Math.ceil(maximo / paso) * paso);
+  const y = (v: number) => arriba + plano * (1 - v / tope);
+  const columna = (ancho - izq) / valores.length, barra = Math.min(54, columna * 0.6);
+  const svg = nodo('svg', { viewBox: `0 0 ${ancho} ${alto}`, class: 'bj-svg if-svg if-rangos', role: 'img', 'aria-label': `HL por rango de días para vencer: ${valores.map(x => `${NOMBRE_RANGO[x.r]} ${hl(x.v)} HL`).join(', ')}` });
+  const defs = nodo('defs', {});
   valores.forEach((x, i) => {
-    const h = (alto - abajo - arriba) * (x.v / tope);
-    const cx = paso * i + paso / 2;
-    const g = nodo('g', { class: `if-barra${filtro.rango === x.r ? ' bj-elegida' : filtro.rango ? ' bj-atenuada' : ''}`, tabindex: 0, role: 'button', 'aria-label': `${NOMBRE_RANGO[x.r]}: ${hl(x.v)} HL (${pct(x.v, total)})` });
-    g.append(nodo('title', {}, `${NOMBRE_RANGO[x.r]}: ${hl(x.v)} HL · ${pct(x.v, total)}`));
-    g.append(nodo('rect', { x: cx - barra / 2, y: alto - abajo - h, width: barra, height: Math.max(h, x.v ? 2 : 0), rx: 4, fill: COLOR_RANGO[x.r] }));
-    if (x.v) g.append(nodo('text', { x: cx, y: alto - abajo - h - 6, 'text-anchor': 'middle', class: 'bj-cifra' }, hl(x.v)));
-    g.append(nodo('text', { x: cx, y: alto - abajo + 16, 'text-anchor': 'middle', class: 'bj-eje-cat' }, x.r === '>90 Dias' ? '≥ 90' : x.r === 'Vencido' ? 'Vencido' : x.r === '0' ? 'Hoy' : x.r.replace(' Dias', '')));
-    g.append(nodo('text', { x: cx, y: alto - abajo + 31, 'text-anchor': 'middle', class: 'bj-eje-cat if-pct' }, pct(x.v, total)));
-    g.addEventListener('click', () => elegir('rango', x.r));
+    const g = nodo('linearGradient', { id: `ifDegradado${i}`, x1: 0, y1: 0, x2: 0, y2: 1 });
+    g.append(nodo('stop', { offset: 0, 'stop-color': aclarar(COLOR_RANGO[x.r], 0.28) }), nodo('stop', { offset: 1, 'stop-color': COLOR_RANGO[x.r] }));
+    defs.append(g);
+  });
+  svg.append(defs);
+  // Líneas de guía y cifras del eje.
+  for (let v = 0; v <= tope + paso / 2; v += paso) {
+    svg.append(nodo('line', { x1: izq, x2: ancho, y1: y(v), y2: y(v), class: v ? 'if-guia' : 'if-guia if-guia-base' }));
+    svg.append(nodo('text', { x: izq - 10, y: y(v) + 4, 'text-anchor': 'end', class: 'if-eje-y' }, v ? cifraEje(v) : '0'));
+  }
+  valores.forEach((x, i) => {
+    // Los valores muy chicos igual se ven (4 px), para que se puedan tocar; la cifra de arriba dice cuánto es.
+    const h = x.v ? Math.max(4, plano * x.v / tope) : 0;
+    const cx = izq + columna * i + columna / 2, base = arriba + plano, arribaBarra = base - h;
+    const g = nodo('g', { class: `if-barra${filtro.rango === x.r ? ' bj-elegida' : filtro.rango ? ' bj-atenuada' : ''}`, tabindex: 0, role: 'button', 'aria-label': `${NOMBRE_RANGO[x.r]}: ${hl(x.v)} HL (${pct(x.v, total)}). Filtrar por este rango.` });
+    g.append(nodo('rect', { x: cx - columna / 2, y: arriba - 20, width: columna, height: plano + abajo + 20, class: 'if-golpe' }));
+    if (h) {
+      const r = Math.min(7, h, barra / 2), x0 = cx - barra / 2, x1 = cx + barra / 2;
+      const forma = nodo('path', { d: `M${x0},${base}V${arribaBarra + r}Q${x0},${arribaBarra} ${x0 + r},${arribaBarra}H${x1 - r}Q${x1},${arribaBarra} ${x1},${arribaBarra + r}V${base}Z`, fill: `url(#ifDegradado${i})`, class: 'if-barra-forma' });
+      forma.style.setProperty('--sombra', `${COLOR_RANGO[x.r]}59`);
+      g.append(forma);
+      g.append(nodo('text', { x: cx, y: arribaBarra - 8, 'text-anchor': 'middle', class: 'if-cifra' }, hl(x.v)));
+    }
+    g.append(nodo('text', { x: cx, y: base + 19, 'text-anchor': 'middle', class: 'if-eje-x' }, etiquetaRango(x.r)));
+    g.append(nodo('text', { x: cx, y: base + 36, 'text-anchor': 'middle', class: 'if-eje-x if-pct' }, pct(x.v, total)));
+    conTip(g, () => [NOMBRE_RANGO[x.r], [
+      { nombre: 'HL', valor: hl(x.v), color: COLOR_RANGO[x.r], fuerte: true },
+      { nombre: 'De los HL', valor: pct(x.v, total) },
+      { nombre: 'Lotes', valor: cifra(x.lotes) },
+      { nombre: 'Cajas', valor: cifra(x.cajas) },
+      { nombre: 'Productos', valor: cifra(x.productos) },
+      { nombre: 'CD', valor: cifra(x.cds) },
+    ], filtro.rango === x.r ? 'Clic para quitar este filtro' : 'Clic para filtrar la página por este rango']);
+    g.addEventListener('click', () => { ocultarTip(); elegir('rango', x.r); });
     g.addEventListener('keydown', e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); elegir('rango', x.r); } });
     svg.append(g);
   });
   caja.replaceChildren(svg);
 }
 
+/** «Ver detalle»: la tabla por rango (lotes, productos, CD, cajas, HL y parte de los HL). Tocar un rango filtra la página. */
+porId('ifRangoDetalle').addEventListener('click', () => {
+  if (filtro.dia === null) return;
+  const { lista, valores, total } = porRango();
+  const filtros = [filtro.cd, filtro.linea, filtro.empaque].filter(Boolean);
+  const filasTabla = valores.map(x => {
+    const b = crear('button', 'if-panel-rango');
+    b.type = 'button';
+    const chip = crear('span', 'if-chip', NOMBRE_RANGO[x.r]); chip.style.setProperty('--c', COLOR_RANGO[x.r]);
+    b.append(chip);
+    b.setAttribute('aria-label', `${NOMBRE_RANGO[x.r]}: filtrar la página por este rango`);
+    b.addEventListener('click', () => { panel.close(); filtro.rango = x.r; campo.rango.value = x.r; pintar(); });
+    const barra = crear('span', 'if-panel-parte'); const relleno = crear('i'); relleno.style.width = `${total ? x.v / total * 100 : 0}%`; relleno.style.background = COLOR_RANGO[x.r]; barra.append(relleno);
+    const parte = crear('span', 'if-panel-pct'); parte.append(barra, pct(x.v, total));
+    return [b, cifra(x.lotes), cifra(x.productos), cifra(x.cds), cifra(x.cajas), hl(x.v), parte];
+  });
+  const t = tabla([['Rango'], ['Lotes', 'num'], ['Productos', 'num'], ['CD', 'num'], ['Cajas', 'num'], ['HL', 'num'], ['De los HL', 'num']], filasTabla);
+  const pie = t.createTFoot().insertRow();
+  for (const [texto, num] of [['Total', false], [cifra(lista.length), true], [cifra(new Set(lista.map(f => f.material)).size), true], [cifra(new Set(lista.map(f => f.nombreCd)).size), true],
+    [cifra(lista.reduce((s, f) => s + f.cajas, 0)), true], [hl(total), true], [total ? '100 %' : '—', true]] as const) {
+    const td = pie.insertCell(); td.textContent = texto; if (num) td.className = 'num';
+  }
+  const caja = crear('div', 't1-tabla-caja'); caja.append(t);
+  abrirPanel('HL por rango de días para vencer', `${fechaLarga(filtro.dia)}${filtros.length ? ` · ${filtros.join(' · ')}` : ' · todos los CD'} · ${hl(total)} HL`, ICONO_BARRAS,
+    caja, crear('p', 'if-panel-nota', 'Toca un rango para ver la página solo con ese rango. Los productos y los CD se cuentan una vez por rango.'));
+});
+
 /** Barras horizontales: los 10 productos con más HL a menos de 30 días (con los filtros). */
 function pintarTop(lista: readonly FilaIf[]) {
   const caja = porId('ifGTop');
-  const por = new Map<string, { nombre: string; v: number; cds: Set<string> }>();
+  const por = new Map<string, { nombre: string; v: number; lotes: number; cds: Map<string, number> }>();
   for (const f of lista) {
     if (!EN_RIESGO.has(f.rango)) continue;
-    const x = por.get(f.material) ?? { nombre: `${f.material} · ${f.descripcion || 'sin descripción'}`, v: 0, cds: new Set<string>() };
-    x.v += f.hl; x.cds.add(f.nombreCd); por.set(f.material, x);
+    const x = por.get(f.material) ?? { nombre: `${f.material} - ${f.descripcion || 'sin descripción'}`, v: 0, lotes: 0, cds: new Map<string, number>() };
+    x.v += f.hl; x.lotes += 1; x.cds.set(f.nombreCd, (x.cds.get(f.nombreCd) ?? 0) + f.hl); por.set(f.material, x);
   }
   const top = [...por.values()].sort((a, b) => b.v - a.v).slice(0, 10);
-  porId('ifGTopS').textContent = top.length ? 'Vencen hoy o en 1 a 29 días' : '';
+  porId('ifGTopS').textContent = top.length ? `Top ${top.length} productos por volumen · vencen hoy o en 1 a 29 días` : 'Vencen hoy o en 1 a 29 días';
   if (!top.length) { caja.replaceChildren(crear('p', 't1-grafico-vacio', 'Ningún lote vence en menos de 30 días con estos filtros.')); return; }
   const maximo = top[0].v;
-  const ul = crear('ul', 'if-top');
-  for (const x of top) {
-    const li = crear('li');
-    li.title = `${x.nombre}: ${hl(x.v)} HL · ${[...x.cds].sort(porTexto).join(', ')}`;
-    const barra = crear('span', 'if-top-barra'); barra.style.width = `${Math.max(2, x.v / maximo * 100)}%`;
-    li.append(crear('span', 'if-top-nombre', x.nombre), crear('span', 'if-top-pista', ''), crear('strong', 'if-top-valor', hl(x.v)));
-    li.querySelector('.if-top-pista')!.append(barra);
-    ul.append(li);
-  }
-  caja.replaceChildren(ul);
+  const ol = crear('ol', 'if-top');
+  top.forEach((x, i) => {
+    const li = crear('li', 'if-top-fila');
+    // De la primera a la última, la barra va de naranja fuerte a durazno claro.
+    li.style.setProperty('--k', String(top.length > 1 ? i / (top.length - 1) : 0));
+    const pista = crear('span', 'if-top-pista');
+    const barra = crear('span', 'if-top-barra'); barra.style.width = `${Math.max(3, x.v / maximo * 100)}%`;
+    pista.append(barra);
+    li.append(crear('span', 'if-top-num', `${i + 1}.`), crear('span', 'if-top-nombre', x.nombre), pista, crear('strong', 'if-top-valor', hl(x.v)));
+    const cds = [...x.cds].sort((a, b) => b[1] - a[1]);
+    conTip(li, () => [x.nombre, [
+      ...cds.map(([cd, v]) => ({ nombre: cd, valor: `${hl(v)} HL` })),
+      { nombre: `Total · ${plural(x.lotes, 'lote', 'lotes')}`, valor: `${hl(x.v)} HL`, fuerte: true },
+    ]]);
+    ol.append(li);
+  });
+  caja.replaceChildren(ol);
 }
 
 /** Una barra 100 % por CD con la parte de sus HL en cada rango (con los filtros, menos el de CD y rango). */
 function pintarCds() {
   porId('ifLeyenda').replaceChildren(...RANGOS_IF.map(r => { const li = crear('li'); const i = crear('i'); i.style.background = COLOR_RANGO[r]; li.append(i, NOMBRE_RANGO[r]); return li; }));
   const base = filas.filter(f => f.fecha === filtro.dia && (!filtro.linea || f.linea === filtro.linea) && (!filtro.empaque || f.empaque === filtro.empaque));
-  const por = new Map<string, { nombre: string; total: number; r: Map<RangoIf, number> }>();
+  const por = new Map<string, { nombre: string; total: number; lotes: number; codigos: Set<string>; r: Map<RangoIf, number> }>();
   for (const f of base) {
-    const x = por.get(f.nombreCd) ?? { nombre: f.nombreCd, total: 0, r: new Map<RangoIf, number>() };
-    x.total += f.hl; x.r.set(f.rango, (x.r.get(f.rango) ?? 0) + f.hl); por.set(f.nombreCd, x);
+    const x = por.get(f.nombreCd) ?? { nombre: f.nombreCd, total: 0, lotes: 0, codigos: new Set<string>(), r: new Map<RangoIf, number>() };
+    x.total += f.hl; x.lotes += 1; x.codigos.add(f.cd); x.r.set(f.rango, (x.r.get(f.rango) ?? 0) + f.hl); por.set(f.nombreCd, x);
   }
   const caja = porId('ifGCd');
   if (!por.size) { caja.replaceChildren(crear('p', 't1-grafico-vacio', 'Sin lotes con estos filtros.')); return; }
@@ -281,26 +506,37 @@ function pintarCds() {
     const malo = (x: typeof a[1]) => ((x.r.get('Vencido') ?? 0) + [...EN_RIESGO].reduce((s, r) => s + (x.r.get(r) ?? 0), 0)) / (x.total || 1);
     return malo(b[1]) - malo(a[1]);
   });
-  const ul = crear('ul', 'if-cd-lista');
+  // Columnas 100 %: una por CD, los rangos apilados desde la base (Vencido abajo, 90 días o más arriba).
+  const grafico = crear('div', 'if-cols');
+  grafico.style.setProperty('--n', String(lista.length));
+  const eje = crear('div', 'if-cols-eje');
+  eje.setAttribute('aria-hidden', 'true');
+  eje.append(...['100 %', '75 %', '50 %', '25 %', '0 %'].map(t => crear('span', undefined, t)));
+  const ul = crear('ul', 'if-cols-lista');
   for (const [cd, x] of lista) {
-    const li = crear('li', `if-cd-fila${filtro.cd === cd ? ' bj-elegida' : filtro.cd ? ' bj-atenuada' : ''}`);
-    const boton = crear('button', 'if-cd-boton');
+    const li = crear('li', `if-col${filtro.cd === cd ? ' bj-elegida' : filtro.cd ? ' bj-atenuada' : ''}`);
+    const boton = crear('button', 'if-col-boton');
     boton.type = 'button';
     boton.setAttribute('aria-label', `${x.nombre}: ${hl(x.total)} HL. ${RANGOS_IF.filter(r => x.r.get(r)).map(r => `${NOMBRE_RANGO[r]} ${pct(x.r.get(r)!, x.total)}`).join(', ')}. Filtrar por este CD.`);
-    const pila = crear('span', 'if-pila');
+    const pila = crear('span', 'if-col-pila');
     for (const r of RANGOS_IF) {
       const v = x.r.get(r) ?? 0;
       if (!v) continue;
-      const parte = crear('span', 'if-pila-parte'); parte.style.width = `${v / (x.total || 1) * 100}%`; parte.style.background = COLOR_RANGO[r];
-      parte.title = `${x.nombre} · ${NOMBRE_RANGO[r]}: ${hl(v)} HL (${pct(v, x.total)})`;
+      const parte = crear('span', 'if-col-parte'); parte.style.flexGrow = String(v); parte.style.background = COLOR_RANGO[r];
       pila.append(parte);
     }
-    boton.append(crear('span', 'if-cd-nombre', x.nombre), pila, crear('span', 'if-cd-total', `${hl(x.total)} HL`));
-    boton.addEventListener('click', () => elegir('cd', cd));
+    boton.append(crear('span', 'if-col-total', hl(x.total)), pila, crear('span', 'if-col-nombre', x.nombre));
+    // Al pasar el mouse: los 9 rangos de la leyenda con sus HL y su parte del CD, y el total.
+    conTip(boton, () => [`${x.nombre} (${[...x.codigos].sort(porTexto).join(', ')})`, [
+      ...RANGOS_IF.map(r => ({ nombre: NOMBRE_RANGO[r], valor: `${hl(x.r.get(r) ?? 0)} HL · ${pct(x.r.get(r) ?? 0, x.total)}`, color: COLOR_RANGO[r] })),
+      { nombre: `Total · ${plural(x.lotes, 'lote', 'lotes')}`, valor: `${hl(x.total)} HL`, fuerte: true },
+    ], filtro.cd === cd ? 'Clic para quitar este filtro' : 'Clic para filtrar la página por este CD']);
+    boton.addEventListener('click', () => { ocultarTip(); elegir('cd', cd); });
     li.append(boton);
     ul.append(li);
   }
-  caja.replaceChildren(ul);
+  grafico.append(eje, ul);
+  caja.replaceChildren(grafico, crear('p', 'if-cols-nota', 'Cifra de arriba: HL del CD. Pasa el mouse por una columna para ver los HL de cada rango; tócala para filtrar por ese CD.'));
 }
 
 function tabla(titulos: readonly [string, string?][], filasTabla: readonly (readonly (string | Node)[])[], clase = 't1-tabla'): HTMLTableElement {
@@ -332,18 +568,34 @@ function pintarTablaCd() {
   porId('ifTablaCd').replaceChildren(tabla([['CD'], ['Gerencia'], ['Lotes', 'num'], ['Productos', 'num'], ['HL', 'num'], ['Cajas', 'num'], ['Vencido', 'num'], ['Menos de 30 días', 'num'], ['90 días o más', 'num'], ['Días promedio', 'num']], filasTabla.map(f => f.celdas)));
 }
 
-const MAX_LOTES = 400;
+/** La tabla de lotes muestra 18 por página; las flechas pasan a los siguientes. */
+const POR_PAGINA_LOTES = 18;
+let paginaLotes = 0;
+/** Filtros y búsqueda con que se pintó la página actual: si cambian, se vuelve a la primera página. */
+let claveLotes = '';
 const buscar = porId<HTMLInputElement>('ifBuscar');
 buscar.addEventListener('input', () => pintarLotes());
+porId('ifLotesAnt').addEventListener('click', () => { paginaLotes -= 1; pintarLotes(); });
+porId('ifLotesSig').addEventListener('click', () => { paginaLotes += 1; pintarLotes(); });
 /** Los lotes, del que vence primero al último (con los filtros y la búsqueda). */
 function pintarLotes() {
   const q = buscar.value.normalize('NFD').replace(/[̀-ͯ]/g, '').trim().toLowerCase();
   const lista = filtradas().filter(f => !q || `${f.material} ${f.descripcion} ${f.nombreCd} ${f.cd}`.normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase().includes(q))
     .sort((a, b) => a.dias - b.dias || porTexto(a.nombreCd, b.nombreCd));
-  porId('ifLotesS').textContent = lista.length > MAX_LOTES ? `Los ${cifra(MAX_LOTES)} primeros de ${cifra(lista.length)} (del que vence primero al último)` : `${plural(lista.length, 'lote', 'lotes')}, del que vence primero al último`;
+  const clave = JSON.stringify([filtro, q]);
+  if (clave !== claveLotes) { claveLotes = clave; paginaLotes = 0; }
+  const paginas = Math.max(1, Math.ceil(lista.length / POR_PAGINA_LOTES));
+  paginaLotes = Math.min(Math.max(paginaLotes, 0), paginas - 1);
+  const desde = paginaLotes * POR_PAGINA_LOTES;
+  const pagina = lista.slice(desde, desde + POR_PAGINA_LOTES);
+  porId('ifLotesS').textContent = `${plural(lista.length, 'lote', 'lotes')}, del que vence primero al último`;
   const chip = (r: RangoIf) => { const s = crear('span', 'if-chip', NOMBRE_RANGO[r]); s.style.setProperty('--c', COLOR_RANGO[r]); return s; };
   porId('ifLotes').replaceChildren(tabla([['CD'], ['Producto'], ['Descripción'], ['Cantidad', 'num'], ['HL', 'num'], ['Vence', 'num'], ['Días', 'num'], ['Rango']],
-    lista.slice(0, MAX_LOTES).map(f => [f.nombreCd, f.material, f.descripcion || '—', cifra(f.cantidad), hl(f.hl), fecha(f.vencimiento), cifra(f.dias), chip(f.rango)])));
+    pagina.map(f => [f.nombreCd, f.material, f.descripcion || '—', cifra(f.cantidad), hl(f.hl), fecha(f.vencimiento), cifra(f.dias), chip(f.rango)])));
+  porId('ifLotesPaginas').hidden = lista.length <= POR_PAGINA_LOTES;
+  porId('ifLotesRango').textContent = `${cifra(desde + 1)}–${cifra(desde + pagina.length)} de ${cifra(lista.length)} · página ${cifra(paginaLotes + 1)} de ${cifra(paginas)}`;
+  porId<HTMLButtonElement>('ifLotesAnt').disabled = paginaLotes === 0;
+  porId<HTMLButtonElement>('ifLotesSig').disabled = paginaLotes >= paginas - 1;
 }
 
 // ---------- Descargar la Data IF del día (41 columnas, hoja Data) ----------
