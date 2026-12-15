@@ -1,0 +1,79 @@
+/* Forecast (src/client/forecast.ts): las hojas del «5. Forecast Diario 2026» con sus tablas dinámicas. Las tablas usan
+   el aspecto de hoja de Excel de hoja-excel.css; aquí van los filtros de página, los segmentadores y la lista de filtro. */
+.fc-tablero{display:grid;gap:14px}
+.fc-tablero[hidden]{display:none}
+.fc-hojas{margin:0}
+.fc-panel{display:grid;gap:18px;min-width:0}
+.fc-panel .t1-card-cabeza{align-items:flex-start}
+.fc-hoja-titulo{margin:0;color:var(--t1-texto);font-size:17px;font-weight:900}
+.fc-acciones{display:flex;flex-wrap:wrap;gap:8px;margin-left:auto}
+.fc-acciones:empty{display:none}
+.fc-pasar svg{width:17px;height:17px;fill:none;stroke:currentColor;stroke-width:2.2;stroke-linecap:round;stroke-linejoin:round}
+#fcExtra{display:grid;gap:18px;min-width:0}
+#fcExtra:empty,.fc-datos:empty{display:none}
+.fc-nota{margin:0;color:var(--t1-suave);font-size:12.5px;font-weight:600}
+
+/* Segmentadores (como los del Excel): un botón por elemento; los elegidos en amarillo. */
+.fc-segmentadores{display:flex;flex-wrap:wrap;align-items:flex-start;gap:12px}
+.fc-segmentadores[hidden]{display:none}
+.fc-seg{display:grid;gap:8px;min-width:0;max-width:100%;padding:10px 12px;border:1px solid var(--t1-borde);border-radius:12px;background:var(--t1-card-2)}
+.fc-seg-cabeza{display:flex;align-items:center;gap:12px;min-height:28px}
+.fc-seg-titulo{color:var(--t1-texto);font-size:13px;font-weight:900}
+.fc-seg-varios{display:inline-flex;align-items:center;gap:5px;margin-left:auto;color:var(--t1-suave);font-size:12px;font-weight:700;cursor:pointer}
+.fc-seg-limpiar{display:grid;place-items:center;width:30px;height:28px;padding:0;border:1px solid var(--t1-borde);border-radius:8px;background:var(--t1-card);color:var(--t1-texto);cursor:pointer}
+.fc-seg-limpiar:disabled{opacity:.35;cursor:default}
+.fc-seg-limpiar svg,.fc-filas-boton svg,.fc-pagina-valor svg{fill:none;stroke:currentColor;stroke-width:2.1;stroke-linecap:round;stroke-linejoin:round}
+.fc-seg-limpiar svg{width:16px;height:16px}
+.fc-seg-lista{display:flex;flex-wrap:wrap;gap:4px;max-width:900px}
+.fc-seg-item{min-width:40px;height:28px;padding:0 9px;border:1px solid var(--t1-borde);border-radius:7px;background:var(--t1-card);color:var(--t1-suave);font:inherit;font-size:12.5px;font-weight:700;cursor:pointer;transition:background .15s ease,border-color .15s ease}
+.fc-seg-item:hover{border-color:var(--cc-amarillo,#ffd100)}
+.fc-seg-item[aria-pressed="true"]{border-color:#d9a600;background:var(--cc-amarillo,#ffd100);color:#111}
+:is(.fc-seg-item,.fc-seg-limpiar,.fc-filas-boton,.fc-filas-volver,.fc-pagina-valor):focus-visible{outline:3px solid var(--cc-foco,#ffba48);outline-offset:2px}
+
+/* Tablas dinámicas: una al lado de la otra cuando caben, como en la hoja. */
+.fc-tablas{gap:22px 28px}
+.fc-tablas:empty{display:none}
+.fc-tabla{gap:8px;align-content:start}
+.in-tabla-hoja.fc-tabla .cd-bloque-cabeza h4,.fc-datos-bloque .cd-bloque-cabeza h4,.fc-control .cd-bloque-cabeza h4{color:var(--t1-texto)}
+/* Filtros de página: el campo y lo elegido, con la flecha del desplegable (como arriba de la tabla en el Excel). */
+.fc-pagina{display:grid;grid-template-columns:max-content minmax(120px,max-content);width:max-content;max-width:100%;border:1px solid #d4d4d4;border-bottom:0;background:#fff;color:#0d0d0d;font:13.3px/1.2 Calibri,Carlito,'Segoe UI',system-ui,sans-serif}
+.fc-pagina-campo{padding:3px 8px;border-bottom:1px solid #d4d4d4;background:#f2f2f2;font-weight:700}
+.fc-pagina-valor{display:flex;align-items:center;justify-content:space-between;gap:10px;min-height:24px;padding:2px 4px 2px 8px;border:0;border-bottom:1px solid #d4d4d4;border-left:1px solid #d4d4d4;background:#fff;color:#0d0d0d;font:inherit;text-align:left;cursor:pointer}
+.fc-pagina-valor:hover{background:#f2f8ff}
+.fc-pagina-valor svg{flex:none;width:14px;height:14px;padding:1px;border:1px solid #bfbfbf;border-radius:2px;background:#fff;color:#444}
+.fc-pagina-valor.fc-activo svg{border-color:#2f6fd0;color:#2f6fd0}
+/* Filtros de los campos de filas. */
+.fc-filas{display:flex;flex-wrap:wrap;align-items:center;gap:6px}
+.fc-filas-titulo{color:var(--t1-suave);font-size:12px;font-weight:700}
+.fc-filas-boton{display:inline-flex;align-items:center;gap:6px;height:28px;padding:0 10px;border:1px solid var(--t1-borde);border-radius:999px;background:var(--t1-card);color:var(--t1-texto);font:inherit;font-size:12px;font-weight:700;cursor:pointer}
+.fc-filas-boton svg{width:13px;height:13px;color:var(--t1-suave)}
+.fc-filas-boton.fc-activo{border-color:#d9a600;background:color-mix(in srgb,var(--cc-amarillo,#ffd100) 22%,var(--t1-card))}
+.fc-filas-boton.fc-activo svg{color:var(--t1-texto)}
+.fc-filas-volver{height:28px;padding:0 6px;border:0;background:none;color:var(--t1-suave);font:inherit;font-size:12px;font-weight:700;text-decoration:underline;cursor:pointer}
+
+/* Datos de cada hoja, con buscador. */
+.fc-datos-bloque{gap:8px}
+.fc-datos-cabeza{align-items:center}
+.fc-datos-cabeza .fc-buscar{width:min(320px,100%);margin-left:auto}
+.fc-datos-cabeza .fc-buscar input{flex:1;min-width:0;border:0;background:transparent;color:var(--t1-texto);font:inherit;font-size:13px;outline:0}
+.fc-control{gap:8px}
+
+/* Lista de un filtro (como el desplegable de la tabla dinámica). */
+.fc-filtro{position:fixed;z-index:60;display:flex;flex-direction:column;gap:8px;width:min(300px,calc(100vw - 16px));max-height:min(470px,82vh);padding:10px;border:1px solid var(--t1-borde);border-radius:14px;background:var(--t1-card);color:var(--t1-texto);box-shadow:0 22px 50px -18px #000c}
+.fc-filtro[hidden]{display:none}
+.fc-filtro-titulo{margin:0;font-size:13px;font-weight:900}
+.fc-filtro-todos{padding-bottom:6px;border-bottom:1px solid var(--t1-borde);border-radius:0}
+.fc-filtro-lista{display:grid;align-content:start;gap:1px;min-height:60px;overflow:auto;overscroll-behavior:contain}
+.fc-filtro-lista .t1-casilla,.fc-filtro-todos{min-height:30px;font-size:13px}
+.fc-filtro-nota{margin:0;color:var(--t1-suave);font-size:12px;font-weight:600}
+.fc-filtro-nota[hidden]{display:none}
+.fc-filtro-acciones{display:flex;justify-content:flex-end;gap:8px}
+
+/* Revisión antes de guardar. */
+.fc-revision{display:grid;gap:8px;margin:0;padding-left:20px;color:var(--t1-texto);font-size:14px;line-height:1.45}
+
+@media(max-width:700px){
+  .fc-acciones{width:100%;margin-left:0}
+  .fc-datos-cabeza .fc-buscar{width:100%}
+}
+@media(prefers-reduced-motion:reduce){.fc-seg-item{transition:none}}

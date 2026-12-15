@@ -1,0 +1,107 @@
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import express from 'express';
+import { gzipSync } from 'node:zlib';
+import { baseFalsa } from './base-cargas-falsa.ts';
+import { rutasForecast } from '../src/server/t1.ts';
+import {
+  TABLAS_FORECAST, calcularTabla, forecastVacio, fuenteFrc, itemsDe, lunesIso, pasarSemanaAFrc, semanaIso, tdCuboW, textoPagina,
+  validarColumnasForecast,
+} from '../src/shared/forecast.ts';
+import type { ColumnasForecast, FilaCubo } from '../src/shared/forecast.ts';
+
+// Días de Excel: 07/12/2026 (lunes, semana 50), 08/12/2026 y 14/12/2026 (lunes, semana 51).
+const L50 = 46363, M50 = 46364, L51 = 46370;
+const cubo = (semana: number, cd: string, sku: number, hl: number): FilaCubo =>
+  ['Demanda', 2026, 12, semana, 'Norte', 'Norte', cd, 'D1', sku, `SKU ${sku}`, 'Cerveza', 'Marca', 'Lata', '330', hl];
+
+function datos(): ColumnasForecast {
+  return {
+    ...forecastVacio(),
+    fecha: [L50, L50, M50, L51], cod: [0, 1, 0, 0], sku: [0, 0, 1, 0], valor: [1.5, 2, 3, 4],
+    cods: ['AG01', 'AG03'], skus: [2512, 3128],
+    centros: { AG01: ['Norte', 'Barranquilla'], AG03: ['Norte', 'Santa Marta'] },
+    descripciones: { 2512: 'Poker R 330cc X 30', 3128: 'Aguila RN 330cc X 30' },
+    cubo: [cubo(51, 'AG01', 2512, 12), cubo(51, 'AG03', 3128, 6), cubo(51, 'AG09', 9999, 6), cubo(50, 'AG01', 2512, 60)],
+    origen: { frc: 'libro.xlsx', validacion: '', cubo: 'libro.xlsx' },
+  };
+}
+const tabla = (id: string) => TABLAS_FORECAST.find(t => t.id === id)!;
+
+test('semanas ISO como la hoja Semanas', () => {
+  assert.equal(semanaIso(L50), 50);
+  assert.equal(semanaIso(L51), 51);
+  assert.equal(semanaIso(46023), 1, '01/01/2026 es de la semana 1');
+  assert.equal(lunesIso(2026, 51), L51);
+});
+
+test('valida lo que llega al servidor', () => {
+  assert.equal(validarColumnasForecast(datos()), null);
+  assert.match(validarColumnasForecast({ ...datos(), valor: [1] })!, /incompleto/);
+  assert.match(validarColumnasForecast({ ...datos(), cod: [0, 5, 0, 0] })!, /incompleto/);
+  assert.match(validarColumnasForecast(forecastVacio())!, /no trae/);
+});
+
+test('tabla dinámica con subtotales, filtros del Excel y de página', () => {
+  const f = fuenteFrc(datos());
+  const t = tabla('frc-mes-semana');
+  const r = calcularTabla(f, t, t.filtros);
+  assert.deepEqual(r.filas.map(x => [...x.etiquetas, x.valor, x.total ?? null]), [
+    ['diciembre', 50, 6.5, null],
+    ['diciembre', 51, 4, null],
+    ['diciembre', null, 10.5, 0],
+  ]);
+  assert.equal(r.total, 10.5);
+  const porFecha = tabla('frc-fecha');
+  const s = calcularTabla(f, porFecha, { ...porFecha.filtros, Semana: { solo: [51] } });
+  assert.deepEqual(s.filas.map(x => [x.etiquetas[0], x.valor]), [[L51, 4]]);
+  assert.equal(textoPagina(f, 'Semana', { solo: [51] }), '51');
+  assert.equal(textoPagina(f, 'Semana', { solo: [50, 51] }), '(Varios elementos)');
+  assert.equal(textoPagina(f, 'Semana', null), '(Todas)');
+  assert.deepEqual(itemsDe(f, 'Semana'), [50, 51]);
+});
+
+test('TD Cubo W reparte la semana en 6 días y la pasa a FRC Día', () => {
+  const c = datos();
+  const td = tdCuboW(c, 51);
+  assert.deepEqual(td.dias, [0, 1, 2, 3, 4, 5].map(k => L51 + k), 'lunes a sábado');
+  assert.deepEqual(td.porCdSku, [{ cd: 'AG01', sku: 2512, valor: 2 }, { cd: 'AG03', sku: 3128, valor: 1 }, { cd: 'AG09', sku: 9999, valor: 1 }]);
+  assert.equal(td.plana.length, 18);
+  assert.equal(td.totalPorSeis, 24);
+  assert.equal(td.sumaLista, 24, 'O1 − P1 = 0');
+  const maestros = { centro: (cd: string) => (cd === 'AG09' ? ['Norte', 'Galapa'] as [string, string] : null), descripcion: (sku: unknown) => (sku === 9999 ? 'Nuevo' : null) };
+  const r = pasarSemanaAFrc(c, td, maestros);
+  assert.equal(r.fecha.length, 3 + 18, 'el 14/12 que ya estaba se reemplaza');
+  assert.equal(r.valor.reduce((s, v) => s + v, 0), 6.5 + 24);
+  assert.deepEqual(r.centros.AG09, ['Norte', 'Galapa']);
+  assert.equal(r.descripciones['9999'], 'Nuevo');
+  assert.equal(r.semanas[String(L51 + 5)], 51);
+  assert.match(r.origen.frc, /semana 51/);
+  assert.equal(validarColumnasForecast(r), null);
+  assert.equal(c.fecha.length, 4, 'lo guardado no se toca');
+});
+
+test('cada carga del forecast reemplaza todo lo guardado', async () => {
+  const base = baseFalsa();
+  const app = express();
+  app.use('/api/forecast', rutasForecast(base.pool, req => (req.get('x-test-user') ? { sub: 'u1', nombre: 'Operador' } : null)));
+  const server = app.listen(0);
+  await new Promise<void>(r => server.once('listening', r));
+  const url = `http://127.0.0.1:${(server.address() as { port: number }).port}/api/forecast`;
+  const h = { 'x-test-user': '1' };
+  const subir = (c: ColumnasForecast, archivo: string) => fetch(`${url}/cargar/forecast`, {
+    method: 'POST', headers: { ...h, 'Content-Type': 'application/octet-stream', 'x-archivo': encodeURIComponent(archivo) }, body: gzipSync(JSON.stringify(c)),
+  });
+  try {
+    assert.equal((await subir({ ...datos(), valor: [1] }, 'malo.xlsx')).status, 400);
+    assert.equal((await subir(datos(), 'primero.xlsx')).status, 201);
+    const c2 = datos();
+    c2.fecha = [L51]; c2.cod = [1]; c2.sku = [1]; c2.valor = [9];
+    assert.equal((await subir(c2, 'segundo.xlsx')).status, 201);
+    assert.deepEqual(base.cargas.map(c => c.archivo), ['segundo.xlsx'], 'la carga anterior se borra');
+    const estado = await (await fetch(`${url}/estado`, { headers: h })).json();
+    assert.deepEqual([estado.forecast.archivo, estado.forecast.filas], ['segundo.xlsx', 1]);
+    const recibidos = await (await fetch(`${url}/datos/forecast`, { headers: h })).json() as ColumnasForecast;
+    assert.deepEqual(recibidos.valor, [9], 'no se junta con lo anterior');
+  } finally { server.close(); }
+});

@@ -1270,7 +1270,7 @@ function rutasCargas(pool, sesion, modulo, tipos) {
     return { gz, filas: dias.length, desde: dias.length ? isoDeDia(desde) : null, hasta: dias.length ? isoDeDia(hasta) : null };
   };
   const juntarTodo = async (db, tipo) => {
-    const { rows } = await db.query("select id from public.t1_cargas where tipo = $1 order by creado_en, id", [tipo]);
+    const { rows } = await db.query(tipos[tipo].reemplazo === "todo" ? "select id from public.t1_cargas where tipo = $1 order by creado_en desc, id desc limit 1" : "select id from public.t1_cargas where tipo = $1 order by creado_en, id", [tipo]);
     let actual = null;
     for (const { id } of rows) {
       const fila = (await db.query("select encode(datos, 'base64') as datos from public.t1_cargas where id = $1", [id])).rows[0];
@@ -1404,8 +1404,9 @@ function rutasCargas(pool, sesion, modulo, tipos) {
           await client.query("begin");
           await client.query(`set local statement_timeout = '${TIEMPO_GUARDADO}'`);
           await client.query("select pg_advisory_xact_lock(hashtext($1))", [`t1_cargas:${tipo}`]);
+          const todo = tipos[tipo].reemplazo === "todo";
           const vigente = (await client.query("select carga_id from public.t1_consolidado where tipo = $1", [tipo])).rows[0];
-          const antes = vigente ? { id: String(vigente.carga_id), columnas: leer(await datosDe(client, tipo, String(vigente.carga_id)), LIMITE_CONSOLIDADO) } : await juntarTodo(client, tipo);
+          const antes = todo ? null : vigente ? { id: String(vigente.carga_id), columnas: leer(await datosDe(client, tipo, String(vigente.carga_id)), LIMITE_CONSOLIDADO) } : await juntarTodo(client, tipo);
           const { rows } = await client.query(
             `insert into public.t1_cargas (tipo, archivo, filas, desde, hasta, datos, usuario_id, usuario_nombre)
              values ($1, $2, $3, $4, $5, $6, $7, $8) returning id, creado_en`,
@@ -1415,6 +1416,7 @@ function rutasCargas(pool, sesion, modulo, tipos) {
           const porMes = tipos[tipo].reemplazo === "mes";
           const juntado = antes ? combinarColumnas(tipos[tipo].esquema, antes.columnas, tipos[tipo].dias(antes.columnas), columnas, dias, porMes) : columnas;
           let borradas = 0;
+          if (todo) borradas = (await client.query("delete from public.t1_cargas where tipo = $1 and id <> $2", [tipo, id])).rowCount ?? 0;
           if (porMes) {
             const meses = new Set(dias.map(mesDe));
             const viejas = await client.query("select id, to_char(desde, 'YYYY-MM') as desde, to_char(hasta, 'YYYY-MM') as hasta from public.t1_cargas where tipo = $1 and id <> $2", [tipo, id]);
@@ -1942,6 +1944,36 @@ function validarColumnasIf(datos) {
   return null;
 }
 
+// src/shared/forecast.ts
+var COLUMNAS_CUBO = ["Tipo", "A\xF1o", "Mes", "Semana", "Regional", "Regional OP", "CD", "Deposito", "SKU", "SKU Desc", "Categoria", "Marca", "Envase", "Capacidad", "hl", "FRC D\xEDa"];
+var esLista = (v) => Array.isArray(v);
+var esObjeto = (v) => !!v && typeof v === "object" && !Array.isArray(v);
+function validarColumnasForecast(datos) {
+  const malo = "El forecast lleg\xF3 incompleto. Vuelve a subir el archivo.";
+  if (!esObjeto(datos) || datos.tipo !== "forecast" || datos.version !== 1) return malo;
+  const d = datos;
+  if (![d.fecha, d.cod, d.sku, d.valor, d.cods, d.skus, d.cubo].every(esLista)) return malo;
+  const n = d.fecha.length;
+  if (d.cod.length !== n || d.sku.length !== n || d.valor.length !== n) return malo;
+  if (!d.fecha.every((x) => typeof x === "number" && Number.isFinite(x))) return malo;
+  if (!d.valor.every((x) => typeof x === "number" && Number.isFinite(x))) return malo;
+  if (!d.cod.every((x) => Number.isInteger(x) && x >= 0 && x < d.cods.length)) return malo;
+  if (!d.sku.every((x) => Number.isInteger(x) && x >= 0 && x < d.skus.length)) return malo;
+  if (![d.centros, d.descripciones, d.semanas, d.origen].every(esObjeto)) return malo;
+  if (d.ordenExcel !== void 0 && (!esObjeto(d.ordenExcel) || !Object.values(d.ordenExcel).every((o) => esObjeto(o) && Object.values(o).every(esLista)))) return malo;
+  const v = d.validacion;
+  if (!esObjeto(v)) return malo;
+  const listas = [v.categoria, v.tipo, v.cd, v.sku, v.fecha, v.hl];
+  if (!listas.every(esLista) || !esLista(v.textos) || !esObjeto(v.regionales)) return malo;
+  if (listas.some((l) => l.length !== v.fecha.length)) return malo;
+  if (!d.cubo.every((f) => esLista(f) && f.length <= COLUMNAS_CUBO.length)) return malo;
+  if (!n && !v.fecha.length && !d.cubo.length) return "El archivo no trae forecast.";
+  return null;
+}
+var diasForecast = (d) => d.fecha;
+var EPOCA2 = Date.UTC(1899, 11, 30);
+var porTexto = new Intl.Collator("es", { numeric: true, sensitivity: "base" }).compare;
+
 // src/shared/formatos-carga.ts
 var COMPLEMENTOS = {
   capacidades: { archivo: "Capacidades Pa\xEDs", hoja: "Capacidades", clave: 2, valor: 5, columnas: "C (CD) y F (capacidad)", que: "Capacidad de cada CD (hoja Ocupaci\xF3n)", unidad: "hl" },
@@ -2059,6 +2091,9 @@ var rutasOfe = (pool, sesion) => {
 };
 var rutasIf = (pool, sesion) => rutasCargas(pool, sesion, "IF", {
   if_cd: { validar: validarColumnasIf, dias: (d) => d.fecha, esquema: ESQUEMA_IF }
+});
+var rutasForecast = (pool, sesion) => rutasCargas(pool, sesion, "Forecast", {
+  forecast: { validar: validarColumnasForecast, dias: (d) => diasForecast(d), esquema: { filas: [] }, reemplazo: "todo" }
 });
 var rutasBajas = (pool, sesion) => rutasCargas(pool, sesion, "Bajas", {
   bajas: { validar: validarColumnasBajas, dias: (d) => d.fecha, esquema: ESQUEMA_BAJAS }
@@ -2559,6 +2594,7 @@ app.use("/api/wip", rutasWip(dbFrescura, leerSesion));
 app.use("/api/ofe", rutasOfe(dbFrescura, leerSesion));
 app.use("/api/bajas", rutasBajas(dbFrescura, leerSesion));
 app.use("/api/if", rutasIf(dbFrescura, leerSesion));
+app.use("/api/forecast", rutasForecast(dbFrescura, leerSesion));
 app.use("/api/inventario", rutasInventario(dbFrescura, leerSesion));
 app.get("/api/frescura/indice.json", async (req, res) => {
   if (!leerSesion(req)) {
@@ -2775,6 +2811,7 @@ app.get("/wip", paginaProtegida("wip.html"));
 app.get("/ofe", paginaProtegida("ofe.html"));
 app.get("/bajas", paginaProtegida("bajas.html"));
 app.get("/if", paginaProtegida("if.html"));
+app.get("/forecast", paginaProtegida("forecast.html"));
 app.get("/inventario", paginaProtegida("inventario.html"));
 app.get("/carga-datos", paginaProtegida("carga-datos.html"));
 var server_default = app;
