@@ -73,7 +73,8 @@ test('las cajas vacías (null) valen 0 y los totales suman lo que dice el Power 
   assert.equal(c.cajas_750cc_x16, 0);
   assert.equal(c.cajas_225cc_x38, 0);
   assert.equal(totalEstibas(c), 10);
-  assert.equal(totalCajas(c), 70);
+  // Las cajas se pasan a estibas plásticas: 10 ÷ 45 + 20 ÷ 45 + 40 ÷ 36.
+  assert.ok(Math.abs(totalCajas(c) - (10 / 45 + 20 / 45 + 40 / 36)) < 1e-9, String(totalCajas(c)));
   assert.equal(totalIsotanques(c), 10);
   assert.deepEqual(ESTIBAS.map(e => e.corto), ['Tipo A', 'Tipo B', 'Tipo C']);
   assert.deepEqual(CAJAS.map(e => e.nombre), ['Estibas plásticas 250', 'Estibas plásticas 330', 'Estibas plásticas 750', 'Estibas plásticas 1000', 'Estibas plásticas 225']);
@@ -131,4 +132,9 @@ test('ayudas de días: sumar, recorrer un rango y fin de mes', () => {
   assert.equal(finDeMes('2026-02'), '2026-02-28');
   assert.equal(finDeMes('2028-02'), '2028-02-29');
   assert.equal(finDeMes('2026-12'), '2026-12-31');
+});
+
+test('estibas plásticas = cajas ÷ cajas por estiba de cada referencia (la tabla del usuario)', () => {
+  const c = cantidadesDe({ cajas_330cc_x30: 6713, cajas_750cc_x16: 5394, cajas_1000cc_x13: 11210, cajas_250cc_x38: 7847, cajas_225cc_x38: 5323 });
+  assert.deepEqual([c.cajas_330cc_x30, c.cajas_750cc_x16, c.cajas_1000cc_x13, c.cajas_250cc_x38, c.cajas_225cc_x38].map(Math.round), [149, 150, 311, 174, 99]);
 });

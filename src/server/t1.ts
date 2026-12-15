@@ -11,6 +11,8 @@ import { validarColumnasFms } from '../shared/ofe.ts';
 import type { ColumnasFms } from '../shared/ofe.ts';
 import { ESQUEMA_BAJAS, validarColumnasBajas } from '../shared/bajas.ts';
 import type { ColumnasBajas } from '../shared/bajas.ts';
+import { ESQUEMA_IF, validarColumnasIf } from '../shared/if-cd.ts';
+import type { ColumnasIf } from '../shared/if-cd.ts';
 import { ESQUEMA_INVENTARIO, validarColumnasInventario } from '../shared/inventario.ts';
 import type { ColumnasInventario } from '../shared/inventario.ts';
 import { ESQUEMA_TRANSITOS, validarColumnasTransitos } from '../shared/transitos.ts';
@@ -57,6 +59,11 @@ export const rutasOfe = (pool: pg.Pool | null, sesion: Sesion) => {
   router.use('/montacargas', rutasMontacargas(pool, sesion));
   return router;
 };
+
+/** IF (Índice de Frescura por almacén): los archivos de los CD de un día, juntos; cada carga es un día (src/shared/if-cd.ts). */
+export const rutasIf = (pool: pg.Pool | null, sesion: Sesion) => rutasCargas(pool, sesion, 'IF', {
+  if_cd: { validar: validarColumnasIf, dias: (d: ColumnasIf) => d.fecha, esquema: ESQUEMA_IF },
+});
 
 /** Bajas: un Excel de SAP por mes; cada archivo llena las fechas contables que trae. */
 export const rutasBajas = (pool: pg.Pool | null, sesion: Sesion) => rutasCargas(pool, sesion, 'Bajas', {
