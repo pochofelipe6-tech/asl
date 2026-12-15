@@ -1944,36 +1944,6 @@ function validarColumnasIf(datos) {
   return null;
 }
 
-// src/shared/forecast.ts
-var COLUMNAS_CUBO = ["Tipo", "A\xF1o", "Mes", "Semana", "Regional", "Regional OP", "CD", "Deposito", "SKU", "SKU Desc", "Categoria", "Marca", "Envase", "Capacidad", "hl", "FRC D\xEDa"];
-var esLista = (v) => Array.isArray(v);
-var esObjeto = (v) => !!v && typeof v === "object" && !Array.isArray(v);
-function validarColumnasForecast(datos) {
-  const malo = "El forecast lleg\xF3 incompleto. Vuelve a subir el archivo.";
-  if (!esObjeto(datos) || datos.tipo !== "forecast" || datos.version !== 1) return malo;
-  const d = datos;
-  if (![d.fecha, d.cod, d.sku, d.valor, d.cods, d.skus, d.cubo].every(esLista)) return malo;
-  const n = d.fecha.length;
-  if (d.cod.length !== n || d.sku.length !== n || d.valor.length !== n) return malo;
-  if (!d.fecha.every((x) => typeof x === "number" && Number.isFinite(x))) return malo;
-  if (!d.valor.every((x) => typeof x === "number" && Number.isFinite(x))) return malo;
-  if (!d.cod.every((x) => Number.isInteger(x) && x >= 0 && x < d.cods.length)) return malo;
-  if (!d.sku.every((x) => Number.isInteger(x) && x >= 0 && x < d.skus.length)) return malo;
-  if (![d.centros, d.descripciones, d.semanas, d.origen].every(esObjeto)) return malo;
-  if (d.ordenExcel !== void 0 && (!esObjeto(d.ordenExcel) || !Object.values(d.ordenExcel).every((o) => esObjeto(o) && Object.values(o).every(esLista)))) return malo;
-  const v = d.validacion;
-  if (!esObjeto(v)) return malo;
-  const listas = [v.categoria, v.tipo, v.cd, v.sku, v.fecha, v.hl];
-  if (!listas.every(esLista) || !esLista(v.textos) || !esObjeto(v.regionales)) return malo;
-  if (listas.some((l) => l.length !== v.fecha.length)) return malo;
-  if (!d.cubo.every((f) => esLista(f) && f.length <= COLUMNAS_CUBO.length)) return malo;
-  if (!n && !v.fecha.length && !d.cubo.length) return "El archivo no trae forecast.";
-  return null;
-}
-var diasForecast = (d) => d.fecha;
-var EPOCA2 = Date.UTC(1899, 11, 30);
-var porTexto = new Intl.Collator("es", { numeric: true, sensitivity: "base" }).compare;
-
 // src/shared/formatos-carga.ts
 var COMPLEMENTOS = {
   capacidades: { archivo: "Capacidades Pa\xEDs", hoja: "Capacidades", clave: 2, valor: 5, columnas: "C (CD) y F (capacidad)", que: "Capacidad de cada CD (hoja Ocupaci\xF3n)", unidad: "hl" },
@@ -2022,6 +1992,36 @@ function validarColumnasComplemento(tipo) {
     return null;
   };
 }
+
+// src/shared/forecast.ts
+var COLUMNAS_CUBO = ["Tipo", "A\xF1o", "Mes", "Semana", "Regional", "Regional OP", "CD", "Deposito", "SKU", "SKU Desc", "Categoria", "Marca", "Envase", "Capacidad", "hl", "FRC D\xEDa"];
+var esLista = (v) => Array.isArray(v);
+var esObjeto = (v) => !!v && typeof v === "object" && !Array.isArray(v);
+function validarColumnasForecast(datos) {
+  const malo = "El forecast lleg\xF3 incompleto. Vuelve a subir el archivo.";
+  if (!esObjeto(datos) || datos.tipo !== "forecast" || datos.version !== 1) return malo;
+  const d = datos;
+  if (![d.fecha, d.cod, d.sku, d.valor, d.cods, d.skus, d.cubo].every(esLista)) return malo;
+  const n = d.fecha.length;
+  if (d.cod.length !== n || d.sku.length !== n || d.valor.length !== n) return malo;
+  if (!d.fecha.every((x) => typeof x === "number" && Number.isFinite(x))) return malo;
+  if (!d.valor.every((x) => typeof x === "number" && Number.isFinite(x))) return malo;
+  if (!d.cod.every((x) => Number.isInteger(x) && x >= 0 && x < d.cods.length)) return malo;
+  if (!d.sku.every((x) => Number.isInteger(x) && x >= 0 && x < d.skus.length)) return malo;
+  if (![d.centros, d.descripciones, d.semanas, d.origen].every(esObjeto)) return malo;
+  if (d.ordenExcel !== void 0 && (!esObjeto(d.ordenExcel) || !Object.values(d.ordenExcel).every((o) => esObjeto(o) && Object.values(o).every(esLista)))) return malo;
+  const v = d.validacion;
+  if (!esObjeto(v)) return malo;
+  const listas = [v.categoria, v.tipo, v.cd, v.sku, v.fecha, v.hl];
+  if (!listas.every(esLista) || !esLista(v.textos) || !esObjeto(v.regionales)) return malo;
+  if (listas.some((l) => l.length !== v.fecha.length)) return malo;
+  if (!d.cubo.every((f) => esLista(f) && f.length <= COLUMNAS_CUBO.length)) return malo;
+  if (!n && !v.fecha.length && !d.cubo.length) return "El archivo no trae forecast.";
+  return null;
+}
+var diasForecast = (d) => d.fecha;
+var EPOCA2 = Date.UTC(1899, 11, 30);
+var porTexto = new Intl.Collator("es", { numeric: true, sensitivity: "base" }).compare;
 
 // src/shared/viajes.ts
 var TEXTOS = ["entrega", "material", "descripcion", "factura", "cdOrig", "cdOrigen", "almOrig", "lote", "um", "pedido", "cdDest", "almDest", "placa", "origen", "destino"];
