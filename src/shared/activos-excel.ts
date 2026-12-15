@@ -44,6 +44,8 @@ const DIA = 24 * HORA;
 function nombresDe(p: Pregunta): string[] {
   const nombres = [p.titulo, p.id, p.id.replace(/_/g, ' '), ...(p.corto ? [p.corto] : [])];
   if (p.id === 'cd') nombres.push('centro de distribucion', 'centro');
+  // En Microsoft Forms las estibas plásticas se llaman «cajas plásticas» («Cantidad de cajas plásticas 330cc x 30»).
+  if (/estibas plasticas/.test(normal(p.titulo))) nombres.push(normal(p.titulo).replace('estibas plasticas', 'cajas plasticas'));
   return nombres.map(normal);
 }
 

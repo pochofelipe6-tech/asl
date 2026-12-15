@@ -95,3 +95,11 @@ test('títulos de Microsoft Forms con punto al final («Cantidad de estibas tipo
   assert.equal(l.conteos[0].respuestas.estibas_b, 30);
   assert.equal(l.conteos[0].respuestas.necesidad_isotanques, 0);
 });
+
+test('las estibas plásticas de Microsoft Forms se llaman «cajas plásticas»: también se reconocen', () => {
+  const conCajas = TITULOS_FORMS.map(t => t.replace('estibas plásticas', 'cajas plásticas'));
+  const l = leerConteosExcel([conCajas, [1, 46366.3, 46366.35, 'anon', '', 'Riohacha', 102, 189, 11, 10, 0, 1, 4, 303, 129, 680, 1707, 38]], '2026-12-10');
+  assert.deepEqual(l.faltan, []);
+  const r = l.conteos[0].respuestas;
+  assert.deepEqual([r.cajas_330cc_x30, r.cajas_750cc_x16, r.cajas_1000cc_x13, r.cajas_250cc_x38, r.cajas_225cc_x38], [303, 129, 680, 1707, 38]);
+});
