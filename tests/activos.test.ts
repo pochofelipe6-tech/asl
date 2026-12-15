@@ -149,3 +149,14 @@ test('«Últimos 7 días» solo cuenta lunes, miércoles y viernes (diasSemana)'
   assert.equal(r.total.estibas_a, 1 + 100 + 1000, 'lunes, miércoles y viernes; no el martes ni el sábado');
   assert.equal(resumirActivos(conteos, { desde: '2026-12-13', hasta: '2026-12-19' }).conteos, 5, 'sin el filtro, todos');
 });
+
+test('cifraEstibas: enteras como en la tabla del usuario, y unas pocas cajas no se ven como 0', async () => {
+  const { cifraEstibas } = await import('../src/shared/activos.ts');
+  assert.equal(cifraEstibas(0), '0');
+  assert.equal(cifraEstibas(6713 / 45), '149');
+  assert.equal(cifraEstibas(5323 / 54), '99');
+  assert.equal(cifraEstibas(20 / 45), '0,4', '20 cajas de 250cc no son «0» estibas');
+  assert.equal(cifraEstibas(1 / 54), '0,02', 'una sola caja de 225cc');
+  assert.equal(cifraEstibas(0.5), '1');
+  assert.equal(cifraEstibas(52_345.6), '52.346');
+});

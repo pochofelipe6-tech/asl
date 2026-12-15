@@ -4,6 +4,7 @@ import * as XLSX from 'xlsx';
 import { porId } from './dom.ts';
 import { CDS_REGIONAL_NORTE, FORMULARIOS, normalizarValor, preguntasDe, textoRespuesta, ultimoPorCd } from '../shared/formularios.ts';
 import type { Pregunta } from '../shared/formularios.ts';
+import { CAJAS_POR_ESTIBA, cifraEstibas } from '../shared/activos.ts';
 
 interface Registro { id: string; usuario_nombre: string; creado_en: string; respuestas: Record<string, unknown> }
 
@@ -59,7 +60,16 @@ const formatoHora = new Intl.DateTimeFormat('es-CO', { timeStyle: 'short' });
 const cifra = (n: number) => n.toLocaleString('es-CO', { maximumFractionDigits: 2 });
 const cifraCorta = (n: number) => n.toLocaleString('es-CO', { maximumFractionDigits: 1 });
 const numero = (r: Registro | undefined, id: string) => { const v = r?.respuestas[id]; return typeof v === 'number' ? v : 0; };
+/** Suma de lo que se escribió (las cajas plásticas, en cajas): para el detalle de un reporte. */
 const suma = (r: Registro | undefined, ids: readonly string[]) => ids.reduce((total, id) => total + numero(r, id), 0);
+/** Cajas plásticas que caben en una estiba según la pregunta; 1 en las demás preguntas. */
+const factorDe = (id: string) => (CAJAS_POR_ESTIBA as Readonly<Record<string, number | undefined>>)[id] ?? 1;
+const esPlastica = (id: string) => factorDe(id) !== 1;
+/** Cantidad para los resúmenes: las cajas plásticas pasan a estibas plásticas (cajas ÷ factor), como en Inventario de activos. */
+const cantidadDe = (r: Registro | undefined, id: string) => numero(r, id) / factorDe(id);
+const sumaCantidades = (r: Registro | undefined, ids: readonly string[]) => ids.reduce((total, id) => total + cantidadDe(r, id), 0);
+/** Formato de las cifras de unas preguntas: las estibas plásticas, enteras (ver cifraEstibas); lo demás, con hasta 2 decimales. */
+const formatoDe = (ids: readonly string[]): ((n: number) => string) => ids.some(esPlastica) ? cifraEstibas : cifra;
 const nombreCorto = (p: Pregunta) => p.corto ?? p.titulo;
 
 /** Momento de un reporte en palabras: "Hoy, 2:20 p. m.", "Ayer, 2:20 p. m." o "20/11/26, 2:20 p. m.". */
@@ -342,7 +352,7 @@ const TOTAL_CDS = CDS_REGIONAL_NORTE.length;
 let ultimos = new Map<string, Registro>();
 let pestana: ClaveParte = 'cd';
 
-const totalDe = (series: readonly string[]) => { let total = 0; for (const r of ultimos.values()) total += suma(r, series); return total; };
+const totalDe = (series: readonly string[]) => { let total = 0; for (const r of ultimos.values()) total += sumaCantidades(r, series); return total; };
 const porcentaje = (parte: number, total: number) => `${total > 0 ? Math.round((parte / total) * 100) : 0} %`;
 /** CD con reporte, en el orden del formulario. */
 const cdsConReporte = () => CDS_REGIONAL_NORTE.filter(cd => ultimos.has(cd));
@@ -362,17 +372,18 @@ function fechaCorte(): Date | undefined {
 // Tooltip compartido: los valores se insertan con textContent porque vienen de lo que escriben los usuarios.
 interface FilaGrafico { cd: string; registro: Registro; valores: number[]; total: number }
 function mostrarTooltip(fila: FilaGrafico, series: Serie[], x: number, y: number) {
+  const formato = formatoDe(ids(series));
   const contenido: HTMLElement[] = [crear('strong', 'fm-tt-titulo', fila.cd)];
   series.forEach((s, i) => {
     const linea = crear('span', 'fm-tt-fila');
     const clave = crear('i');
     clave.style.setProperty('--c', `var(--serie-${i + 1})`);
-    linea.append(clave, crear('b', undefined, cifra(fila.valores[i])), crear('span', undefined, s.nombre));
+    linea.append(clave, crear('b', undefined, formato(fila.valores[i])), crear('span', undefined, s.nombre));
     contenido.push(linea);
   });
   if (series.length > 1) {
     const linea = crear('span', 'fm-tt-fila fm-tt-total');
-    linea.append(crear('b', undefined, cifra(fila.total)), crear('span', undefined, 'Total'));
+    linea.append(crear('b', undefined, formato(fila.total)), crear('span', undefined, 'Total'));
     contenido.push(linea);
   }
   contenido.push(crear('span', 'fm-tt-pie', `Reporte: ${cuando(fila.registro.creado_en)} · ${fila.registro.usuario_nombre}`));
@@ -459,9 +470,11 @@ function grafico(titulo: string, detalle: string, series: Serie[], opciones: Opc
   }
   figura.append(cabeza);
 
+  // Las cajas plásticas se dibujan en estibas plásticas (cajas ÷ factor).
+  const formato = formatoDe(ids(series));
   const filas: FilaGrafico[] = cdsConReporte().map(cd => {
     const registro = ultimos.get(cd)!;
-    const valores = series.map(s => numero(registro, s.id));
+    const valores = series.map(s => cantidadDe(registro, s.id));
     return { cd, registro, valores, total: valores.reduce((a, b) => a + b, 0) };
   }).sort((a, b) => b.total - a.total || a.cd.localeCompare(b.cd));
   const todos = filas.flatMap(f => f.valores);
@@ -469,10 +482,10 @@ function grafico(titulo: string, detalle: string, series: Serie[], opciones: Opc
   const maximo = Math.max(0, ...todos);
   const marcas = marcasEje(sinAtipicos ?? Math.max(0, ...todos), todos.every(Number.isInteger));
   const tope = marcas[marcas.length - 1];
-  const recortadas = filas.flatMap(f => f.valores.some(v => v > tope) ? [`${f.cd} (${cifra(Math.max(...f.valores))})`] : []);
+  const recortadas = filas.flatMap(f => f.valores.some(v => v > tope) ? [`${f.cd} (${formato(Math.max(...f.valores))})`] : []);
   figura.style.setProperty('--n', String(filas.length));
   // Las cifras van sobre las columnas solo si caben todas: se mide con la más larga del gráfico.
-  const anchoMayor = String(Math.max(1, ...todos.filter(v => v > 0).map(v => anchoCifra(cifra(v)))));
+  const anchoMayor = String(Math.max(1, ...todos.filter(v => v > 0).map(v => anchoCifra(formato(v)))));
 
   const eje = crear('div', 'fm-cols-eje');
   eje.setAttribute('aria-hidden', 'true');
@@ -491,7 +504,7 @@ function grafico(titulo: string, detalle: string, series: Serie[], opciones: Opc
     el.id = `fm-grupo-${++consecutivo}`;
     el.setAttribute('role', 'option');
     el.setAttribute('aria-selected', 'false');
-    el.setAttribute('aria-label', `${fila.cd}: ${series.map((s, j) => `${s.nombre} ${cifra(fila.valores[j])}`).join(', ')}${series.length > 1 ? `, total ${cifra(fila.total)}` : ''}`);
+    el.setAttribute('aria-label', `${fila.cd}: ${series.map((s, j) => `${s.nombre} ${formato(fila.valores[j])}`).join(', ')}${series.length > 1 ? `, total ${formato(fila.total)}` : ''}`);
     const barras = crear('span', 'fm-cols-barras');
     fila.valores.forEach((valor, j) => {
       // Cada serie conserva su lugar dentro del grupo aunque valga cero.
@@ -500,7 +513,7 @@ function grafico(titulo: string, detalle: string, series: Serie[], opciones: Opc
       columna.style.setProperty('--c', opciones.enfasis ? (valor > 0 && valor === maximo ? 'var(--fm-enfasis)' : 'var(--fm-gris-dato)') : `var(--serie-${j + 1})`);
       columna.style.height = `${Math.min(valor / tope, 1) * 100}%`;
       if (valor > 0) {
-        const etiqueta = crear('span', 'fm-col-valor', cifra(valor));
+        const etiqueta = crear('span', 'fm-col-valor', formato(valor));
         etiqueta.dataset.ancho = anchoMayor;
         columna.append(etiqueta);
       }
@@ -684,7 +697,7 @@ function pintarPestanas() {
   poner('cd', `${ultimos.size} de ${TOTAL_CDS}`, 'con reporte');
   poner('estibas', cifra(totalDe(ids(SERIES.estibas))), 'unidades');
   poner('hl', cifra(totalDe(ids(SERIES.hl))), 'HL por verter');
-  poner('cajas', cifra(totalDe(ids(SERIES.cajas))), 'unidades');
+  poner('cajas', cifraEstibas(totalDe(ids(SERIES.cajas))), 'estibas'); // cajas ÷ factor
 }
 
 /** Aviso de los CD que faltan, con un enlace a la pestaña donde se ven. */
@@ -1117,6 +1130,8 @@ interface ConfigTablero {
   etiquetaTotal: string;
   /** Unidad en plural y en minúscula, por ejemplo "estibas". */
   unidad: string;
+  /** Unidad bajo la cifra principal: "unidades" o "estibas plásticas". */
+  unidadTotal: string;
   /** Series que suman la cifra principal. */
   series: Serie[];
   graficoTitulo: string;
@@ -1134,6 +1149,7 @@ const TABLEROS: Partial<Record<ClaveParte, ConfigTablero>> = {
     subtitulo: 'Resumen general y distribución por tipo de estiba',
     etiquetaTotal: 'Estibas en la regional',
     unidad: 'estibas',
+    unidadTotal: 'unidades',
     series: SERIES.estibas,
     graficoTitulo: 'Estibas por CD',
     graficoDetalle: 'Cantidad de estibas por centro de distribución',
@@ -1146,9 +1162,10 @@ const TABLEROS: Partial<Record<ClaveParte, ConfigTablero>> = {
     subtitulo: 'Resumen general y distribución por referencia',
     etiquetaTotal: 'Estibas plásticas en la regional',
     unidad: 'estibas plásticas',
+    unidadTotal: 'estibas plásticas',
     series: SERIES.cajas,
     graficoTitulo: 'Estibas plásticas por CD',
-    graficoDetalle: 'Unidades por referencia en cada CD',
+    graficoDetalle: 'Estibas plásticas por referencia en cada CD (cajas ÷ cajas por estiba)',
     distribucion: 'Distribución por referencia',
     participacion: 'lider',
     archivo: 'Estibas_plasticas',
@@ -1187,8 +1204,8 @@ function variacionDiaAnterior(idsSerie: readonly string[]): number | null {
   for (const [cd, previo] of ultimoPorCd(registros, inicio, inicioDiaAnterior)) {
     const actual = ultimos.get(cd);
     if (!actual) continue;
-    antes += suma(previo, idsSerie);
-    ahora += suma(actual, idsSerie);
+    antes += sumaCantidades(previo, idsSerie);
+    ahora += sumaCantidades(actual, idsSerie);
   }
   return antes > 0 ? ((ahora - antes) / antes) * 100 : null;
 }
@@ -1200,10 +1217,11 @@ function cuadroIcono(trazos: string, clase = 'fm-tb-cuadro'): HTMLElement {
 }
 
 /** Dona de reparto con una cifra en el centro (el total, si no se indica otra). Cada parte deja 2 px de separación. */
-function dona(series: Serie[], valores: number[], total: number, centro = { valor: cifra(total), texto: 'Total' }): HTMLElement {
+function dona(series: Serie[], valores: number[], total: number, centro = { valor: formatoDe(ids(series))(total), texto: 'Total' }): HTMLElement {
+  const formato = formatoDe(ids(series));
   const caja = crear('div', 'fm-tb-dona');
   caja.setAttribute('role', 'img');
-  caja.setAttribute('aria-label', `Distribución: ${series.map((s, i) => `${s.nombre} ${cifra(valores[i])} (${porcentaje(valores[i], total)})`).join(', ')}`);
+  caja.setAttribute('aria-label', `Distribución: ${series.map((s, i) => `${s.nombre} ${formato(valores[i])} (${porcentaje(valores[i], total)})`).join(', ')}`);
   const NS = 'http://www.w3.org/2000/svg';
   const svg = document.createElementNS(NS, 'svg');
   svg.setAttribute('viewBox', '0 0 120 120');
@@ -1238,10 +1256,10 @@ function cdConMas(idsPregunta: readonly string[]): string {
   let mejor = '';
   let maximo = 0;
   for (const cd of cdsConReporte()) {
-    const valor = suma(ultimos.get(cd), idsPregunta);
+    const valor = sumaCantidades(ultimos.get(cd), idsPregunta);
     if (valor > maximo) { maximo = valor; mejor = cd; }
   }
-  return mejor ? `${mejor} (${cifra(maximo)})` : '—';
+  return mejor ? `${mejor} (${formatoDe(idsPregunta)(maximo)})` : '—';
 }
 
 /** Botón con la fecha del corte que abre el calendario del filtro "Inventario al". */
@@ -1261,9 +1279,11 @@ let vistaTablaTablero = false;
 
 function tablero(cfg: ConfigTablero, indice: number, clave: ClaveParte): HTMLElement {
   const idsSerie = ids(cfg.series);
+  // Las cajas plásticas van en estibas plásticas (cajas ÷ factor), como en Inventario de activos.
+  const formato = formatoDe(idsSerie);
   const filas: FilaTablero[] = cdsConReporte().map(cd => {
     const registro = ultimos.get(cd)!;
-    const valores = cfg.series.map(s => numero(registro, s.id));
+    const valores = cfg.series.map(s => cantidadDe(registro, s.id));
     return { cd, registro, valores, total: valores.reduce((a, b) => a + b, 0) };
   }).sort((a, b) => b.total - a.total || a.cd.localeCompare(b.cd));
   const totales = cfg.series.map((_, j) => filas.reduce((t, f) => t + f.valores[j], 0));
@@ -1301,7 +1321,7 @@ function tablero(cfg: ConfigTablero, indice: number, clave: ClaveParte): HTMLEle
   const delta = crear('span', 'fm-tb-delta');
   delta.append(crear('b', undefined, textoVariacion ?? 'Sin dato'), crear('small', undefined, textoVariacion ? 'vs. el día anterior' : 'no hay reportes del día anterior para comparar'));
   rojo.append(cuadroIcono(parte.icono, 'fm-tb-cuadro fm-tb-cuadro-claro'), crear('span', 'fm-tb-etiqueta', cfg.etiquetaTotal),
-    crear('strong', 'fm-tb-grande', cifra(total)), crear('span', 'fm-tb-unidad', 'unidades'), delta);
+    crear('strong', 'fm-tb-grande', formato(total)), crear('span', 'fm-tb-unidad', cfg.unidadTotal), delta);
 
   const azul = crear('div', 'fm-tb-kpi fm-tb-azul');
   const izquierda = crear('div', 'fm-tb-azul-izq');
@@ -1309,7 +1329,7 @@ function tablero(cfg: ConfigTablero, indice: number, clave: ClaveParte): HTMLEle
   encabezadoAzul.append(cuadroIcono(TRAZOS_TABLERO.promedio, 'fm-tb-circulo'), 'Promedio por CD');
   izquierda.append(encabezadoAzul, crear('strong', 'fm-tb-medio', cifraCorta(promedio)), crear('span', 'fm-tb-unidad', cfg.unidad));
   const derecha = crear('div', 'fm-tb-azul-der');
-  derecha.append(crear('span', 'fm-tb-mini', `CD con más ${cfg.unidad}`), crear('strong', undefined, lider?.cd ?? '—'), crear('span', 'fm-tb-pastilla', lider ? cifra(lider.total) : '0'));
+  derecha.append(crear('span', 'fm-tb-mini', `CD con más ${cfg.unidad}`), crear('strong', undefined, lider?.cd ?? '—'), crear('span', 'fm-tb-pastilla', lider ? formato(lider.total) : '0'));
   azul.append(izquierda, derecha);
 
   const reparto = crear('div', 'fm-tb-kpi fm-tb-reparto');
@@ -1318,7 +1338,7 @@ function tablero(cfg: ConfigTablero, indice: number, clave: ClaveParte): HTMLEle
     const item = crear('li');
     const muestra = crear('i', 'fm-muestra');
     muestra.style.setProperty('--c', `var(--serie-${j + 1})`);
-    item.append(muestra, crear('span', undefined, s.nombre), crear('b', undefined, cifra(totales[j])), crear('em', undefined, porcentaje(totales[j], total)));
+    item.append(muestra, crear('span', undefined, s.nombre), crear('b', undefined, formato(totales[j])), crear('em', undefined, porcentaje(totales[j], total)));
     return item;
   }));
   const cuerpoReparto = crear('div', 'fm-tb-reparto-cuerpo');
@@ -1340,7 +1360,7 @@ function tablero(cfg: ConfigTablero, indice: number, clave: ClaveParte): HTMLEle
   tablaValores.createTHead().append(cabezaValores);
   tablaValores.createTBody().append(...filas.map(f => {
     const tr = crear('tr');
-    tr.append(Object.assign(crear('th', undefined, f.cd), { scope: 'row' }), ...f.valores.map(v => crear('td', 'num', cifra(v))), crear('td', 'num total', cifra(f.total)));
+    tr.append(Object.assign(crear('th', undefined, f.cd), { scope: 'row' }), ...f.valores.map(v => crear('td', 'num', formato(v))), crear('td', 'num total', formato(f.total)));
     return tr;
   }));
   vistaTabla.append(tablaValores);
@@ -1441,8 +1461,8 @@ function tablero(cfg: ConfigTablero, indice: number, clave: ClaveParte): HTMLEle
       const celdaEstado = crear('td');
       celdaEstado.append(estado(f));
       tr.append(Object.assign(crear('th', undefined, f.cd), { scope: 'row' }),
-        ...f.valores.map(v => crear('td', 'num', cifra(v))),
-        crear('td', 'num total', cifra(f.total)),
+        ...f.valores.map(v => crear('td', 'num', formato(v))),
+        crear('td', 'num total', formato(f.total)),
         participacionCelda(f),
         celdaEstado);
       return tr;
@@ -1455,7 +1475,7 @@ function tablero(cfg: ConfigTablero, indice: number, clave: ClaveParte): HTMLEle
   siguientes.addEventListener('click', () => { paginaDetalle += 1; pintarFilas(); });
   const pie = crear('tr');
   pie.append(Object.assign(crear('th', undefined, 'Total regional'), { scope: 'row' }),
-    ...totales.map(v => crear('td', 'num', cifra(v))), crear('td', 'num total', cifra(total)), crear('td', 'num', '100 %'), crear('td'));
+    ...totales.map(v => crear('td', 'num', formato(v))), crear('td', 'num total', formato(total)), crear('td', 'num', '100 %'), crear('td'));
   tabla.createTFoot().append(pie);
   const cajaTabla = crear('div', 'fm-tb-tabla-caja');
   cajaTabla.append(tabla);
@@ -1467,9 +1487,11 @@ function tablero(cfg: ConfigTablero, indice: number, clave: ClaveParte): HTMLEle
 
   exportar.addEventListener('click', () => {
     const encabezados = ['CD', ...cfg.series.map(s => s.nombre), 'Total', '% Participación', 'Estado', 'Último reporte', 'Registrado por'];
-    const datos = filas.map(f => [f.cd, ...f.valores, f.total, total > 0 ? Math.round((f.total / total) * 1000) / 10 : 0,
+    // Las estibas plásticas (cajas ÷ factor) salen con decimales: en el Excel van con 2.
+    const dos = (n: number) => Math.round(n * 100) / 100;
+    const datos = filas.map(f => [f.cd, ...f.valores.map(dos), dos(f.total), total > 0 ? Math.round((f.total / total) * 1000) / 10 : 0,
       textoEstado(f), formatoFecha.format(new Date(f.registro.creado_en)), f.registro.usuario_nombre]);
-    const hoja = XLSX.utils.aoa_to_sheet([encabezados, ...datos, ['Total regional', ...totales, total, 100, '', '', '']]);
+    const hoja = XLSX.utils.aoa_to_sheet([encabezados, ...datos, ['Total regional', ...totales.map(dos), dos(total), 100, '', '', '']]);
     hoja['!cols'] = encabezados.map((e, j) => ({ wch: j === 0 ? 16 : Math.max(10, e.length + 2) }));
     const libro = XLSX.utils.book_new();
     XLSX.utils.book_append_sheet(libro, hoja, cfg.archivo);
@@ -1493,7 +1515,7 @@ function tablero(cfg: ConfigTablero, indice: number, clave: ClaveParte): HTMLEle
     return li;
   };
   listaInd.append(
-    indicador(TRAZOS_TABLERO.trofeo, 'oro', `CD con más ${cfg.unidad}`, lider ? `${lider.cd} (${cifra(lider.total)})` : '—'),
+    indicador(TRAZOS_TABLERO.trofeo, 'oro', `CD con más ${cfg.unidad}`, lider ? `${lider.cd} (${formato(lider.total)})` : '—'),
     indicador(TRAZOS_TABLERO.tendencia, 'verde', 'Variación vs. día anterior', textoVariacion ?? 'Sin reportes del día anterior'),
     indicador(TRAZOS_TABLERO.torta, 'azul', participacion.etiqueta, participacion.valor),
     indicador(TRAZOS_TABLERO.alerta, 'ambar', 'CD en atención', `${cuantosAtencion} de ${filas.length}`),
@@ -1637,6 +1659,16 @@ function armarEncabezadoCd() {
   tablaCd.tHead!.replaceChildren(grupos, detalle);
 }
 
+/**
+ * Texto de una celda de la tabla por CD: la respuesta tal cual o, si son varias preguntas, su total. Las cajas plásticas
+ * van en estibas plásticas (cajas ÷ factor); una pregunta sin responder queda vacía.
+ */
+function textoCelda(r: Registro, idsCelda: readonly string[]): string {
+  if (!idsCelda.some(esPlastica)) return idsCelda.length === 1 ? textoRespuesta(r.respuestas[idsCelda[0]]) : cifra(suma(r, idsCelda));
+  if (!idsCelda.some(id => typeof r.respuestas[id] === 'number')) return '';
+  return cifraEstibas(sumaCantidades(r, idsCelda));
+}
+
 /** Una fila por CD con reporte y el total regional. Los CD sin reporte van en una sola nota, no en filas vacías. */
 function pintarTablaCd() {
   const columnas = GRUPOS_TABLA.flatMap(g => g.columnas.map((c, i) => ({ ...c, clase: claseColumna(c, i) })));
@@ -1648,7 +1680,7 @@ function pintarTablaCd() {
     fila.append(
       Object.assign(crear('th', 'fija cd', cd), { scope: 'row' }),
       reporte,
-      ...columnas.map(c => celdaValor(c.clase, c.ids.length === 1 ? textoRespuesta(r.respuestas[c.ids[0]]) : cifra(suma(r, c.ids)))),
+      ...columnas.map(c => celdaValor(c.clase, textoCelda(r, c.ids))),
     );
     return fila;
   }));
@@ -1656,7 +1688,7 @@ function pintarTablaCd() {
   pie.append(
     Object.assign(crear('th', 'fija cd', 'Total regional'), { scope: 'row' }),
     crear('td', undefined, `${ultimos.size} de ${TOTAL_CDS} CD`),
-    ...columnas.map(c => crear('td', c.clase, cifra(totalDe(c.ids)))),
+    ...columnas.map(c => crear('td', c.clase, formatoDe(c.ids)(totalDe(c.ids)))),
   );
   tablaCd.tFoot!.replaceChildren(pie);
   const nota = notaFaltan('no aparece en la tabla', 'no aparecen en la tabla');
@@ -1774,13 +1806,18 @@ const CIFRAS = [
   { etiqueta: 'HL por verter', icono: PARTES[2].icono, ids: ['hl_pendientes_verter'] },
   { etiqueta: 'Estibas plásticas totales', icono: PARTES[3].icono, ids: idsDe(3) },
 ];
+// El detalle muestra lo que se escribió: las cajas plásticas en cajas (la cifra de arriba las pasa a estibas plásticas).
 const BLOQUES = [
   { nombre: 'Estibas', icono: PARTES[1].icono, seccion: formulario.secciones[1] },
   { nombre: 'HL bloqueados', icono: PARTES[2].icono, seccion: formulario.secciones[2] },
-  { nombre: 'Estibas plásticas', icono: PARTES[3].icono, seccion: formulario.secciones[3] },
+  { nombre: 'Cajas plásticas', icono: PARTES[3].icono, seccion: formulario.secciones[3] },
 ];
-/** Suma de unas preguntas como texto, o null si nadie llenó ninguna (las estibas plásticas son opcionales). */
-const totalTexto = (r: Registro, ids: readonly string[]) => ids.some(id => typeof r.respuestas[id] === 'number') ? cifra(suma(r, ids)) : null;
+/**
+ * Suma de unas preguntas como texto, o null si nadie llenó ninguna (las cajas plásticas son opcionales). Con «enEstibas»,
+ * las cajas plásticas van en estibas plásticas (cajas ÷ factor); sin él, tal como se escribieron.
+ */
+const totalTexto = (r: Registro, ids: readonly string[], enEstibas = false) => !ids.some(id => typeof r.respuestas[id] === 'number') ? null
+  : enEstibas ? formatoDe(ids)(sumaCantidades(r, ids)) : cifra(suma(r, ids));
 
 const sinTildes = (texto: string) => texto.normalize('NFD').replace(/\p{Diacritic}/gu, '').toLowerCase();
 const textoBusqueda = new WeakMap<Registro, string>();
@@ -1818,7 +1855,7 @@ function pintarOpcionesCd() {
 /** Cifra de la fila con su ícono; si la parte quedó vacía muestra una raya (y "sin dato" para lectores de pantalla). */
 function cifraFila(r: Registro, c: (typeof CIFRAS)[number]): HTMLLIElement {
   const item = crear('li', 'rs-cifra');
-  const valor = totalTexto(r, c.ids);
+  const valor = totalTexto(r, c.ids, true);
   const textos = crear('span', 'rs-cifra-texto');
   const numero = crear('b', valor ? undefined : 'vacia', valor ?? '—');
   if (!valor) { numero.setAttribute('aria-hidden', 'true'); textos.append(crear('span', 'rs-oculto', 'Sin dato')); }
@@ -1827,7 +1864,7 @@ function cifraFila(r: Registro, c: (typeof CIFRAS)[number]): HTMLLIElement {
   return item;
 }
 
-/** Detalle completo de un reporte: Estibas, HL bloqueados y Estibas plásticas con todos sus valores. */
+/** Detalle completo de un reporte: Estibas, HL bloqueados y Cajas plásticas con todos sus valores, tal como se escribieron. */
 function detalleRespuesta(r: Registro, id: string): HTMLElement {
   const detalle = crear('div', 'rs-detalle');
   detalle.id = id;

@@ -65,6 +65,14 @@ export const CAJAS_POR_ESTIBA: Readonly<Partial<Record<Cantidad, number>>> = {
   cajas_330cc_x30: 45, cajas_750cc_x16: 36, cajas_1000cc_x13: 36, cajas_250cc_x38: 45, cajas_225cc_x38: 54,
 };
 
+/**
+ * Estibas plásticas para mostrar: enteras, como en la tabla del usuario (6.713 ÷ 45 = 149). Si no llegan a media estiba
+ * pero no son cero, con una cifra significativa (0,4 o 0,02): unas pocas cajas no deben verse como 0.
+ */
+export const cifraEstibas = (n: number) => n !== 0 && Math.abs(n) < 0.5
+  ? n.toLocaleString('es-CO', { maximumSignificantDigits: 1 })
+  : n.toLocaleString('es-CO', { maximumFractionDigits: 0 });
+
 export const enCero = (): Cantidades => Object.fromEntries(CANTIDADES.map(c => [c, 0])) as Cantidades;
 
 /**
