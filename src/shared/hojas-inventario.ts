@@ -107,8 +107,11 @@ export interface TablaFija {
   /** Columnas alineadas a la derecha (las de cifras). */
   derecha: readonly boolean[];
 }
-/** Lo elegido al abrir la hoja: ítems fijos, las últimas N fechas o los últimos N meses (así sigue al día con datos nuevos). */
-export type InicialSegmentador = { items: readonly Dato[] } | { ultimas: number } | { ultimosMeses: number };
+/**
+ * Lo elegido al abrir la hoja: ítems fijos, las últimas N fechas, los últimos N meses o todas las fechas del último mes
+ * con datos (así sigue al día con datos nuevos).
+ */
+export type InicialSegmentador = { items: readonly Dato[] } | { ultimas: number } | { ultimosMeses: number } | { mesActual: true };
 /** Segmentador de la hoja: el campo, las tablas a las que está conectado (todas si no dice) y lo elegido al abrir. */
 export interface SegmentadorHoja { campo: string; tablas?: readonly string[]; inicial?: InicialSegmentador }
 export interface HojaInventario {

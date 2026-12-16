@@ -27,7 +27,7 @@ const DESCRIPCIONES: Record<string, string> = {
   Regional: 'Inventario de Nativa por centro, CD, material y canal',
   Inventarios: 'Inventario por CD, material, canal y producción',
   Plantas: 'Inventario de las plantas por CD, fecha y material',
-  Nativa: 'PT Piso de Nativa por centro, CD y material en las últimas fechas',
+  Nativa: 'PT Piso de Nativa por centro, CD y material en las fechas del mes',
   'Regional Res': 'Inventario por llave, centro, CD y material',
   'Regional Norte': 'Inventario de la regional por material y canal',
   'Llave TSO': 'TSO (PT Piso − FRC) por llave y por CD',
@@ -70,10 +70,16 @@ const fechas = [...new Set(camposPrincipal.find(c => c.nombre === 'Fecha')!.item
 const mesesDatos: string[] = [...new Set(fechas.map(d => MESES[new Date((d - 25_569) * 86_400_000).getUTCMonth()]))];
 const calculados = Object.fromEntries(camposPrincipal.filter(c => c.formula).map(c => [c.nombre, c.formula!]));
 
-type Inicial = { items: Valor[] } | { ultimas: number } | { ultimosMeses: number };
-/** Lo elegido, relativo a los datos cuando son las últimas fechas o los últimos meses (así sigue al día con datos nuevos). */
+type Inicial = { items: Valor[] } | { ultimas: number } | { ultimosMeses: number } | { mesActual: true };
+const mesDeFecha = (d: number) => new Date((d - 25_569) * 86_400_000).toISOString().slice(0, 7);
+/**
+ * Lo elegido, relativo a los datos cuando son todas las fechas del último mes, las últimas fechas o los últimos meses
+ * (así sigue al día con datos nuevos). Con una sola fecha va como «la última»: es lo que se ve en las hojas del día.
+ */
 function inicial(campo: string, items: Valor[]): Inicial {
   if (campo === 'Fecha' && items.length && items.every(x => typeof x === 'number')) {
+    const delMes = fechas.filter(d => mesDeFecha(d) === mesDeFecha(fechas[fechas.length - 1]));
+    if (items.length > 1 && items.length === delMes.length && delMes.every(d => items.includes(d))) return { mesActual: true };
     const ultimas = fechas.slice(-items.length);
     if ([...items].sort((a, b) => Number(a) - Number(b)).every((x, i) => x === ultimas[i])) return { ultimas: items.length };
   }
@@ -407,9 +413,16 @@ const salida: { hojas: unknown[] } = { hojas: [] };
   const ordenCampos = ['Mes', 'Semana', 'Fecha', 'Gerencia', 'Ce.', 'CD', 'Alm.', 'Categorías', 'Canal', 'Empaque', 'Portafolio', 'Producción', 'Material', 'Descripción Material', 'CC'];
   listaSeg.sort((a, b) => ((ordenCampos.indexOf(a.campo) + 1) || 99) - ((ordenCampos.indexOf(b.campo) + 1) || 99));
   // Lo filtrado que no tiene segmentador en la tabla queda fijo: la lista más corta (los que se ven o los que no).
+  // En las cifras (Calidad, Bloqueado…) solo queda oculto el 0: con un filtro a mano, el Excel deja ocultas las cifras
+  // nuevas de cada actualización sin que la jefa lo pida (el 3.1 del 15/12 escondía así las del 15/12 y el del 16/12
+  // ya no), así que la lista de ese día no sirve para los demás.
   for (const tabla of tablas as { nombre: string; filtrosFijos?: Record<string, Valor[]>; ocultos?: Record<string, Valor[]> }[]) {
     for (const [campo, e] of Object.entries(estadoPorTabla.get(tabla.nombre) ?? {})) {
       if (camposSeg.get(campo)?.has(tabla.nombre)) continue;
+      if (CIFRAS.has(campo)) {
+        if (e.ocultos.some(x => x === 0)) (tabla.ocultos ??= {})[campo] = [0];
+        continue;
+      }
       const corta = (l: Valor[]) => l.map(x => (typeof x === 'number' ? Math.round(x * 1e9) / 1e9 : x));
       if (e.visibles.length <= e.ocultos.length) (tabla.filtrosFijos ??= {})[campo] = corta(e.visibles);
       else (tabla.ocultos ??= {})[campo] = corta(e.ocultos);
