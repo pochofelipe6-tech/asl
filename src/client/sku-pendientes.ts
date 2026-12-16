@@ -126,7 +126,7 @@ const idDe = (material: string) => `cdPen${normal(material).replace(/[^a-z0-9]/g
 const textoError = (e: unknown) => (e instanceof TypeError ? SIN_CONEXION : (e as Error).message);
 const deDonde = (x: SkuPendiente) => [
   `${plural(x.filas, 'fila', 'filas')} en «${x.archivo || 'sin archivo'}»`,
-  `${x.de === 'plantas' ? 'inventario de las plantas' : 'inventario de los CD'}${x.dia ? ` del ${fecha(x.dia)}` : ''}`,
+  `${x.de === 'plantas' ? 'inventario de las plantas' : x.de === 'transitos' ? 'tránsitos' : 'inventario de los CD'}${x.dia ? ` del ${fecha(x.dia)}` : ''}`,
   x.desde && !Number.isNaN(Date.parse(x.desde)) ? `pendiente desde el ${formatoMomento.format(new Date(x.desde))}` : '',
 ].filter(Boolean).join(' · ');
 

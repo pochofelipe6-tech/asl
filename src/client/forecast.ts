@@ -16,7 +16,7 @@ import { maestrosBaseDatos } from '../shared/base-datos';
 import { maestrosIf } from '../shared/if-cd';
 import {
   BLANCO, COLUMNAS_CUBO, COLUMNAS_FRC, COLUMNAS_VALIDACION, SEGMENTADORES, TABLAS_FORECAST, calcularTabla, claveDato,
-  diasDeSemanaCubo, frcSemanalDe, fuenteCubo, fuenteFrc, fuentePlana, fuenteValidacion, itemsDe, juntarForecast,
+  diasDeSemanaCubo, frcDiaDe, frcSemanalDe, fuenteCubo, fuenteFrc, fuentePlana, fuenteValidacion, itemsDe, juntarForecast,
   leerArchivoForecast, pasaFiltro, pasarSemanaAFrc, semanaDe, semanaIso, semanasCubo, tdCuboW, textoPagina,
 } from '../shared/forecast';
 import type {
@@ -195,10 +195,12 @@ function cargar(): Promise<void> {
       if (!carga) { columnas = null; fuentes = null; mostrarVacio(true); resumen.textContent = 'Aún no hay forecast guardado: sube el «5. Forecast Diario 2026».'; return; }
       delete resumen.dataset.tipo;
       resumen.textContent = 'Cargando el forecast…';
-      prepararDatos(await pedirDatos(carga));
+      const datos = await pedirDatos(carga);
+      prepararDatos(datos);
       mostrarVacio(false);
       resumen.textContent = '';
       pintar();
+      void sincronizarFrcDia(datos, carga);
     } catch (error) {
       resumen.dataset.tipo = 'error';
       resumen.textContent = error instanceof TypeError ? SIN_CONEXION : (error as Error).message;
@@ -1580,7 +1582,7 @@ function hoyLocal(): number {
   const d = new Date();
   return diaDeIso(`${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`);
 }
-const AVISO_INVENTARIO = 'También pasa al Inventario el FRC Semanal (de la semana pasada en adelante), como la tabla FRC Semanal que la jefa pega en el 1.1: con él salen el FRC W y el FRC de los días que la app arma con SAP.';
+const AVISO_INVENTARIO = 'También pasa al Inventario el FRC Semanal (de la semana pasada en adelante), como la tabla FRC Semanal que la jefa pega en el 1.1, y el FRC Día de cada CD y SKU: con ellos salen el FRC W y el FRC de todos los días, como el BUSCARV del 1.1.';
 /**
  * Pasa al Inventario el FRC Semanal de la semana pasada en adelante (frcSemanalDe): es la tabla «FRC Semanal» de Carga
  * de datos. Las semanas anteriores no se tocan: ya están en el historial del inventario. Devuelve las semanas que pasó.
@@ -1599,6 +1601,42 @@ async function pasarFrcAlInventario(datos: ColumnasForecast): Promise<number[]> 
   return semanas;
 }
 
+/**
+ * Cuántos días atrás pasa el FRC Día al Inventario: medio año largo, para cubrir todo el inventario del semestre (el
+ * FRC del 1.1 es un BUSCARV al forecast y cambia en los días pasados cuando la jefa actualiza el forecast).
+ */
+const DIAS_FRC_DIA = 200;
+/**
+ * Pasa al Inventario el FRC Día (frcDiaDe) de los últimos DIAS_FRC_DIA días en adelante: con él sale el FRC de cada
+ * fila, como la columna FRC del 1.1. Cada día que pasa reemplaza el guardado; los más viejos se quedan como estaban.
+ */
+async function pasarFrcDiaAlInventario(datos: ColumnasForecast): Promise<void> {
+  const frc = frcDiaDe(datos, hoyLocal() - DIAS_FRC_DIA);
+  if (!frc) return;
+  let desde = Infinity, hasta = -Infinity;
+  for (const d of frc.fecha) { if (d < desde) desde = d; if (d > hasta) hasta = d; }
+  const respuesta = await fetch('/api/inventario/cargar/frc_dia', {
+    method: 'POST', body: await comprimir(JSON.stringify(frc)),
+    headers: { 'Content-Type': 'application/octet-stream', 'x-archivo': encodeURIComponent(`Forecast · FRC Día del ${fecha(desde)} al ${fecha(hasta)}`) },
+  });
+  if (respuesta.status === 401) { location.replace('/'); return; }
+  const r = await respuesta.json().catch(() => ({}));
+  if (!respuesta.ok) throw new Error(r.error || 'No se pudo guardar el FRC Día.');
+}
+
+/**
+ * Si el Inventario aún no tiene el FRC Día del forecast guardado (se guardó el forecast antes de que existiera, o falló
+ * al pasarlo), se pasa al abrir la página, sin que haya que volver a subir el forecast. Sin permiso o sin conexión no
+ * dice nada: se intenta la próxima vez.
+ */
+async function sincronizarFrcDia(datos: ColumnasForecast, c: Carga) {
+  try {
+    const guardado = (await consultarEstados()).complementos.frc_dia;
+    if (guardado && Date.parse(guardado.creado_en) >= Date.parse(c.creado_en)) return;
+    await pasarFrcDiaAlInventario(datos);
+  } catch { /* Se intenta la próxima vez que se abra la página. */ }
+}
+
 async function subir(datos: ColumnasForecast, archivo: string, mensaje: string) {
   botonGuardar.disabled = true;
   textoGuardar.textContent = 'Guardando…';
@@ -1615,11 +1653,18 @@ async function subir(datos: ColumnasForecast, archivo: string, mensaje: string) 
     // Lo recién subido queda como copia local: no hace falta volver a descargarlo.
     if (r.creado_en) await guardarCopia(urlDatos({ creado_en: r.creado_en }), new Response(texto, { headers: { 'Content-Type': 'application/json' } }));
     dialogo.close();
+    const motivo = (error: unknown) => (error instanceof TypeError ? 'sin conexión' : (error as Error).message);
     try {
       const semanas = await pasarFrcAlInventario(datos);
-      avance(semanas.length ? `${mensaje} También quedó en el Inventario el FRC Semanal de la${semanas.length === 1 ? '' : 's'} semana${semanas.length === 1 ? '' : 's'} ${semanas.join(' y ')}.` : mensaje, 'ok');
+      const conSemanal = semanas.length ? `${mensaje} También quedó en el Inventario el FRC Semanal de la${semanas.length === 1 ? '' : 's'} semana${semanas.length === 1 ? '' : 's'} ${semanas.join(' y ')}` : mensaje;
+      try {
+        await pasarFrcDiaAlInventario(datos);
+        avance(semanas.length ? `${conSemanal} y el FRC Día de cada CD y SKU.` : `${mensaje} También quedó en el Inventario el FRC Día de cada CD y SKU.`, 'ok');
+      } catch (error) {
+        avance(`${semanas.length ? `${conSemanal}.` : mensaje} Pero el FRC Día no pasó al Inventario (${motivo(error)}): se vuelve a intentar al abrir esta página.`, 'error');
+      }
     } catch (error) {
-      avance(`${mensaje} Pero el FRC Semanal no pasó al Inventario (${error instanceof TypeError ? 'sin conexión' : (error as Error).message}). Vuelve a guardar para reintentarlo.`, 'error');
+      avance(`${mensaje} Pero el FRC Semanal no pasó al Inventario (${motivo(error)}). Vuelve a guardar para reintentarlo.`, 'error');
     }
     await cargar();
   } catch (error) {

@@ -2,8 +2,9 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import XLSX from 'xlsx';
 import {
-  aplicarComplementos, columnasComplemento, columnasTablaJefa, fotoDelDia, fotosComplemento, identificarFormato, lunesDeSemana, semanaDeDia, validarColumnasComplemento,
+  aplicarComplementos, columnasComplemento, columnasTablaJefa, enteroComoExcel, fotoDelDia, fotosComplemento, identificarFormato, lunesDeSemana, semanaDeDia, validarColumnasComplemento,
 } from '../src/shared/formatos-carga.ts';
+import { convertirListadoTransitos, transitosConCc } from '../src/shared/formato-transitos.ts';
 import type { ColumnasComplemento, LecturaTablaJefa } from '../src/shared/formatos-carga.ts';
 import type { ColumnasInventario } from '../src/shared/inventario.ts';
 import { leerFormatoCarga } from '../src/shared/formatos-lector.ts';
@@ -90,7 +91,7 @@ test('2.1. Plantas: la hoja ZEXI de las plantas (sin regional) se guarda entera'
   assert.equal(l.lectura.filas, 2);
 });
 
-test('las fotos valen desde su día; las plantas conservan su capacidad y la llave que no está da 0', () => {
+test('las fotos valen desde su día y cada CD queda con el valor de su último día; las plantas conservan su capacidad y la llave que no está da 0', () => {
   const foto = (tipo: ColumnasComplemento['tipo'], dia: number, valores: [string, number][]) => columnasComplemento(tipo, dia, { valores: valores.map(([clave, valor]) => ({ clave, valor })), titulo: '', repetidas: 0, fechaArchivo: null, canal: null });
   const cap1 = foto('capacidades', d('2026-11-29'), [['Cúcuta', 40000], ['Barranquilla', 1]]);
   const cap2 = foto('capacidades', d('2026-12-01'), [['cucuta', 41000]]);
@@ -109,10 +110,49 @@ test('las fotos valen desde su día; las plantas conservan su capacidad y la lla
   });
   const filas = [fila('2026-11-28', 'Cúcuta', 'AV20', '9909'), fila('2026-11-30', 'Cúcuta', 'AV20', '9909'), fila('2026-12-02', 'Cúcuta', 'AV20', '2511'), fila('2026-11-30', 'Barranquilla', 'AG01', '9909')];
   aplicarComplementos(filas, { capacidades: juntas, transitos_llave: foto('transitos_llave', d('2026-11-30'), [['AV209909', 3951]]), preventa_cd: foto('preventa_cd', d('2026-11-30'), [['Cúcuta', 3416.63]]) });
-  assert.deepEqual(filas.map(f => f.capacidad), [38445, 40000, 41000, 38445], 'antes de la primera foto queda la del ZEXI; Barranquilla (planta) no cambia');
+  // Como el BUSCARV del Excel (solo por CD), todos los días de Cúcuta quedan con la capacidad y la preventa de su
+  // último día (02/12: la foto del 01/12); Barranquilla (planta) no cambia con las fotos.
+  assert.deepEqual(filas.map(f => f.capacidad), [41000, 41000, 41000, 38445]);
   assert.deepEqual(filas.map(f => f.transitosLlave), [null, 3951, 0, 0]);
-  assert.deepEqual(filas.map(f => f.preventaRegional), [7, 3416.63, 3416.63, 7]);
+  assert.deepEqual(filas.map(f => f.preventaRegional), [3416.63, 3416.63, 3416.63, 7]);
   assert.deepEqual(filas.map(f => f.inventarioFiscal), [46000, 46000, 46000, 46000], 'sin foto de Inventario Fiscal se queda lo que había');
+});
+
+test('FRC Día: el FRC de cada fila es el del forecast en los días que trae, también en las del Excel de la jefa', () => {
+  const fila = (dia: string, centro: string, codigo: string, frc: number, deExcel: 0 | 1): FilaInventario => filasInventario({
+    tipo: 'inventario', version: 1, fecha: [d(dia)], cd: [0], cds: ['Cúcuta'], centro: [0], centros: [centro], material: [0], materiales: [`${codigo}|x`], canal: [0], canales: [''], categoria: [0], categorias: [''],
+    empaque: [0], empaques: [''], portafolio: [0], portafolios: [''], piso: [1], calidad: [0], bloqueado: [0], transitos: [0], frc: [frc], tms: [0], tmsD1: [0], so: [0], noShow: [0], soMtd: [0], noShowMtd: [0],
+    unidades: [1], capacidad: [1], safety: [null], maximo: [null], deExcel: [deExcel],
+  } as ColumnasInventario)[0];
+  const filas = [fila('2026-12-14', 'AV20', '9909', 5, 1), fila('2026-12-14', 'AV20', '2511', 7, 1), fila('2026-12-13', 'AV20', '9909', 3, 0)];
+  const frcDia: ColumnasComplemento = { tipo: 'frc_dia', version: 1, fecha: [d('2026-12-14'), d('2026-12-14')], clave: ['AV209909', 'AV209909'], valor: [8.25, 99] };
+  aplicarComplementos(filas, { frc_dia: frcDia });
+  assert.deepEqual(filas.map(f => f.frc), [8.25, 0, 3], 'la primera fila de la llave; la que no está da 0; el día sin forecast no cambia');
+});
+
+test('enteroComoExcel: como se ve un número sin decimales en Excel', () => {
+  assert.deepEqual([49.5, 41.184, 323.136, 0.4, -2.5, 49.49999999999999, 0].map(enteroComoExcel), [50, 41, 323, 0, -3, 50, 0]);
+});
+
+test('tránsitos: el material que no está en Base Datos guarda cómo se calculó y se recalcula con su CC al registrarlo', () => {
+  const filas = [
+    ['MATERIAL', '', 'DESCRIPCION', '', '', '', 'No ENTREGA', 'POS', 'FECHA S.M.', 'FACTURA', '', 'DESTINO', 'ALM', '', 'Origen', 'LOTE', '', 'CANTIDAD', 'UMB', 'No PEDIDO', 'ALM', 'Destino', 'Placa'],
+    ['1428', '', 'Poker Lta 330cc X 6', '', '', '', '7701901040', '010', '09.12.2026', '1', '', 'IAV20', 'BA35', '', 'AB01', 'TO', '5,760.000', '', 'UN', '4', 'AV20', 'AV40', 'P1'],
+    ['22001', '', 'Barril BBC Lager 29.7L', '', '', '', '7701901041', '010', '09.12.2026', '2', '', 'IAV20', 'BA35', '', 'AB01', 'TO', '594.000', '', 'L', '5', 'AV20', 'AV40', 'P2'],
+    ['22001', '', 'Barril BBC Lager 29.7L', '', '', '', '7701901042', '010', '09.12.2026', '3', '', 'IAV13', 'BA35', '', 'AB01', 'TO', '297.000', '', 'L', '6', 'AV13', 'AV40', 'P3'],
+  ];
+  const l = convertirListadoTransitos(filas, { materiales: { 1428: { cc: 330 } }, centros: {} });
+  const m = l.conversion!.materiales!;
+  assert.deepEqual(m.map(x => [x.material, x.filas, x.cc, x.deCc]), [['1428', 1, 330, 'guardado'], ['22001', 2, 29700, 'descripcion']]);
+  const barril = m.find(x => x.material === '22001')!;
+  assert.deepEqual(barril.llaves.map(([k, u]) => [k, u]), [['AV2022001', 19.8], ['AV1322001', 9.9]], 'en litros, ÷ 30');
+  const clave = l.valores.map(x => x.clave), valor = l.valores.map(x => x.valor);
+  const r = transitosConCc(clave, valor, m, material => (material === '22001' ? 29500 : material === '1428' ? 330 : null));
+  assert.deepEqual([...r.cambiados], [['22001', 29500]], 'el que ya tenía ese CC no cambia');
+  const hl = (k: string, valores: readonly number[]) => valores[clave.indexOf(k)];
+  assert.ok(Math.abs(hl('AV2022001', r.valor) - 19.8 * 0.295) < 1e-9);
+  assert.ok(Math.abs(hl('AV1322001', r.valor) - 9.9 * 0.295) < 1e-9);
+  assert.equal(hl('AV201428', r.valor), hl('AV201428', valor));
 });
 
 test('Plantas como llega (Hoja1, sin títulos, «-», redondeado, espacios): se convierte al formato original y se completa', async () => {

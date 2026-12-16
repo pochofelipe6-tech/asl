@@ -10,7 +10,7 @@
 // CC / 100000 (en litros, Cantidad / 30 × CC / 100000; sin CC, litros / 100).
 // Sirve en el navegador (inventario-worker) y en Node (pruebas).
 import type { ValorCelda } from './hoja-xml.ts';
-import type { LecturaComplemento } from './formatos-carga.ts';
+import type { LecturaComplemento, MaterialTransito } from './formatos-carga.ts';
 import type { LecturaTablaJefa } from './formatos-carga.ts';
 import type { ReferenciasPlantas } from './formato-plantas.ts';
 import { numeroSap, separadorDecimal } from './numeros-sap.ts';
@@ -156,6 +156,36 @@ export function ccDeDescripcion(d: string): number | null {
   return l ? Number(l[1].replace(',', '.')) * 1000 : null;
 }
 
+/** Las unidades con que se multiplica el CC: en litros (barriles), los litros ÷ 30 (Brr); si no, la cantidad. */
+const unidadesTransito = (cantidad: number, um: string) => (um === 'L' ? cantidad / 30 : cantidad);
+/** HL de una fila del listado: unidades × CC ÷ 100.000; sin CC, en litros, litros ÷ 100, y en unidades, 0. */
+export function hlTransito(cantidad: number, um: string, cc: number | null): number {
+  if (cc && cc > 0) return unidadesTransito(cantidad, um) * (cc / 100000);
+  return um === 'L' ? cantidad / 100 : 0;
+}
+
+/**
+ * Las llaves → HL del listado con el CC nuevo de los materiales que ahora lo tienen distinto (p. ej. recién registrados
+ * en Base Datos): a cada llave se le cambian los HL que sumó el material por unidades × CC nuevo ÷ 100.000. Parte de
+ * los valores de la conversión (valor, en el orden de clave). Devuelve los valores nuevos y el CC nuevo de cada
+ * material que cambió.
+ */
+export function transitosConCc(clave: readonly string[], valor: readonly number[], materiales: readonly MaterialTransito[], ccDe: (material: string) => number | null): { valor: number[]; cambiados: Map<string, number> } {
+  const nuevo = [...valor];
+  const indice = new Map(clave.map((k, i) => [k, i]));
+  const cambiados = new Map<string, number>();
+  for (const m of materiales) {
+    const cc = ccDe(m.material);
+    if (!(cc && cc > 0) || cc === m.cc) continue;
+    cambiados.set(m.material, cc);
+    for (const [llave, unidades, hl] of m.llaves) {
+      const i = indice.get(llave);
+      if (i !== undefined) nuevo[i] += unidades * (cc / 100000) - hl;
+    }
+  }
+  return { valor: nuevo, cambiados };
+}
+
 /**
  * Convierte el listado de SAP al resumen Llave → Total HL: la llave es el centro destino (DESTINO sin la «I»:
  * IAV29 → AV29) + el material; el HL, la cantidad × CC / 100000 (en litros, litros / 100). Las llaves van de mayor a
@@ -171,6 +201,8 @@ export function convertirListadoTransitos(filas: readonly (readonly ValorCelda[]
   // Cada fila como viaje (para la hoja DATA y los viajes que se mantienen): las que traen entrega.
   const viajes: Viaje[] = [];
   const celda = (v: readonly ValorCelda[], k: number) => (k >= 0 ? texto(v[k]) : '');
+  // Cada material con lo que sumó en cada llave (para volver a calcularlo si se registra su CC en Base Datos).
+  const materiales = new Map<string, MaterialTransito & { porLlave: Map<string, [number, number]> }>();
   // La fecha del listado (FECHA : 02.12.2026, arriba a la derecha).
   let fechaListado: number | null = null;
   for (const v of filas.slice(0, t.fila)) { const i = v.findIndex(x => /^fecha\s*:?$/i.test(texto(x))); if (i >= 0) fechaListado = v.slice(i + 1).map(diaSap).find(d => d !== null) ?? fechaListado; }
@@ -187,13 +219,18 @@ export function convertirListadoTransitos(filas: readonly (readonly ValorCelda[]
     const um = texto(v[t.col.um]).toUpperCase() || texto(v.find(x => /^(UN|L)$/i.test(texto(x)))).toUpperCase();
     // Como el Excel: en litros (barriles) primero se divide entre 30 (Brr) y después se multiplica por el CC.
     let cc = refs?.materiales[material]?.cc ?? null;
-    if (!(cc && cc > 0)) { cc = ccDeDescripcion(texto(v[t.col.descripcion])); if (cc) completada('CC (de la descripción)'); }
-    let hl: number;
-    if (cc && cc > 0) hl = (um === 'L' ? cantidad / 30 : cantidad) * (cc / 100000);
-    else if (um === 'L') hl = cantidad / 100;
-    else { c.sinFactor++; hl = 0; }
+    let deCc: MaterialTransito['deCc'] = cc && cc > 0 ? 'guardado' : null;
+    if (!(cc && cc > 0)) { cc = ccDeDescripcion(texto(v[t.col.descripcion])); if (cc) { completada('CC (de la descripción)'); deCc = 'descripcion'; } }
+    const hl = hlTransito(cantidad, um, cc);
+    if (!(cc && cc > 0) && um !== 'L') c.sinFactor++;
     const llave = `${destino}${material}`;
     totales.set(llave, (totales.get(llave) ?? 0) + hl);
+    let m = materiales.get(material);
+    if (!m) { m = { material, descripcion: celda(v, t.col.descripcion), filas: 0, cc: cc && cc > 0 ? cc : null, deCc, llaves: [], porLlave: new Map() }; materiales.set(material, m); }
+    m.filas++;
+    const x = m.porLlave.get(llave) ?? [0, 0];
+    x[0] += unidadesTransito(cantidad, um); x[1] += hl;
+    m.porLlave.set(llave, x);
     const dia = diaSap(v[t.col.fecha]);
     if (dia !== null) fechas.add(dia);
     const entrega = normalEntrega(v[t.col.entrega]);
@@ -208,6 +245,7 @@ export function convertirListadoTransitos(filas: readonly (readonly ValorCelda[]
   }
   c.fechas = [...fechas].sort((a, b) => a - b);
   c.fechaListado = fechaListado;
+  c.materiales = [...materiales.values()].map(({ porLlave, ...m }) => ({ ...m, llaves: [...porLlave].map(([llave, [unidades, hl]]) => [llave, unidades, hl] as [string, number, number]) }));
   return {
     valores: [...totales].map(([clave, valor]) => ({ clave, valor })).sort((a, b) => b.valor - a.valor),
     titulo: 'Total HL (Cantidad × CC / 100000)',

@@ -5,7 +5,7 @@ import { gzipSync } from 'node:zlib';
 import { baseFalsa } from './base-cargas-falsa.ts';
 import { rutasForecast } from '../src/server/t1.ts';
 import {
-  TABLAS_FORECAST, calcularTabla, forecastVacio, frcSemanalDe, fuenteFrc, itemsDe, lunesIso, pasarSemanaAFrc, semanaIso, tdCuboW,
+  TABLAS_FORECAST, calcularTabla, forecastVacio, frcDiaDe, frcSemanalDe, fuenteFrc, itemsDe, lunesIso, pasarSemanaAFrc, semanaIso, tdCuboW,
   textoPagina, validarColumnasForecast,
 } from '../src/shared/forecast.ts';
 import { fotosComplemento, validarColumnasComplemento } from '../src/shared/formatos-carga.ts';
@@ -95,6 +95,16 @@ test('FRC Semanal para el Inventario: suma de FRC Día por Llave 3 (CD & SKU & S
   assert.deepEqual(fotos.map(f => f.dia), [L51], 'solo la semana 51');
   assert.equal(fotos[0].valores.get('ag01251251'), 12);
   assert.equal(frcSemanalDe(r, L51 + 7), null, 'sin semanas desde ahí');
+});
+
+test('FRC Día para el Inventario: el Forecast Día de cada CD & SKU y día, como lo busca el FRC del 1.1', () => {
+  const c = { ...datos(), fecha: [L50, L50, M50, L51, L51], cod: [0, 1, 0, 0, 0], sku: [0, 0, 1, 0, 0], valor: [1.5, 2, 3, 4, 9] };
+  const r = frcDiaDe(c, M50)!;
+  assert.equal(validarColumnasComplemento('frc_dia')(r), null, 'el servidor del inventario lo acepta');
+  assert.deepEqual(r.clave, ['AG013128', 'AG012512'], 'desde el día pedido');
+  assert.deepEqual(r.fecha, [M50, L51]);
+  assert.deepEqual(r.valor, [3, 4], 'de la llave repetida vale la primera fila, como el BUSCARV');
+  assert.equal(frcDiaDe(c, L51 + 1), null, 'sin días desde ahí');
 });
 
 test('cada carga del forecast reemplaza todo lo guardado', async () => {
