@@ -782,3 +782,24 @@ export function frcSemanalDe(c: ColumnasForecast, desde: number): ColumnasComple
   for (const [clave, x] of [...suma].sort((a, b) => a[1].lunes - b[1].lunes)) { r.fecha.push(x.lunes); r.clave.push(clave); r.valor.push(x.valor); }
   return r;
 }
+
+/**
+ * El FRC Día para el Inventario: Forecast Día por Cód. & SKU y fecha, que es lo que busca la columna FRC del 1.1
+ * (BUSCARV de Ce.&Material&Fecha en FRC Día; vale la primera fila de cada llave). Va al Inventario como «frc_dia»
+ * (formatos-carga.ts), con todos los días desde «desde»: el Excel recalcula también los días pasados cuando cambia el
+ * forecast. null si no hay ninguno.
+ */
+export function frcDiaDe(c: ColumnasForecast, desde: number): ColumnasComplemento | null {
+  const r: ColumnasComplemento = { tipo: 'frc_dia', version: 1, fecha: [], clave: [], valor: [] };
+  const vistas = new Set<string>();
+  for (let i = 0; i < c.fecha.length; i++) {
+    const dia = c.fecha[i];
+    if (dia < desde) continue;
+    const clave = `${c.cods[c.cod[i]]}${c.skus[c.sku[i]]}`;
+    const k = `${clave}|${dia}`;
+    if (!clave || vistas.has(k)) continue;
+    vistas.add(k);
+    r.fecha.push(dia); r.clave.push(clave); r.valor.push(Number.isFinite(c.valor[i]) ? c.valor[i] : 0);
+  }
+  return r.fecha.length ? r : null;
+}

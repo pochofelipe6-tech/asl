@@ -19,10 +19,11 @@ import { tablasDeDias, tablasTransitos } from '../shared/transitos-tablas';
 import type { ColumnasTablasTransitos } from '../shared/transitos-tablas';
 import type { LecturaExcelInventario } from '../shared/inventario-excel';
 import {
-  ACTUALIZA, COMPLEMENTOS, FORMATOS, TABLAS_JEFA, TIPOS_TABLA_JEFA, aplicarComplementos, columnasComplemento, columnasTablaJefa, esTablaJefa,
+  ACTUALIZA, COMPLEMENTOS, FORMATOS, TABLAS_JEFA, TIPOS_TABLA_JEFA, aplicarComplementos, columnasComplemento, columnasTablaJefa, enteroComoExcel, esTablaJefa,
   lunesDe, normal, semanaDeDia,
 } from '../shared/formatos-carga';
-import type { ActualizaInventario, ColumnasComplemento, ComplementosGuardados, FormatoPedido, LecturaComplemento, LecturaTablaJefa, TipoComplemento, TipoTablaJefa } from '../shared/formatos-carga';
+import { hlTransito, transitosConCc } from '../shared/formato-transitos';
+import type { ActualizaInventario, ColumnasComplemento, ComplementosGuardados, FormatoPedido, LecturaComplemento, LecturaTablaJefa, MaterialTransito, TipoComplemento, TipoTablaJefa } from '../shared/formatos-carga';
 import type { LecturaFormato } from '../shared/formatos-lector';
 import { referenciasPlantas } from '../shared/formato-plantas';
 import type { ConversionPlantas, ReferenciasPlantas } from '../shared/formato-plantas';
@@ -942,9 +943,12 @@ async function revisarTablasJefa(nombre: string, tablas: readonly LecturaTablaJe
   const jefaGuardadas: ComplementosGuardados = estados ? await pedirComplementos(estados, TIPOS_TABLA_JEFA) : {};
   const ya = (t: TipoTablaJefa) => new Set(jefaGuardadas[t]?.fecha ?? []);
   const diasDe = (l: LecturaTablaJefa) => [...new Set(l.dia)].sort((a, b) => a - b);
-  const v = { soloNuevos: false };
+  const v = { soloNuevos: false, redondear: false };
   // El ZLTIC del listado de SAP (archivo «Tran») no trae su día: se elige (por defecto, el del encabezado o hoy).
   const listados = tablas.filter(l => l.listado);
+  // Las llaves y HL de cada listado tal como salieron de la conversión (antes de sumar los viajes mantenidos o de
+  // cambiar el CC de un material registrado en esta revisión).
+  const listadoOriginal = new Map(listados.map(l => [l, { clave: [...l.clave], valor: [...l.valor] }]));
   const fechaListado = listados[0]?.listado?.fechaListado ?? null;
   const listadoDelNombre = fechaListado === null ? diaDelNombre(nombre, hoyLocal()) : null;
   const diaListado = { dia: fechaListado ?? listadoDelNombre ?? hoyLocal() };
@@ -954,15 +958,22 @@ async function revisarTablasJefa(nombre: string, tablas: readonly LecturaTablaJe
   const plan = planes[0]?.plan ?? null;
   const planDelNombre = plan ? diaDelNombre(nombre, hoyLocal()) : null;
   const diaPlan = { dia: plan?.fechaPlan ?? planDelNombre ?? hoyLocal() };
+  // El HL del plan con todos sus decimales; con «redondear», como lo deja la jefa los días que pega la tabla dinámica
+  // redondeada (enteroComoExcel: en los videos del 09/12/2026 la pega desde otra ventana de Excel con «Coincidir con
+  // formato de destino», que pega lo que se ve: 49,5 → 50).
+  const planOriginal = new Map(planes.map(l => [l, l.valor]));
+  const ponerRedondeo = () => { for (const l of planes) { const o = planOriginal.get(l)!; l.valor = v.redondear ? o.map(enteroComoExcel) : o; } comparaciones.clear(); };
   // El Tran de SAP viaje por viaje: se guarda (Carga de datos → 4. Tránsitos) y al ZLTIC se le suman los viajes que la
   // jefa mantiene a mano y este Tran ya no trae, si salieron en el mes del día o en el anterior (como su tabla dinámica).
   const tranSap = viajesTran?.length ? listados.find(l => l.tipo === 'zltic' && l.listado?.origen === 'sap') ?? null : null;
   const mantenidos = tranSap ? (await viajesGuardados()).get(0) ?? [] : [];
   const delTran = tranSap ? { clave: [...tranSap.clave], valor: [...tranSap.valor] } : null;
+  // Los viajes del Tran con su HL (cambia si se registra en Base Datos el CC de un material que no estaba).
+  let viajes = viajesTran ?? [];
   let sumados: ViajeDelDia[] = [], noSuman: ViajeDelDia[] = [];
   const ponerMantenidos = () => {
-    if (!tranSap || !delTran || !viajesTran) return;
-    const t = transitosDelDia(diaListado.dia, viajesTran, mantenidos);
+    if (!tranSap || !delTran || !viajes.length) return;
+    const t = transitosDelDia(diaListado.dia, viajes, mantenidos);
     sumados = t.viajes.filter(x => x.estado === 'mantenido');
     noSuman = t.viajes.filter(x => x.estado === 'fuera');
     const m = new Map(delTran.clave.map((k, i) => [k, delTran.valor[i]]));
@@ -972,6 +983,38 @@ async function revisarTablasJefa(nombre: string, tablas: readonly LecturaTablaJe
   };
   const ponerDia = () => { for (const l of listados) l.dia.fill(diaListado.dia); for (const l of planes) l.dia.fill(diaPlan.dia); ponerMantenidos(); };
   ponerDia();
+  /**
+   * Con Base Datos nueva (se registró un material en esta revisión): los materiales que ahora tienen su CC en Base Datos
+   * se vuelven a pasar a HL con él (transitosConCc), en las llaves del ZLTIC y en sus viajes.
+   */
+  const ponerCcNuevo = () => {
+    const m = maestrosBaseDatos(guardados.columnasBase);
+    const ccDe = (material: string) => m?.material.get(normal(material))?.cc ?? null;
+    const cambiados = new Map<string, number>();
+    for (const l of listados) {
+      const o = listadoOriginal.get(l)!;
+      const r = transitosConCc(o.clave, o.valor, l.listado?.materiales ?? [], ccDe);
+      for (const [material, cc] of r.cambiados) cambiados.set(material, cc);
+      if (l === tranSap && delTran) delTran.valor = r.valor;
+      else l.valor = r.valor;
+    }
+    viajes = (viajesTran ?? []).map(x => { const cc = cambiados.get(x.material); return cc ? { ...x, hl: hlTransito(x.cantidad, x.um, cc) } : x; });
+    comparaciones.clear();
+    ponerMantenidos();
+  };
+  // Los materiales del listado que no están en la hoja Fuente de Base Datos, para registrarlos (seccionSinFuente).
+  const altas = altasNuevas();
+  const hlMaterial = (x: MaterialTransito) => x.llaves.reduce((t, [, , h]) => t + h, 0);
+  const textoHl = (n: number) => n.toLocaleString('es-CO', { maximumFractionDigits: 3 });
+  const sinFuenteTransitos = (base: ColumnasBaseDatos): ProductoSinFuente[] => {
+    const m = maestrosBaseDatos(base);
+    const porMaterial = new Map<string, MaterialTransito>();
+    for (const x of listados.flatMap(l => l.listado?.materiales ?? [])) if (!m?.material.has(normal(x.material)) && !porMaterial.has(x.material)) porMaterial.set(x.material, x);
+    return [...porMaterial.values()].sort((a, b) => b.filas - a.filas || a.material.localeCompare(b.material)).map(x => ({
+      material: x.material, descripcion: x.descripcion, filas: x.filas,
+      detalle: `${x.cc ? `CC ${cifra(x.cc)} ${x.deCc === 'descripcion' ? 'de la descripción' : 'de lo ya guardado'}` : 'sin CC'} · ${textoHl(hlMaterial(x))} Hl`,
+    }));
+  };
   const elegidos = (l: LecturaTablaJefa) => { const s = ya(l.tipo); return diasDe(l).filter(d => !v.soloNuevos || !s.has(d)); };
   porId('cdRevisarDetalle').textContent = `${nombre} · nada se guarda hasta que confirmes.`;
   const diasInventario = [...guardados.inventario].sort((a, b) => a - b);
@@ -1069,6 +1112,7 @@ async function revisarTablasJefa(nombre: string, tablas: readonly LecturaTablaJe
       }
       if (plan.regionalDelPlan.length) avisoLista(`No ${plan.regionalDelPlan.length > 1 ? 'están' : 'está'} en Base Datos (hoja CDs): ${enLista(plan.regionalDelPlan)}. Su regional se tomó de la columna Region del plan.`);
       if (plan.sinRegional.length) avisoLista(`Sin regional (no ${plan.sinRegional.length > 1 ? 'están' : 'está'} en Base Datos y el plan no la trae): ${enLista(plan.sinRegional)}. Sus renglones no entran en TMS CD.`);
+      if (v.redondear) avisoLista('El HL de cada llave se guarda redondeado a enteros (49,5 → 50), como queda cuando tu jefa pega la tabla dinámica desde otra ventana de Excel. Así cuadra con su Excel los días que ella lo pegó así.');
     }
     for (const l of tablas) {
       const total = l.valor.reduce((a, b) => a + b, 0);
@@ -1130,6 +1174,15 @@ async function revisarTablasJefa(nombre: string, tablas: readonly LecturaTablaJe
         zona.append(descargar);
       }
     }
+    // TMS redondeado: solo para los días en que la jefa pegó la tabla dinámica sin decimales (no se puede saber antes).
+    let marcaRedondeo: HTMLLabelElement | null = null;
+    if (plan) {
+      marcaRedondeo = crear('label', 'wip-rev-check');
+      const casillaRedondeo = crear('input');
+      casillaRedondeo.type = 'checkbox'; casillaRedondeo.id = 'cdRevRedondear'; casillaRedondeo.checked = v.redondear;
+      casillaRedondeo.addEventListener('change', () => { v.redondear = casillaRedondeo.checked; ponerRedondeo(); pintar(); porId('cdRevRedondear').focus(); });
+      marcaRedondeo.append(casillaRedondeo, 'Guardar el HL redondeado a enteros, como lo pegó tu jefa (márcalo solo si en su Excel el TMS de ese día sale sin decimales)');
+    }
     if (plan) {
       marca.hidden = listados.length + planes.length === tablas.length;
       const otroNombre = planDelNombre !== null && plan.fechaPlan !== null && planDelNombre !== plan.fechaPlan ? `Ojo: el nombre del archivo dice el ${fecha(planDelNombre)} y la primera fila del plan, el ${fecha(plan.fechaPlan)}.` : '';
@@ -1178,8 +1231,13 @@ async function revisarTablasJefa(nombre: string, tablas: readonly LecturaTablaJe
       });
       zona.append(descargar);
     }
-    zona.append(marca, delArchivo, seleccion);
+    zona.append(...(marcaRedondeo ? [marcaRedondeo] : []), marca, delArchivo, seleccion);
     cuerpoDialogo.replaceChildren(bloqueFormato(plan ? 'TMS CD y TMS Plantas (plan TMS del correo)' : listados.length ? 'ZLTIC (listado de tránsitos de SAP)' : nombres.join(', '), como, aviso, actualiza), zona);
+    // Los materiales del listado que no están en Base Datos, con su formulario para registrarlos.
+    const seccion = listados.length && !sinBaseDatos(guardados)
+      ? seccionSinFuente(sinFuenteTransitos, guardados, altas, baseNueva => { if (baseNueva) ponerCcNuevo(); pintar(); }, () => ({ archivo: nombre, dia: diaListado.dia, de: 'transitos' }), TEXTOS_TRANSITOS)
+      : null;
+    if (seccion) cuerpoDialogo.append(seccion);
 
     // En qué días del inventario se ve (el día que aún no tiene ZEXI se actualiza cuando se suba).
     const notas = crear('div', 'wip-rev-notas');
@@ -1197,17 +1255,18 @@ async function revisarTablasJefa(nombre: string, tablas: readonly LecturaTablaJe
       cuerpoDialogo.append(crear('p', 'wip-rev-nota', 'Compara con el Excel: «Con el archivo» es lo que mostrará la app. En rojo, lo que cambia frente a lo que muestra hoy.'), comparacion);
     }
     const hay = elegidas.filter(x => x.dias.length);
-    botonGuardar.disabled = !hay.length;
+    botonGuardar.disabled = !hay.length || altas.guardando || altas.guardandoDespues;
     textoGuardar.textContent = hay.length ? `Guardar ${hay.map(x => TABLAS_JEFA[x.l.tipo].archivo).join(' y ')}` : 'No hay días para guardar';
   }
   elegirDias = () => {
     const elegidas = tablas.map(l => ({ l, dias: elegidos(l) })).filter(x => x.dias.length);
     const que = elegidas.map(({ l, dias }) => `${TABLAS_JEFA[l.tipo].archivo} ${TABLAS_JEFA[l.tipo].semanal ? textoSemanas(dias) : dias.length === 1 ? `del ${fechaLarga(dias[0])}` : textoDias(dias)}`);
-    const conViajes = tranSap && viajesTran?.length && elegidos(tranSap).includes(diaListado.dia);
+    const conViajes = tranSap && viajes.length && elegidos(tranSap).includes(diaListado.dia);
+    const redondeado = v.redondear && elegidas.some(x => x.l.plan) ? ' con el HL redondeado a enteros' : '';
     return {
       inventario: [], transitos: [], tablas: [], plantas: [], jefa: Object.fromEntries(tablas.map(l => [l.tipo, elegidos(l)])),
-      viajes: conViajes ? [{ dia: diaListado.dia, filas: [...viajesTran!] }] : undefined,
-      confirmacion: `Listo: se montó ${que.join(' y ')}${sumados.length ? ` (con ${plural(entregas(sumados), 'viaje que mantiene', 'viajes que mantiene')} la jefa)` : ''}. Ya se ve en la pestaña Tránsitos, en 4. Tránsitos y en el Inventario.`,
+      viajes: conViajes ? [{ dia: diaListado.dia, filas: [...viajes] }] : undefined,
+      confirmacion: `Listo: se montó ${que.join(' y ')}${redondeado}${sumados.length ? ` (con ${plural(entregas(sumados), 'viaje que mantiene', 'viajes que mantiene')} la jefa)` : ''}. Ya se ve en la pestaña Tránsitos, en 4. Tránsitos y en el Inventario.${textoAgregados(altas.agregados)}`,
     };
   };
   pintar();
@@ -1309,7 +1368,7 @@ async function revisarSap(nombre: string, sap: LecturaSap, guardados: Guardados,
       }
       pintar();
     };
-    const seccion = sinBase ? null : seccionSinFuente(sap.filas, guardados, altas, alCambiar, () => ({ archivo: nombre, dia: unDia ? v.dia : elegidos()[0] ?? todos()[0] ?? null, de: 'inventario' }));
+    const seccion = sinBase ? null : seccionSinFuente(base => sinFuenteDe(sap.filas, base), guardados, altas, alCambiar, () => ({ archivo: nombre, dia: unDia ? v.dia : elegidos()[0] ?? todos()[0] ?? null, de: 'inventario' }));
     if (sinBase || error || !calculo) {
       const p = crear('p', 'wip-rev-rango wip-rev-seleccion', sinBase || error || 'No se pudo calcular el inventario.');
       p.dataset.tipo = 'aviso';
@@ -1446,8 +1505,25 @@ interface AltasSap {
   pidioPendientes: boolean;
   /** Si está abierta la lista de los productos que no parecen cerveza ni malta. */
   verOtros: boolean;
-  calculado: { base: ColumnasBaseDatos; catalogo: CatalogoFuente; sinFuente: SinFuente[]; parecen: Set<string> } | null;
+  calculado: { base: ColumnasBaseDatos; catalogo: CatalogoFuente; sinFuente: ProductoSinFuente[]; parecen: Set<string> } | null;
 }
+/** Un producto que no está en la hoja Fuente y, si hace falta, qué decir de él en la lista (p. ej. cómo salió su HL). */
+type ProductoSinFuente = SinFuente & { detalle?: string };
+/** Lo que dice la sección según la revisión: el inventario de SAP (el producto no se monta) o los tránsitos (su HL). */
+interface TextosSinFuente {
+  /** El párrafo de arriba: cuántos productos faltan y cuántos parecen cerveza o malta. */
+  explicacion: (faltan: number, deCerveza: number) => string;
+  /** Lo que se dice de los que ya se registraron. */
+  listo: (agregados: readonly string[]) => string;
+}
+const TEXTOS_SAP: TextosSinFuente = {
+  explicacion: (n, deCerveza) => `SAP trae ${plural(n, 'producto que no está', 'productos que no están')} en la hoja Fuente y no se ${n > 1 ? 'montan' : 'monta'}, como en el Excel. ${deCerveza ? `${plural(deCerveza, 'parece', 'parecen')} cerveza o malta por su descripción.` : 'Por su descripción, ninguno parece cerveza o malta.'} Si alguno lo es, regístralo: queda guardado en Base Datos y se monta en esta misma carga. Si aún no sabes sus datos, ábrelo con «Registrar» y pulsa «Guardar después»: queda en la pestaña «SKU pendientes». Los licores y demás no se registran.`,
+  listo: agregados => `Ya se ${agregados.length > 1 ? 'montan' : 'monta'}: ${agregados.join(', ')}. Quedó en Base Datos (hoja Fuente); agrégalo también al Excel «Base Datos» de SharePoint (si subes uno sin ese producto, la app pregunta si lo conserva).`,
+};
+const TEXTOS_TRANSITOS: TextosSinFuente = {
+  explicacion: n => `El listado trae ${plural(n, 'material que no está', 'materiales que no están')} en la hoja Fuente de Base Datos. En el Excel su HL sale con el CC de Base Datos; aquí, mientras no ${n > 1 ? 'estén' : 'esté'}, sale con el CC de la descripción (o en 0 si no lo trae). Regístra${n > 1 ? 'los' : 'lo'} con su CC: queda en Base Datos y su HL se vuelve a calcular en esta misma carga. Si aún no sabes sus datos, ábrelo con «Registrar» y pulsa «Guardar después»: queda en la pestaña «SKU pendientes».`,
+  listo: agregados => `Ya se ${agregados.length > 1 ? 'calculan' : 'calcula'} con su CC de Base Datos: ${agregados.join(', ')}. Agréga${agregados.length > 1 ? 'los' : 'lo'} también al Excel «Base Datos» de SharePoint (si subes uno sin ese producto, la app pregunta si lo conserva).`,
+};
 const altasNuevas = (): AltasSap => ({ abierto: null, borradores: new Map(), error: '', guardando: false, guardandoDespues: false, agregados: [], despues: [], sinLista: new Set(), pidioPendientes: false, verOtros: false, calculado: null });
 const textoAgregados = (agregados: readonly string[]) => (agregados.length
   ? ` ${agregados.length > 1 ? 'Se agregaron' : 'Se agregó'} a Base Datos (hoja Fuente): ${agregados.join(', ')}; agréga${agregados.length > 1 ? 'los' : 'lo'} también al Excel «Base Datos» de SharePoint.` : '');
@@ -1470,19 +1546,20 @@ alGuardarBaseDatos(c => { cargaBase = c; if (estados) estados = { ...estados, ba
 const guardarAltasFuente = async (altas: readonly AltaFuente[]): Promise<ColumnasBaseDatos> => (await subirAltasFuente(altas)).base;
 
 /**
- * Los productos del archivo de SAP que no están en la hoja Fuente, cada uno con su formulario para registrarlo en Base
- * Datos (solo cerveza o malta) o dejarlo para después («SKU pendientes») si aún no se saben sus datos. Arriba van los
- * que parecen cerveza o malta; los demás (licores, aguas, snacks…), en una lista plegada. Al guardarlo, Base Datos queda
- * con el producto (guardados.columnasBase) y alCambiar(true) recalcula la revisión para montarlo; alCambiar(false) solo
- * la repinta. origen: el archivo, el día y el inventario (de los CD o de las plantas) que se están revisando.
+ * Los productos del archivo de SAP (o del listado de tránsitos) que no están en la hoja Fuente (productos(base)), cada
+ * uno con su formulario para registrarlo en Base Datos (solo cerveza o malta) o dejarlo para después («SKU pendientes»)
+ * si aún no se saben sus datos. Arriba van los que parecen cerveza o malta; los demás (licores, aguas, snacks…), en una
+ * lista plegada. Al guardarlo, Base Datos queda con el producto (guardados.columnasBase) y alCambiar(true) recalcula la
+ * revisión con él; alCambiar(false) solo la repinta. origen: el archivo, el día y lo que se está revisando (el
+ * inventario de los CD o de las plantas, o los tránsitos). textos: lo que dice la sección en esa revisión.
  */
-function seccionSinFuente(filas: readonly FilaSap[], guardados: Guardados, estado: AltasSap, alCambiar: (baseNueva: boolean) => void,
-  origen: () => Pick<NuevoPendiente, 'archivo' | 'dia' | 'de'>): HTMLElement | null {
+function seccionSinFuente(productos: (base: ColumnasBaseDatos) => ProductoSinFuente[], guardados: Guardados, estado: AltasSap, alCambiar: (baseNueva: boolean) => void,
+  origen: () => Pick<NuevoPendiente, 'archivo' | 'dia' | 'de'>, textos: TextosSinFuente = TEXTOS_SAP): HTMLElement | null {
   const base = guardados.columnasBase;
   if (!base) return null;
   if (estado.calculado?.base !== base) {
     const catalogo = catalogoFuente(base);
-    const sinFuente = sinFuenteDe(filas, base);
+    const sinFuente = productos(base);
     const parecen = new Set(sinFuente.filter(x => sugerirFuente(x.descripcion, catalogo).pareceCerveza).map(x => x.material));
     estado.calculado = { base, catalogo, sinFuente, parecen };
   }
@@ -1514,7 +1591,7 @@ function seccionSinFuente(filas: readonly FilaSap[], guardados: Guardados, estad
     titulo.id = 'cdAltaTitulo';
     s.append(titulo);
     if (estado.agregados.length) {
-      const listo = crear('p', 'wip-rev-nota cd-alta-listo', `Ya se ${estado.agregados.length > 1 ? 'montan' : 'monta'}: ${estado.agregados.join(', ')}. Quedó en Base Datos (hoja Fuente); agrégalo también al Excel «Base Datos» de SharePoint (si subes uno sin ese producto, la app pregunta si lo conserva).`);
+      const listo = crear('p', 'wip-rev-nota cd-alta-listo', textos.listo(estado.agregados));
       listo.id = 'cdAltaListo'; listo.tabIndex = -1; listo.setAttribute('role', 'status');
       s.append(listo);
     }
@@ -1525,7 +1602,7 @@ function seccionSinFuente(filas: readonly FilaSap[], guardados: Guardados, estad
     }
     if (!sinFuente.length) return s;
     const deCerveza = sinFuente.filter(x => parecen.has(x.material)), otros = sinFuente.filter(x => !parecen.has(x.material));
-    s.append(crear('p', 'wip-rev-nota', `SAP trae ${plural(sinFuente.length, 'producto que no está', 'productos que no están')} en la hoja Fuente y no se ${sinFuente.length > 1 ? 'montan' : 'monta'}, como en el Excel. ${deCerveza.length ? `${plural(deCerveza.length, 'parece', 'parecen')} cerveza o malta por su descripción.` : 'Por su descripción, ninguno parece cerveza o malta.'} Si alguno lo es, regístralo: queda guardado en Base Datos y se monta en esta misma carga. Si aún no sabes sus datos, ábrelo con «Registrar» y pulsa «Guardar después»: queda en la pestaña «SKU pendientes». Los licores y demás no se registran.`));
+    s.append(crear('p', 'wip-rev-nota', textos.explicacion(sinFuente.length, deCerveza.length)));
     if (deCerveza.length) s.append(lista(deCerveza, 0));
     if (otros.length) {
       const plegable = crear('details', 'cd-alta-otros');
@@ -1536,7 +1613,7 @@ function seccionSinFuente(filas: readonly FilaSap[], guardados: Guardados, estad
     }
     return s;
   }
-  function lista(productos: readonly SinFuente[], desde: number): HTMLElement {
+  function lista(productos: readonly ProductoSinFuente[], desde: number): HTMLElement {
     const ul = crear('ul', 'cd-alta-lista');
     for (const [i, x] of productos.entries()) {
       const abierto = estado.abierto === x.material;
@@ -1544,7 +1621,7 @@ function seccionSinFuente(filas: readonly FilaSap[], guardados: Guardados, estad
       li.dataset.material = x.material;
       const cabeza = crear('div', 'cd-alta-cabeza');
       const nombre = crear('span', 'cd-alta-nombre');
-      nombre.append(crear('b', undefined, x.material), ` ${x.descripcion || '(sin descripción)'} `, crear('small', undefined, `· ${plural(x.filas, 'fila', 'filas')}`));
+      nombre.append(crear('b', undefined, x.material), ` ${x.descripcion || '(sin descripción)'} `, crear('small', undefined, `· ${plural(x.filas, 'fila', 'filas')}${x.detalle ? ` · ${x.detalle}` : ''}`));
       if (pendienteDe(x.material)) nombre.append(marcaPendiente());
       const boton = crear('button', 'pv-btn fm-btn-sec cd-alta-abrir', abierto ? 'Cerrar' : 'Registrar');
       boton.type = 'button'; boton.id = `cdAltaAbrir${desde + i}`; boton.disabled = estado.guardando || estado.guardandoDespues;
@@ -1710,7 +1787,7 @@ async function revisarPlantasSap(nombre: string, sap: LecturaSap, guardados: Gua
       if (baseNueva) { fuentes.baseDatos = guardados.columnasBase; refs = refs ? conBaseDatos(refs, guardados.columnasBase) : refs; calculadoPara = NaN; }
       pintar();
     };
-    const seccion = sinBase ? null : seccionSinFuente(sap.filas, guardados, altas, alCambiar, () => ({ archivo: nombre, dia: v.dia, de: 'plantas' }));
+    const seccion = sinBase ? null : seccionSinFuente(base => sinFuenteDe(sap.filas, base), guardados, altas, alCambiar, () => ({ archivo: nombre, dia: v.dia, de: 'plantas' }));
     if (sinBase || error || !calculo) {
       const p = crear('p', 'wip-rev-rango wip-rev-seleccion', sinBase || error || 'No se pudo armar el inventario de las plantas.');
       p.dataset.tipo = 'aviso';

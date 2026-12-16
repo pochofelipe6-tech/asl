@@ -15,8 +15,8 @@ export type DatosAlta = Partial<Pick<AltaFuente, 'linea' | 'categoria' | 'factor
 export interface SkuPendiente {
   material: string; descripcion: string;
   datos: DatosAlta;
-  /** La última carga en la que se dejó para después: el archivo, su día y si era el inventario de los CD o el de las plantas. */
-  archivo: string; dia: number | null; de: 'inventario' | 'plantas';
+  /** La última carga en la que se dejó para después: el archivo, su día y si era el inventario de los CD, el de las plantas o los tránsitos. */
+  archivo: string; dia: number | null; de: 'inventario' | 'plantas' | 'transitos';
   /** Cuántas filas del archivo trajo el producto. */
   filas: number;
   /** Cuándo se dejó para después la primera y la última vez (ISO). */
@@ -64,7 +64,7 @@ export function leerListaPendientes(datos: unknown): ListaSkuPendientes {
     const desde = texto(o.desde, 40);
     pendientes.push({
       material, descripcion: texto(o.descripcion, 200), datos: datosAlta(o.datos),
-      archivo: texto(o.archivo, 200), dia: entero(o.dia, 1), de: o.de === 'plantas' ? 'plantas' : 'inventario', filas: entero(o.filas, 0) ?? 0,
+      archivo: texto(o.archivo, 200), dia: entero(o.dia, 1), de: o.de === 'plantas' || o.de === 'transitos' ? o.de : 'inventario', filas: entero(o.filas, 0) ?? 0,
       desde, ultima: texto(o.ultima, 40) || desde,
     });
   }

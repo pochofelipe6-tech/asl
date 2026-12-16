@@ -45,9 +45,16 @@ export const TABLAS_JEFA = {
 export type TipoTablaJefa = keyof typeof TABLAS_JEFA;
 export const TIPOS_TABLA_JEFA = Object.keys(TABLAS_JEFA) as TipoTablaJefa[];
 export const esTablaJefa = (tipo: string): tipo is TipoTablaJefa => tipo in TABLAS_JEFA;
-/** Todo lo que se guarda en columnas fecha, clave y valor: los archivos del 3.1 y las tablas de la jefa. */
-export type TipoFoto = TipoComplemento | TipoTablaJefa;
-export const TIPOS_FOTO: readonly TipoFoto[] = [...TIPOS_COMPLEMENTO, ...TIPOS_TABLA_JEFA];
+/**
+ * El FRC Día del «5. Forecast Diario» (hoja FRC Día) por llave Ce.+Material y día: lo pasa el módulo Forecast cada vez
+ * que se guarda el forecast (frcDiaDe, forecast.ts). No se sube en Carga de datos.
+ */
+export const TIPO_FRC_DIA = 'frc_dia' as const;
+/** Todo lo que se guarda en columnas fecha, clave y valor: los archivos del 3.1, las tablas de la jefa y el FRC Día. */
+export type TipoFoto = TipoComplemento | TipoTablaJefa | typeof TIPO_FRC_DIA;
+export const TIPOS_FOTO: readonly TipoFoto[] = [...TIPOS_COMPLEMENTO, ...TIPOS_TABLA_JEFA, TIPO_FRC_DIA];
+/** Lo que usa la hoja ZEXI (aplicarComplementos) además de los archivos del 3.1: las tablas de la jefa y el FRC Día. */
+export const TIPOS_ZEXI: readonly TipoFoto[] = [...TIPOS_TABLA_JEFA, TIPO_FRC_DIA];
 
 /** Los formatos que se pueden subir en Carga de datos. */
 export type FormatoPedido = 'zexi' | 'plantas' | 'sap' | 'base_datos' | 'vttp' | TipoComplemento | TipoTablaJefa;
@@ -164,6 +171,8 @@ export interface LecturaComplemento {
     origen: 'data' | 'sap';
     /** La fecha del encabezado del listado de SAP («FECHA : 02.12.2026»), si la trae. */
     fechaListado?: number | null;
+    /** Listado de SAP: cada material con lo que sumó en cada llave, para volver a calcular su HL si se registra su CC. */
+    materiales?: MaterialTransito[];
   };
   /** El listado de SAP (Tran) viaje por viaje: con esto se arma la hoja DATA (viajes.ts). */
   viajes?: Viaje[];
@@ -196,6 +205,17 @@ export interface LecturaTablaJefa {
    * la fecha del plan (la de su primera fila, como hace la jefa); al revisar se puede elegir otra.
    */
   plan?: PlanTms;
+}
+
+/** Un material del listado de tránsitos de SAP y cómo se pasó a HL (formato-transitos.ts). */
+export interface MaterialTransito {
+  material: string; descripcion: string;
+  /** Filas del listado con ese material. */
+  filas: number;
+  /** El CC con que se calculó su HL y de dónde salió: lo guardado (Base Datos o el inventario), la descripción o ninguno. */
+  cc: number | null; deCc: 'guardado' | 'descripcion' | null;
+  /** Por llave (Ce. destino + material): las unidades (en litros, ya ÷ 30) y los HL que sumó. */
+  llaves: [llave: string, unidades: number, hl: number][];
 }
 
 /** Lo leído del plan TMS del correo («TMS Shipment Plan T1 dd de <Mes>.xlsb», hoja Data TMS), para la revisión. */
@@ -255,7 +275,7 @@ export function columnasTablaJefa(l: LecturaTablaJefa, dias: ReadonlySet<number>
 }
 
 export function validarColumnasComplemento(tipo: TipoFoto) {
-  const max = esTablaJefa(tipo) ? MAX_FILAS_TABLA_JEFA : MAX_FILAS_COMPLEMENTO;
+  const max = esTablaJefa(tipo) || tipo === TIPO_FRC_DIA ? MAX_FILAS_TABLA_JEFA : MAX_FILAS_COMPLEMENTO;
   return (datos: unknown): string | null => {
     const d = datos as Partial<ColumnasComplemento> | null;
     if (!d || d.tipo !== tipo || d.version !== 1) return 'El tipo de archivo no coincide.';
@@ -372,16 +392,75 @@ export function fotoDelDia<T extends { dia: number }>(fotos: readonly T[], dia: 
 export type ComplementosGuardados = Partial<Record<TipoFoto, ColumnasComplemento | null>>;
 
 /**
- * Pone en las filas del inventario las tablas de la jefa (aplicarTablasJefa) y lo de los archivos que se guardan como foto, desde el día de cada foto: capacidad,
- * fecha del último inventario y preventa por CD, y tránsitos por llave (la llave que no está en la foto da 0, como el
- * SI.ERROR(BUSCARV(…);0) del Excel), salvo en los días que ya traen los del reporte 3.1. Los días sin foto se quedan con lo que traían. La capacidad de las plantas
- * (Barranquilla, Atlántico) no cambia: en el Excel la hoja Ocupación no las trae y su capacidad sale del ZEXI.
+ * El número como lo muestra Excel sin decimales (formato «Personalizada» de las tablas dinámicas): 49,5 → 50 y
+ * 41,184 → 41. Es lo que queda cuando la jefa pega la tabla desde otra ventana de Excel con «Coincidir con formato de
+ * destino» (se pega lo que se ve, no el valor). Las cifras van a 15 dígitos, como Excel, para que 49,4999999… sea 50.
+ */
+export const enteroComoExcel = (x: number) => (Number.isFinite(x) ? Math.sign(x) * Math.round(Math.abs(Number(x.toPrecision(15)))) || 0 : x);
+
+/**
+ * Pone en las filas del inventario las tablas de la jefa (aplicarTablasJefa), el FRC Día del forecast (aplicarFrcDia)
+ * y lo de los archivos que se guardan como foto, desde el día de cada foto: capacidad, fecha del último inventario y
+ * preventa por CD, y tránsitos por llave (la llave que no está en la foto da 0, como el SI.ERROR(BUSCARV(…);0) del
+ * Excel), salvo en los días que ya traen los del reporte 3.1. Los días sin foto se quedan con lo que traían. La
+ * capacidad de las plantas (Barranquilla, Atlántico) no cambia con las fotos: en el Excel la hoja Ocupación no las trae
+ * y su capacidad sale del ZEXI. Al final, la capacidad, la fecha del último inventario y la preventa de cada CD quedan
+ * en todos los días con las de su último día (aplicarUltimoPorCd), como las calcula el Excel.
  */
 export function aplicarComplementos(filas: FilaInventario[], guardados: ComplementosGuardados): FilaInventario[] {
   // Primero las tablas de la jefa: los tránsitos por llave del ZLTIC del día van antes que la foto vigente del 4. Tránsitos.
   aplicarTablasJefa(filas, guardados);
+  aplicarFrcDia(filas, guardados[TIPO_FRC_DIA]);
   aplicarFotos(filas, guardados);
+  aplicarUltimoPorCd(filas);
   return filas;
+}
+
+/**
+ * FRC = el FRC Día del forecast guardado (Ce.+Material de ese día), en todas las filas de los días que trae; la llave
+ * que no está da 0. Es la fórmula de la columna FRC del 1.1: =SI.ERROR(BUSCARV(Ce.&Material&Fecha;'[5. Forecast
+ * Diario]FRC Día'!B:H;7;0);0). Como busca en el libro del forecast, cuando la jefa lo actualiza su Excel recalcula
+ * también los días pasados (el 14 y el 15/12/2026, al cambiar la semana 51): por eso va en todas las filas, también en
+ * las que vienen de su Excel (deExcel). Con el forecast guardado sale igual a su 3.1 los 141 días del 01/07 al
+ * 16/12/2026. Los días que el forecast no trae se quedan como estaban (FRC W × peso del día, aplicarTablasJefa).
+ */
+function aplicarFrcDia(filas: FilaInventario[], c: ColumnasComplemento | null | undefined): void {
+  const porDia = new Map(fotosComplemento(c).map(f => [f.dia, f.valores]));
+  if (!porDia.size) return;
+  for (const f of filas) {
+    const m = porDia.get(f.fecha);
+    if (m) f.frc = m.get(normal(`${f.centro}${f.codigo}`)) ?? 0;
+  }
+}
+
+/**
+ * Capacidad, fecha del último inventario y preventa de cada CD: en todos los días, las de su último día. En el Excel
+ * son BUSCARV solo por CD, sin la fecha (Capacidad del 1.1: =SI.ERROR(BUSCARV(Ce.;Capacidades!B:D;3;0);0); Capacidad,
+ * Inventarios y Preventa de la hoja Ocupación del 3.1), así que al abrir el libro todos los días toman el valor de hoy:
+ * en su 3.1 del 16/12/2026, la capacidad de AV20 hasta el 10/12 y el inventario y la preventa hasta el 30/11 ya tenían
+ * el valor nuevo. De la capacidad cuenta la mayor del día (la que usa la hoja Ocupación) y solo si es mayor que 0; de
+ * los otros dos, el último día que los trae.
+ */
+function aplicarUltimoPorCd(filas: FilaInventario[]): void {
+  interface Ultimo { dia: number; valor: number }
+  const capacidad = new Map<string, Ultimo>(), inventario = new Map<string, Ultimo>(), preventa = new Map<string, Ultimo>();
+  const anotar = (m: Map<string, Ultimo>, cd: string, dia: number, valor: number | null, mayor: boolean) => {
+    if (valor === null || !Number.isFinite(valor)) return;
+    const x = m.get(cd);
+    if (!x || dia > x.dia) m.set(cd, { dia, valor });
+    else if (dia === x.dia && mayor && valor > x.valor) x.valor = valor;
+  };
+  for (const f of filas) {
+    if (f.capacidad > 0) anotar(capacidad, f.cd, f.fecha, f.capacidad, true);
+    anotar(inventario, f.cd, f.fecha, f.inventarioFiscal, false);
+    anotar(preventa, f.cd, f.fecha, f.preventaRegional, false);
+  }
+  for (const f of filas) {
+    const c = capacidad.get(f.cd), i = inventario.get(f.cd), p = preventa.get(f.cd);
+    if (c) f.capacidad = c.valor;
+    if (i) f.inventarioFiscal = i.valor;
+    if (p) f.preventaRegional = p.valor;
+  }
 }
 
 function aplicarFotos(filas: FilaInventario[], guardados: ComplementosGuardados): void {

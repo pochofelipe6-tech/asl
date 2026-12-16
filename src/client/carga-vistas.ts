@@ -16,7 +16,7 @@ import { tablasTransitos } from '../shared/transitos-tablas';
 import { TABLA_TD_UNIDADES } from '../shared/inventario-excel';
 import type { TablaTransitos } from '../shared/transitos-tablas';
 import { COLUMNAS_ZEXI, textoZexi, valoresZexi } from '../shared/zexi';
-import { TABLAS_JEFA, TIPOS_TABLA_JEFA, aplicarComplementos, semanaDeDia } from '../shared/formatos-carga';
+import { TABLAS_JEFA, TIPOS_TABLA_JEFA, TIPOS_ZEXI, aplicarComplementos, semanaDeDia } from '../shared/formatos-carga';
 import type { ComplementosGuardados, TipoTablaJefa } from '../shared/formatos-carga';
 import type { ColorEncabezado, FormatoZexi, ValorZexi } from '../shared/zexi';
 import { SIN_CONEXION, cifra, consultarEstados, crear, fecha, fechaLarga, formatoMomento, mesDeDia, nombreMes, pedirBaseDatos, pedirComplementos, pedirDatos, pedirTablas, pedirTransitos, plural, porTexto } from './inventario-comun';
@@ -108,10 +108,10 @@ async function asegurar(v: Datos): Promise<boolean> {
     }
     return true;
   }
-  const hayJefa = TIPOS_TABLA_JEFA.some(t => estados.complementos[t]);
-  const firmaJefa = JSON.stringify(TIPOS_TABLA_JEFA.map(t => estados.complementos[t]?.creado_en ?? ''));
+  const hayJefa = TIPOS_ZEXI.some(t => estados.complementos[t]);
+  const firmaJefa = JSON.stringify(TIPOS_ZEXI.map(t => estados.complementos[t]?.creado_en ?? ''));
   if (versionJefa !== firmaJefa) {
-    jefa = hayJefa ? await pedirComplementos(estados, TIPOS_TABLA_JEFA) : {};
+    jefa = hayJefa ? await pedirComplementos(estados, TIPOS_ZEXI) : {};
     versionJefa = firmaJefa;
     // La hoja ZEXI se rehace con las tablas nuevas.
     version.inventario = '';
