@@ -481,6 +481,10 @@ function inicialDe(s: SegmentadorHoja): string[] {
   if (!i) return [];
   if ('ultimas' in i) return dias.slice(-i.ultimas).map(String);
   if ('ultimosMeses' in i) return [...new Set(dias.map(nombreDeMes))].slice(-i.ultimosMeses);
+  if ('mesActual' in i) {
+    const mes = dias.length ? isoDeDia(dias[dias.length - 1]).slice(0, 7) : '';
+    return dias.filter(d => isoDeDia(d).slice(0, 7) === mes).map(String);
+  }
   return i.items.map(claveItem);
 }
 function elegidosDe(hoja: HojaInventario): Record<string, string[]> {
