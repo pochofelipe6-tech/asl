@@ -1960,7 +1960,9 @@ var TABLAS_JEFA = {
 };
 var TIPOS_TABLA_JEFA = Object.keys(TABLAS_JEFA);
 var esTablaJefa = (tipo) => tipo in TABLAS_JEFA;
-var TIPOS_FOTO = [...TIPOS_COMPLEMENTO, ...TIPOS_TABLA_JEFA];
+var TIPO_FRC_DIA = "frc_dia";
+var TIPOS_FOTO = [...TIPOS_COMPLEMENTO, ...TIPOS_TABLA_JEFA, TIPO_FRC_DIA];
+var TIPOS_ZEXI = [...TIPOS_TABLA_JEFA, TIPO_FRC_DIA];
 var FORMATOS = [
   { formato: "sap", archivo: "Inventario SAP (ZEXI)", que: "Inventario del d\xEDa de SAP (archivo \xABZEXI\xBB): Material, Descripci\xF3n Material, Ce., Alm., Libre Util, In control-cal, Bloqueado 1, Total General y UM. Puede venir en uno o en dos archivos (KOPPS y Bavaria): ninguno borra lo del otro. La app calcula lo dem\xE1s. Con el mismo bot\xF3n se sube el de las plantas (\xABZEXI Plantas\xBB)", pedido: true },
   // Las plantas se suben con el botón del inventario de SAP (la tarjeta «Inventario SAP» es la de los dos archivos).
@@ -1980,7 +1982,7 @@ var MAX_FILAS_COMPLEMENTO = 5e4;
 var MAX_FILAS_TABLA_JEFA = 6e5;
 var ESQUEMA_COMPLEMENTO = { filas: ["fecha", "clave", "valor"] };
 function validarColumnasComplemento(tipo) {
-  const max = esTablaJefa(tipo) ? MAX_FILAS_TABLA_JEFA : MAX_FILAS_COMPLEMENTO;
+  const max = esTablaJefa(tipo) || tipo === TIPO_FRC_DIA ? MAX_FILAS_TABLA_JEFA : MAX_FILAS_COMPLEMENTO;
   return (datos) => {
     const d = datos;
     if (!d || d.tipo !== tipo || d.version !== 1) return "El tipo de archivo no coincide.";

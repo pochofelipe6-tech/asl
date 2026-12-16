@@ -1112,7 +1112,7 @@ async function revisarTablasJefa(nombre: string, tablas: readonly LecturaTablaJe
       }
       if (plan.regionalDelPlan.length) avisoLista(`No ${plan.regionalDelPlan.length > 1 ? 'están' : 'está'} en Base Datos (hoja CDs): ${enLista(plan.regionalDelPlan)}. Su regional se tomó de la columna Region del plan.`);
       if (plan.sinRegional.length) avisoLista(`Sin regional (no ${plan.sinRegional.length > 1 ? 'están' : 'está'} en Base Datos y el plan no la trae): ${enLista(plan.sinRegional)}. Sus renglones no entran en TMS CD.`);
-      if (v.redondear) avisoLista('El HL de cada llave se guarda redondeado a enteros (49,5 → 50), como queda cuando tu jefa pega la tabla dinámica desde otra ventana de Excel. Así cuadra con su Excel los días que ella lo pegó así.');
+      if (v.redondear) avisoLista('El HL de cada llave se guarda redondeado a enteros (49,5 → 50).');
     }
     for (const l of tablas) {
       const total = l.valor.reduce((a, b) => a + b, 0);
@@ -1181,7 +1181,7 @@ async function revisarTablasJefa(nombre: string, tablas: readonly LecturaTablaJe
       const casillaRedondeo = crear('input');
       casillaRedondeo.type = 'checkbox'; casillaRedondeo.id = 'cdRevRedondear'; casillaRedondeo.checked = v.redondear;
       casillaRedondeo.addEventListener('change', () => { v.redondear = casillaRedondeo.checked; ponerRedondeo(); pintar(); porId('cdRevRedondear').focus(); });
-      marcaRedondeo.append(casillaRedondeo, 'Guardar el HL redondeado a enteros, como lo pegó tu jefa (márcalo solo si en su Excel el TMS de ese día sale sin decimales)');
+      marcaRedondeo.append(casillaRedondeo, 'Guardar el HL redondeado a enteros (márcalo solo si en el Excel el TMS de ese día sale sin decimales)');
     }
     if (plan) {
       marca.hidden = listados.length + planes.length === tablas.length;
