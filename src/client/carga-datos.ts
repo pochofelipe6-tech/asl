@@ -312,11 +312,35 @@ async function leerHojaTablas() {
 /** El día (de Excel) de una fecha y hora, en la hora del navegador. */
 const hoyLocalDe = (d: Date) => diaDeIso(`${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`);
 
+/**
+ * Recordatorio del plan TMS del domingo: el TMS D+1 se llena solo los sábados, con el plan del domingo (como la jefa).
+ * Sale el sábado, el domingo y el lunes mientras ese plan no esté guardado.
+ */
+let pedidoRecordatorio = 0;
+async function pintarRecordatorio() {
+  const caja = porId('cdRecordatorio');
+  const hoy = hoyLocal();
+  const sabado = hoy - (((hoy + 5) % 7) + 2) % 7, domingo = sabado + 1;
+  const n = ++pedidoRecordatorio;
+  let falta = !!estados && hoy - sabado <= 2;
+  const plan = estados?.complementos.tms_cd;
+  if (falta && estados && plan && diaDeIso(plan.hasta) >= domingo) {
+    const g = await pedirComplementos(estados, ['tms_cd']).catch(() => null);
+    if (g?.tms_cd) falta = !g.tms_cd.fecha.includes(domingo);
+  }
+  if (n !== pedidoRecordatorio) return;
+  caja.textContent = !falta ? '' : hoy === sabado
+    ? `Hoy es sábado: sube también el plan TMS del domingo ${fecha(domingo)}. Con él se llena el TMS D+1 del sábado, como en el Excel de tu jefa.`
+    : `Falta el plan TMS del domingo ${fecha(domingo)}: súbelo para que se llene el TMS D+1 del sábado ${fecha(sabado)}.`;
+  caja.hidden = !falta;
+}
+
 async function refrescar() {
   try {
     estados = await consultarEstados();
     ({ inventario: carga, transitos: cargaTransitos, tablas: cargaTablas, plantas: cargaPlantas, baseDatos: cargaBase } = estados);
     pintarFormatos();
+    void pintarRecordatorio();
     void leerHojaTablas();
     const ultimaFecha = [carga, cargaTransitos, cargaTablas]
       .map(c => c?.hasta)
@@ -1347,7 +1371,8 @@ async function revisarSap(nombre: string, sap: LecturaSap, guardados: Guardados,
       const conservadas = d.conservadas.map(x => `${plural(x.filas, 'fila', 'filas')} de ${x.sociedad}`);
       punto(`${fechaLarga(d.dia)}: este archivo trae ${d.sociedades.join(' y ')}${conservadas.length ? `; se conservan ${conservadas.join(' y ')} ya guardadas` : ''}.${d.faltan.length ? ` Aún falta el archivo de ${d.faltan.join(' y ')} de ese día: súbelo cuando lo tengas (no borra lo de este).` : ''}`, d.faltan.length > 0);
     }
-    punto('TMS D+1, Safety Stock, Stock Máx, Preventa, No Show, SO, Bajas YTD, Portafolio y Focos SAI: de las tablas de la hoja Tránsitos guardada, con las mismas llaves del Excel.');
+    punto('TMS D+1: solo los sábados, con el plan TMS del domingo, como en el Excel de tu jefa.');
+    punto('Safety Stock, Stock Máx, Preventa, No Show, SO, Bajas YTD, Portafolio y Focos SAI: de las tablas de la hoja Tránsitos guardada, con las mismas llaves del Excel.');
     const nuevos = c.nuevos;
     if (nuevos.length) {
       const grupo = (de: 'guardado' | 'plantas' | 'descripcion' | null) => nuevos.filter(n => n.de === de).map(n => `${n.material}${n.descripcion ? ` (${n.descripcion})` : ''}`);

@@ -154,7 +154,7 @@ test('el archivo de Plantas como llega se reconoce por su contenido (y no un blo
   assert.equal(sonFilasPlantas([['nada']]), false);
 });
 
-test('Tránsitos como llegan (hoja DATA: un viaje por fila, sin títulos, HL redondeado): se suman por llave con decimales', async () => {
+test('Tránsitos como llegan (hoja DATA: un viaje por fila, sin títulos, HL redondeado): se suman por llave con el HL del archivo, como viene', async () => {
   // A llave, B material, C descripción, D entrega, E fecha, F pedido, G, H Ce. origen, I alm., J, K cantidad, L UM, M transporte, N Ce. destino, O, P placa, Q factor, R cajas,
   // S CD origen, T CD destino, U viaje, V mes, W mes, X cc, Y HL por unidad, Z, AA HL (redondeado), AB categoría, AC gerencia, AD, AE llave, AF ruta, AG
   const viaje = (llave: string, mat: number, cantidad: number, destino: string, cc: number | string, hlUnidad: number | string, hl: number) =>
@@ -168,15 +168,19 @@ test('Tránsitos como llegan (hoja DATA: un viaje por fila, sin títulos, HL red
     [null, 'Total', null, null, null, null, null, null, null, null, 76096],
   ] });
   const l = await leerFormatoCarga(archivo, 'transito pruebas.xlsx', undefined, { referencias: async () => ({ materiales: { 5555: { cc: 330 } }, centros: {} }) });
-  assert.ok('complemento' in l && l.formato === 'transitos_llave', 'se reconoce por su contenido');
-  const c = l.complemento;
-  assert.deepEqual(c.valores.map(x => [x.clave, Math.round(x.valor * 1e6) / 1e6]), [['AV409494', 102.96], ['AV4022613', 213.84], ['AV403128', 2.69], ['AV405555', 3.3]]);
-  assert.equal(c.fechaArchivo, 46358);
-  assert.equal(c.conversion?.filas, 5);
-  assert.equal(c.conversion?.descartadas, 1);
-  assert.equal(c.conversion?.redondeadas, 4);
-  assert.deepEqual(c.conversion?.completadas, { 'HL por unidad (de los cc)': 1, 'HL por unidad (de lo guardado)': 1 });
-  assert.ok((c.conversion?.limpiadas ?? 0) >= 10);
+  // Se reconoce por su contenido y pasa a la tabla ZLTIC (Tránsitos de cada llave), con el HL de cada viaje como viene
+  // en el archivo (redondeado si llegó redondeado; con decimales si llegó con decimales).
+  assert.ok('tablas' in l && l.formato === 'tablas_jefa', 'se reconoce por su contenido');
+  const z = l.tablas[0];
+  assert.equal(z.tipo, 'zltic');
+  assert.deepEqual(z.clave.map((k, i) => [k, z.valor[i]]), [['AV409494', 103], ['AV4022613', 214], ['AV403128', 3], ['AV405555', 0]]);
+  assert.equal(z.listado?.origen, 'data');
+  assert.deepEqual(z.listado?.fechas, [46358]);
+  assert.equal(z.listado?.filas, 5);
+  assert.equal(z.listado?.descartadas, 1);
+  assert.equal(z.listado?.redondeadas, 4, 'cuenta los viajes con el HL redondeado, pero no lo cambia');
+  assert.deepEqual(z.listado?.completadas, { 'HL por unidad (de los cc)': 1, 'HL por unidad (de lo guardado)': 1 });
+  assert.ok((z.listado?.limpiadas ?? 0) >= 10);
 });
 
 test('el listado de SAP de tránsitos (texto UTF-16 con extensión .XLS) se convierte al resumen por llave', async () => {
@@ -483,10 +487,10 @@ test('una tabla de la jefa con fechas volteadas al pegarla: se corrigen y se cue
   assert.deepEqual([l.tablas[0].dia, l.tablas[0].corregidas], [[46362, 46363, 46364], 1]);
 });
 
-test('TMS D+1 de las filas armadas con SAP: el TMS CD del plan del día siguiente (hasta 3 días), en todas las filas de la llave', () => {
-  const sab = d('2026-12-12'), lun = d('2026-12-14'), vie = d('2026-12-11');
-  // Sábado: dos filas de SAP (marca 0) y una vieja (sin marca); viernes, una del Excel de la jefa (marca 1).
-  const lista: [number, string, string, number | null][] = [[sab, '9909', 'AV01', 0], [sab, '9909', 'AV28', 0], [sab, '2511', 'AV01', null], [vie, '9909', 'AV01', 1]];
+test('TMS D+1 de las filas armadas con SAP: solo los sábados, el TMS CD del plan del domingo, en todas las filas de la llave', () => {
+  const sab = d('2026-12-12'), dom = d('2026-12-13'), lun = d('2026-12-14'), vie = d('2026-12-11');
+  // Sábado: dos filas de SAP (marca 0) y una vieja (sin marca); viernes, una del Excel de la jefa (marca 1); lunes, una de SAP.
+  const lista: [number, string, string, number | null][] = [[sab, '9909', 'AV01', 0], [sab, '9909', 'AV28', 0], [sab, '2511', 'AV01', null], [vie, '9909', 'AV01', 1], [lun, '9909', 'AV01', 0]];
   const n = lista.length, cero = () => new Array(n).fill(0), nulos = () => new Array(n).fill(null);
   const materiales = [...new Set(lista.map(x => x[1]))], alms = [...new Set(lista.map(x => x[2]))];
   const columnas = {
@@ -498,7 +502,11 @@ test('TMS D+1 de las filas armadas con SAP: el TMS CD del plan del día siguient
   } as unknown as ColumnasInventario;
   const filas = filasInventario(columnas);
   const plan = (dia: number, valores: [string, number][]): ColumnasComplemento => ({ tipo: 'tms_cd', version: 1, fecha: valores.map(() => dia), clave: valores.map(x => x[0]), valor: valores.map(x => x[1]) });
-  // Solo el plan del lunes (el sábado no tiene plan del domingo): es el día siguiente del sábado.
+  // Solo el plan del lunes (sin el del domingo): el sábado queda como estaba; el lunes, sin plan del martes, también.
   aplicarComplementos(filas, { tms_cd: plan(lun, [['AV209909', 55.5]]) });
-  assert.deepEqual(filas.map(f => f.tmsD1), [55.5, 55.5, 4, 4], 'en las dos filas de SAP de la llave; la vieja y la del Excel no cambian');
+  assert.deepEqual(filas.map(f => f.tmsD1), [4, 4, 4, 4, 4], 'sin el plan del domingo no se llena con el del lunes');
+  // Con el plan del domingo: el sábado lo toma en las dos filas de SAP de la llave; la vieja y la del Excel no cambian.
+  const filas2 = filasInventario(columnas);
+  aplicarComplementos(filas2, { tms_cd: { ...plan(dom, [['AV209909', 12.5]]), fecha: [dom, lun], clave: ['AV209909', 'AV209909'], valor: [12.5, 55.5] } });
+  assert.deepEqual(filas2.map(f => f.tmsD1), [12.5, 12.5, 4, 4, 4], 'el sábado, el plan del domingo; de lunes a viernes no se llena con el plan del día siguiente');
 });

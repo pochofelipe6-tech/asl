@@ -7,7 +7,7 @@
 import { porId } from './dom';
 import { MESES, isoDeDia } from '../shared/t1';
 import {
-  CDS_PLANTA, GERENCIA_DE_CD, LIMITES_OCUPACION, LIMITES_OCUPACION_PISO, calcularInventario, filasInventario, formaTransitosTms, hlPorCd, luz, opcionesInventario, ordenOcupacion, semanaDeDia, textoForma,
+  CDS_PLANTA, GERENCIA_DE_CD, LIMITES_OCUPACION, LIMITES_OCUPACION_PISO, calcularInventario, filasInventario, hlPorCd, luz, opcionesInventario, ordenOcupacion, semanaDeDia,
 } from '../shared/inventario';
 import type { FilaInventario, Luz, OcupacionCd, ResultadoInventario } from '../shared/inventario';
 import { HOJAS } from '../shared/hojas-inventario-definiciones';
@@ -339,17 +339,6 @@ function tablaRanking(lista: readonly { cd: string; hl: number }[]): HTMLTableEl
 function pintarOcupacion(r: ResultadoInventario) {
   porId('ocFecha').textContent = fecha(hoyComoDia());
   const porCd = [...r.ocupacion.porCd].sort((a, b) => ordenOcupacion(a.cd, b.cd));
-  // Arriba de la tabla, solo si el día viene del Excel de la jefa: cómo pegó los Tránsitos y el TMS (en entero o con
-  // decimales). Los días que arma la app con SAP no llevan aviso (el usuario lo pidió el 12/12/2026).
-  const avisoSap = porId('ocAvisoSap');
-  const delDia = fuenteInventario.porFecha.get(r.dia) ?? [];
-  const deJefa = porCd.length > 0 && delDia.some(f => f.deExcel);
-  avisoSap.hidden = !deJefa;
-  avisoSap.dataset.tipo = deJefa ? 'info' : '';
-  if (deJefa) {
-    const x = formaTransitosTms(delDia.filter(f => f.deExcel));
-    avisoSap.textContent = `El ${fecha(r.dia)} viene del Excel de tu jefa: pegó los Tránsitos ${textoForma(x.transitos)} y el TMS ${textoForma(x.tms)}, y así quedan aquí, iguales a su Excel.`;
-  } else avisoSap.textContent = '';
   if (!porCd.length) {
     for (const id of ['ocTabla1', 'ocTabla2', 'ocRanking']) porId(id).replaceChildren(vacio());
   } else {
