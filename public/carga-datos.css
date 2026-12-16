@@ -109,6 +109,9 @@ html:not([data-tema="claro"]) .cd-formato-marca{background:#4b4e55;color:#d4d6da
 .cd-oculto{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}
 .cd-subida-cabeza h2{margin:0;font-size:17px}
 .cd-subida-cabeza p{margin:2px 0 0;color:var(--t1-suave);font-size:13.5px;font-weight:600}
+/* Recordatorio del plan TMS del domingo (el sábado, el domingo y el lunes, mientras no esté guardado). */
+.cd-recordatorio{margin:0 0 12px;padding:9px 14px;border:1px solid #ffd10080;border-left:4px solid var(--cc-amarillo,#ffd100);border-radius:10px;background:var(--t1-suave-amarillo,#fff8d6);color:var(--t1-texto);font-size:13.5px;font-weight:600;line-height:1.45}
+.cd-recordatorio[hidden]{display:none}
 /* Ventana de revisión: el formato reconocido y qué se toma de él. */
 .cd-rev-formato{display:grid;gap:4px;padding:10px 14px;border:1px solid #ffd10059;border-radius:12px;background:var(--fm-velo-2)}
 .cd-rev-formato p{margin:0}
