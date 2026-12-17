@@ -12,7 +12,7 @@ import { entradasZip, flujoEntrada } from './zip.ts';
 import { compartidos, hojasDelLibro } from './inventario-excel.ts';
 import { LectorHoja } from './hoja-xml.ts';
 import type { ValorCelda } from './hoja-xml.ts';
-import { MESES } from './t1.ts';
+import { MESES, isoDeDia } from './t1.ts';
 import { lunesDe } from './formatos-carga.ts';
 import type { ColumnasComplemento } from './formatos-carga.ts';
 
@@ -136,6 +136,11 @@ export interface LecturaForecast {
   ordenExcel?: Record<string, Record<string, Dato[]>>;
   /** Las hojas que se leyeron (nombre en el archivo → qué traía). */
   hojas: { nombre: string; que: 'frc' | 'validacion' | 'cubo'; filas: number }[];
+  /**
+   * Filas del cubo que no se tomaron por no ser «Pronostico» de la regional Norte (la exportación de Power BI trae
+   * también Venta, Agotado, las otras regionales y una fila con los filtros aplicados; el CuboW de la jefa no).
+   */
+  cuboOmitidas?: number;
 }
 
 const normal = (s: unknown) => String(s ?? '').normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/\s+/g, ' ').trim().toLowerCase();
@@ -268,6 +273,8 @@ export async function leerArchivoForecast(archivo: Blob, alAvance?: (hoja: strin
           return typeof x === 'number' ? x : typeof x === 'boolean' ? String(x) : String(x).trim();
         });
         if (f.every(x => x === null)) return;
+        // Como el CuboW de la jefa: solo el pronóstico de la regional Norte.
+        if (normal(f[0]) !== 'pronostico' || (c.regional !== undefined && normal(f[4]) !== 'norte')) { r.cuboOmitidas = (r.cuboOmitidas ?? 0) + 1; return; }
         cubo.push(f);
         filas++;
       }
@@ -695,6 +702,17 @@ export const SEGMENTADORES: Readonly<Record<'frc' | 'tdcubo', readonly { campo: 
 /** Las semanas que trae el CuboW. */
 export function semanasCubo(c: ColumnasForecast): number[] {
   return [...new Set(c.cubo.map(f => f[3]).filter((s): s is number => typeof s === 'number'))].sort((a, b) => a - b);
+}
+/**
+ * Los meses (1 a 12) de una semana que cruza de mes y que el CuboW no trae: pasa cuando se exporta del cubo filtrando
+ * por mes (la semana queda sin los días del otro mes y su forecast sale corto). Vacío si está completa o si las filas
+ * no traen el mes (así venía la semana 51 del CuboW de la jefa).
+ */
+export function mesesQueFaltan(filas: readonly FilaCubo[], semana: number, dias: readonly number[]): number[] {
+  const conMes = new Set(filas.filter(f => f[3] === semana && typeof f[2] === 'number').map(f => f[2] as number));
+  if (!conMes.size) return [];
+  const delCalendario = new Set(dias.map(d => Number(isoDeDia(d).slice(5, 7))));
+  return [...delCalendario].filter(m => !conMes.has(m)).sort((a, b) => a - b);
 }
 /** Los 6 días (lunes a sábado) de una semana del CuboW, como G1:L1 de TD Cubo W. */
 export function diasDeSemanaCubo(c: ColumnasForecast, semana: number): number[] {

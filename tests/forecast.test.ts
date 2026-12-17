@@ -131,3 +131,23 @@ test('cada carga del forecast reemplaza todo lo guardado', async () => {
     assert.deepEqual(recibidos.valor, [9], 'no se junta con lo anterior');
   } finally { server.close(); }
 });
+
+test('lee la hoja que exporta Power BI (etiquetas «x:», sin r="…" y textos en la celda) y avisa la semana cortada por el mes', async () => {
+  const { LectorHoja } = await import('../src/shared/hoja-xml.ts');
+  const { mesesQueFaltan } = await import('../src/shared/forecast.ts');
+  const celda = (x: string | number) => (typeof x === 'number' ? `<x:c s="8"><x:v>${x}</x:v></x:c>` : `<x:c t="inlineStr"><x:is><x:t>${x}</x:t></x:is></x:c>`);
+  const fila = (l: (string | number)[]) => `<x:row>${l.map(celda).join('')}</x:row>`;
+  const xml = `<?xml version="1.0"?><x:worksheet xmlns:x="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><x:sheetData>`
+    + fila(['Tipo', 'Año', 'Semana', 'hl']) + fila(['Pronostico', 2026, 51, 15012]) + fila(['Venta', 2026, 49, 13798.77]) + '</x:sheetData></x:worksheet>';
+  const filas: [number, unknown[]][] = [];
+  const lector = new LectorHoja([], (n, v) => filas.push([n, [...v]]), 4);
+  // En trozos que cortan las etiquetas por la mitad, como llega el archivo.
+  for (let i = 0; i < xml.length; i += 7) lector.agregar(xml.slice(i, i + 7));
+  assert.deepEqual(filas, [[1, ['Tipo', 'Año', 'Semana', 'hl']], [2, ['Pronostico', 2026, 51, 15012]], [3, ['Venta', 2026, 49, 13798.77]]]);
+  // Semana 49 de 2026: del lunes 30/11 al sábado 05/12. Exportada con Mes = 12, le faltan los días de noviembre.
+  const dias49 = [46356, 46357, 46358, 46359, 46360, 46361];
+  assert.deepEqual(mesesQueFaltan([cubo(49, 'AV10', 7584, 10)], 49, dias49), [11]);
+  assert.deepEqual(mesesQueFaltan([cubo(49, 'AV10', 7584, 10), ['Pronostico', 2026, 11, 49, 'Norte', 'Norte', 'AV10', 'D1', 7584, '', '', '', '', '', 2]], 49, dias49), []);
+  const sinMes: FilaCubo = ['Pronostico', 2026, null, 51, 'Norte', 'Norte', 'AV10', 'D1', 7584, '', '', '', '', '', 2];
+  assert.deepEqual(mesesQueFaltan([sinMes], 51, [46370, 46371, 46372, 46373, 46374, 46375]), [], 'sin el mes no se sabe: no avisa');
+});

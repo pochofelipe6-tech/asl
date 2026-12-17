@@ -67,6 +67,13 @@ export class LectorHoja {
   private readonly columnas: number;
   /** Con conEstilos, también el estilo (atributo s) de cada celda, para leer colores y negritas. */
   private readonly estilos: number[] | null;
+  /**
+   * Prefijo de las etiquetas («x» en los Excel que exporta Power BI: <x:row>, <x:c>…), que se quita para leerlas como
+   * las demás; null si no tiene y undefined mientras no se sabe.
+   */
+  private prefijo: RegExp | null | undefined = undefined;
+  /** Número de la última fila leída, para las filas que no lo traen (Power BI no pone r="…"). */
+  private ultimaFila = 0;
   constructor(compartidos: readonly string[], alFila: (fila: number, valores: readonly ValorCelda[], estilos: readonly number[]) => void, columnas = 80, conEstilos = false) {
     this.compartidos = compartidos;
     this.alFila = alFila;
@@ -76,7 +83,15 @@ export class LectorHoja {
   }
 
   agregar(trozo: string) {
-    const t = this.resto ? this.resto + trozo : trozo;
+    let t = this.resto ? this.resto + trozo : trozo;
+    if (this.prefijo === undefined) {
+      const m = /<(?:(\w+):)?worksheet\b/.exec(t);
+      if (m) this.prefijo = m[1] ? new RegExp(`<(/?)${m[1]}:`, 'g') : null;
+      else if (t.length > 4096) this.prefijo = null;
+      // Mientras no se sabe, se guarda todo hasta que llegue la etiqueta completa.
+      else { this.resto = t; return; }
+    }
+    if (this.prefijo) t = t.replace(this.prefijo, '<$1');
     let pos = 0;
     for (;;) {
       const ini = t.indexOf('<row', pos);
@@ -94,18 +109,22 @@ export class LectorHoja {
 
   private fila(t: string, ini: number, finEtiqueta: number, fin: number) {
     const r = t.indexOf(' r="', ini);
-    const numero = r > 0 && r < finEtiqueta ? Number(t.slice(r + 4, t.indexOf('"', r + 4))) : 0;
+    // Sin r="…" (Power BI), la fila es la siguiente a la anterior y cada celda va en la columna siguiente.
+    const numero = r > 0 && r < finEtiqueta ? Number(t.slice(r + 4, t.indexOf('"', r + 4))) : this.ultimaFila + 1;
+    this.ultimaFila = numero;
     const v = this.valores;
     v.fill(null);
     this.estilos?.fill(0);
     let p = finEtiqueta + 1;
+    let siguiente = 0;
     for (;;) {
       const c = t.indexOf('<c ', p);
       if (c < 0 || c >= fin) break;
       const finC = t.indexOf('>', c);
       const atributos = t.slice(c + 3, finC);
-      const ref = atributos.indexOf('r="');
-      const col = ref >= 0 ? columnaDeRef(atributos.slice(ref + 3)) : -1;
+      const ref = atributos.search(/(?:^|\s)r="/);
+      const col = ref >= 0 ? columnaDeRef(atributos.slice(atributos.indexOf('r="', ref) + 3)) : siguiente;
+      siguiente = col + 1;
       if (this.estilos && col >= 0 && col < this.columnas) { const sp = atributos.indexOf(' s="'); this.estilos[col] = sp >= 0 ? Number(atributos.slice(sp + 4, atributos.indexOf('"', sp + 4))) : 0; }
       if (t.charCodeAt(finC - 1) === 47) { p = finC + 1; continue; } // <c …/> sin valor
       const cierre = t.indexOf('</c>', finC);

@@ -19,7 +19,7 @@ import { tablasDeDias, tablasTransitos } from '../shared/transitos-tablas';
 import type { ColumnasTablasTransitos } from '../shared/transitos-tablas';
 import type { LecturaExcelInventario } from '../shared/inventario-excel';
 import {
-  ACTUALIZA, COMPLEMENTOS, FORMATOS, TABLAS_JEFA, TIPOS_TABLA_JEFA, aplicarComplementos, columnasComplemento, columnasTablaJefa, enteroComoExcel, esTablaJefa,
+  ACTUALIZA, COMPLEMENTOS, FORMATOS, TABLAS_JEFA, TIPOS_TABLA_JEFA, aplicarComplementos, columnasComplemento, columnasTablaJefa, esTablaJefa,
   lunesDe, normal, semanaDeDia,
 } from '../shared/formatos-carga';
 import { hlTransito, transitosConCc } from '../shared/formato-transitos';
@@ -943,7 +943,7 @@ async function revisarTablasJefa(nombre: string, tablas: readonly LecturaTablaJe
   const jefaGuardadas: ComplementosGuardados = estados ? await pedirComplementos(estados, TIPOS_TABLA_JEFA) : {};
   const ya = (t: TipoTablaJefa) => new Set(jefaGuardadas[t]?.fecha ?? []);
   const diasDe = (l: LecturaTablaJefa) => [...new Set(l.dia)].sort((a, b) => a - b);
-  const v = { soloNuevos: false, redondear: false };
+  const v = { soloNuevos: false };
   // El ZLTIC del listado de SAP (archivo «Tran») no trae su día: se elige (por defecto, el del encabezado o hoy).
   const listados = tablas.filter(l => l.listado);
   // Las llaves y HL de cada listado tal como salieron de la conversión (antes de sumar los viajes mantenidos o de
@@ -952,17 +952,15 @@ async function revisarTablasJefa(nombre: string, tablas: readonly LecturaTablaJe
   const fechaListado = listados[0]?.listado?.fechaListado ?? null;
   const listadoDelNombre = fechaListado === null ? diaDelNombre(nombre, hoyLocal()) : null;
   const diaListado = { dia: fechaListado ?? listadoDelNombre ?? hoyLocal() };
-  // TMS CD y TMS Plantas del plan TMS del correo: todas sus filas van con la fecha del plan (la de su primera fila, como
-  // hace la jefa); se puede elegir otra.
+  // TMS CD y TMS Plantas del plan TMS del correo: todas sus filas van con la fecha del plan (la de su primera fila PT,
+  // como hace la jefa); se puede elegir otra.
   const planes = tablas.filter(l => l.plan);
   const plan = planes[0]?.plan ?? null;
   const planDelNombre = plan ? diaDelNombre(nombre, hoyLocal()) : null;
   const diaPlan = { dia: plan?.fechaPlan ?? planDelNombre ?? hoyLocal() };
-  // El HL del plan con todos sus decimales; con «redondear», como lo deja la jefa los días que pega la tabla dinámica
-  // redondeada (enteroComoExcel: en los videos del 09/12/2026 la pega desde otra ventana de Excel con «Coincidir con
-  // formato de destino», que pega lo que se ve: 49,5 → 50).
-  const planOriginal = new Map(planes.map(l => [l, l.valor]));
-  const ponerRedondeo = () => { for (const l of planes) { const o = planOriginal.get(l)!; l.valor = v.redondear ? o.map(enteroComoExcel) : o; } comparaciones.clear(); };
+  // El HL del plan se guarda siempre con todos sus decimales: es el valor real. Los días que la jefa pega la tabla
+  // dinámica redondeada (desde otra ventana de Excel con «Coincidir con formato de destino», videos del 09/12/2026) no
+  // se pueden reconocer desde el plan, que es igual esos días.
   // El Tran de SAP viaje por viaje: se guarda (Carga de datos → 4. Tránsitos) y al ZLTIC se le suman los viajes que la
   // jefa mantiene a mano y este Tran ya no trae, si salieron en el mes del día o en el anterior (como su tabla dinámica).
   const tranSap = viajesTran?.length ? listados.find(l => l.tipo === 'zltic' && l.listado?.origen === 'sap') ?? null : null;
@@ -1112,7 +1110,6 @@ async function revisarTablasJefa(nombre: string, tablas: readonly LecturaTablaJe
       }
       if (plan.regionalDelPlan.length) avisoLista(`No ${plan.regionalDelPlan.length > 1 ? 'están' : 'está'} en Base Datos (hoja CDs): ${enLista(plan.regionalDelPlan)}. Su regional se tomó de la columna Region del plan.`);
       if (plan.sinRegional.length) avisoLista(`Sin regional (no ${plan.sinRegional.length > 1 ? 'están' : 'está'} en Base Datos y el plan no la trae): ${enLista(plan.sinRegional)}. Sus renglones no entran en TMS CD.`);
-      if (v.redondear) avisoLista('El HL de cada llave se guarda redondeado a enteros (49,5 → 50).');
     }
     for (const l of tablas) {
       const total = l.valor.reduce((a, b) => a + b, 0);
@@ -1174,18 +1171,9 @@ async function revisarTablasJefa(nombre: string, tablas: readonly LecturaTablaJe
         zona.append(descargar);
       }
     }
-    // TMS redondeado: solo para los días en que la jefa pegó la tabla dinámica sin decimales (no se puede saber antes).
-    let marcaRedondeo: HTMLLabelElement | null = null;
-    if (plan) {
-      marcaRedondeo = crear('label', 'wip-rev-check');
-      const casillaRedondeo = crear('input');
-      casillaRedondeo.type = 'checkbox'; casillaRedondeo.id = 'cdRevRedondear'; casillaRedondeo.checked = v.redondear;
-      casillaRedondeo.addEventListener('change', () => { v.redondear = casillaRedondeo.checked; ponerRedondeo(); pintar(); porId('cdRevRedondear').focus(); });
-      marcaRedondeo.append(casillaRedondeo, 'Guardar el HL redondeado a enteros (márcalo solo si en el Excel el TMS de ese día sale sin decimales)');
-    }
     if (plan) {
       marca.hidden = listados.length + planes.length === tablas.length;
-      const otroNombre = planDelNombre !== null && plan.fechaPlan !== null && planDelNombre !== plan.fechaPlan ? `Ojo: el nombre del archivo dice el ${fecha(planDelNombre)} y la primera fila del plan, el ${fecha(plan.fechaPlan)}.` : '';
+      const otroNombre = planDelNombre !== null && plan.fechaPlan !== null && planDelNombre !== plan.fechaPlan ? `Ojo: el nombre del archivo dice el ${fecha(planDelNombre)} y los renglones PT del plan, el ${fecha(plan.fechaPlan)}.` : '';
       const reemplaza = planes.some(l => ya(l.tipo).has(diaPlan.dia)) ? 'Ese día ya tiene TMS: se cambia por el de este plan (los demás días no se tocan).' : '';
       const nota = notaFecha(plan.fechaPlan, planDelNombre, diaPlan.dia, 'El plan', [otroNombre, reemplaza].filter(Boolean).join(' '));
       if (otroNombre) nota.dataset.tipo = 'aviso';
@@ -1231,7 +1219,7 @@ async function revisarTablasJefa(nombre: string, tablas: readonly LecturaTablaJe
       });
       zona.append(descargar);
     }
-    zona.append(...(marcaRedondeo ? [marcaRedondeo] : []), marca, delArchivo, seleccion);
+    zona.append(marca, delArchivo, seleccion);
     cuerpoDialogo.replaceChildren(bloqueFormato(plan ? 'TMS CD y TMS Plantas (plan TMS del correo)' : listados.length ? 'ZLTIC (listado de tránsitos de SAP)' : nombres.join(', '), como, aviso, actualiza), zona);
     // Los materiales del listado que no están en Base Datos, con su formulario para registrarlos.
     const seccion = listados.length && !sinBaseDatos(guardados)
@@ -1262,11 +1250,10 @@ async function revisarTablasJefa(nombre: string, tablas: readonly LecturaTablaJe
     const elegidas = tablas.map(l => ({ l, dias: elegidos(l) })).filter(x => x.dias.length);
     const que = elegidas.map(({ l, dias }) => `${TABLAS_JEFA[l.tipo].archivo} ${TABLAS_JEFA[l.tipo].semanal ? textoSemanas(dias) : dias.length === 1 ? `del ${fechaLarga(dias[0])}` : textoDias(dias)}`);
     const conViajes = tranSap && viajes.length && elegidos(tranSap).includes(diaListado.dia);
-    const redondeado = v.redondear && elegidas.some(x => x.l.plan) ? ' con el HL redondeado a enteros' : '';
     return {
       inventario: [], transitos: [], tablas: [], plantas: [], jefa: Object.fromEntries(tablas.map(l => [l.tipo, elegidos(l)])),
       viajes: conViajes ? [{ dia: diaListado.dia, filas: [...viajes] }] : undefined,
-      confirmacion: `Listo: se montó ${que.join(' y ')}${redondeado}${sumados.length ? ` (con ${plural(entregas(sumados), 'viaje que mantiene', 'viajes que mantiene')} la jefa)` : ''}. Ya se ve en la pestaña Tránsitos, en 4. Tránsitos y en el Inventario.${textoAgregados(altas.agregados)}`,
+      confirmacion: `Listo: se montó ${que.join(' y ')}${sumados.length ? ` (con ${plural(entregas(sumados), 'viaje que mantiene', 'viajes que mantiene')} la jefa)` : ''}. Ya se ve en la pestaña Tránsitos, en 4. Tránsitos y en el Inventario.${textoAgregados(altas.agregados)}`,
     };
   };
   pintar();
