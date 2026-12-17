@@ -347,7 +347,7 @@ function pintarOcupacion(r: ResultadoInventario) {
     porId('ocRanking').replaceChildren(tablaRanking(hlPorCd(filas ?? [], { dia: r.dia, cds: cdsRanking(), canales: filtro.canales, categorias: filtro.categorias })));
   }
   porId('ocNota').textContent = 'Semáforo como en el Excel: en la primera tabla, verde por debajo de 85 %, amarillo de 85 % a 90 % y rojo desde 90 % (esas filas van en amarillo); en la segunda, 90 % y 95 %. '
-    + 'Inventarios, Preventa, Descarga T1, Descarga T1 D+1, No Show y PT Piso de la segunda tabla salen de lo que tiene escrito la hoja Ocupación del Excel subido. Si escribes en una casilla (acepta cuentas como =6*200), se guarda en este navegador y manda sobre el Excel.';
+    + 'Inventarios, Descarga T1, Descarga T1 D+1, No Show y PT Piso de la segunda tabla salen de lo que tiene escrito la hoja Ocupación del Excel subido. Si escribes en una casilla (acepta cuentas como =6*200), se guarda en este navegador y manda sobre el Excel.';
 }
 
 // ---------- Pintar ----------
