@@ -149,6 +149,7 @@ html[data-tema="claro"] .aa-page{--aa-azul-oscuro:#12239E;--aa-morado:#6B007B}
 .aa-eje{fill:var(--aa-eje);font-size:11.5px;font-weight:600;font-variant-numeric:tabular-nums}
 .aa-eje-x{fill:var(--aa-suave)}
 .aa-cifra{fill:var(--aa-texto);font-size:11.5px;font-weight:800;font-variant-numeric:tabular-nums;pointer-events:none}
+.aa-cifra-pie{font-size:10.5px}
 .aa-parte{fill:var(--c)}
 .aa-col{cursor:pointer}
 .aa-col-zona{fill:transparent;transition:fill .15s ease}
@@ -365,3 +366,17 @@ html[data-tema="claro"] .aa-page{--aa-tc-cabeza:#161616;--aa-tc-sub:#2c2c2c}
 .aa-subir-aviso strong{font-size:15px}
 .aa-resumen-ok{background:#1f9d55;color:#fff;font-weight:700}
 @media(max-width:600px){.aa-subir{padding:20px}.aa-subir-datos{grid-template-columns:1fr;gap:2px}.aa-subir-datos dd{margin-bottom:8px}}
+
+/* ---------- Orden de la tabla por CD: selector arriba y títulos de columna con flecha ---------- */
+.aa-orden-tabla{flex:none;display:inline-flex;align-items:center;gap:8px;margin-left:auto;color:var(--aa-suave);font-size:12px;font-weight:700}
+.aa-orden-tabla select{height:32px;max-width:260px;padding:0 10px 0 13px;border:1px solid var(--aa-borde-campo);border-radius:999px;background:var(--aa-campo);color:var(--aa-texto);font:inherit;font-size:12.5px;font-weight:700;cursor:pointer}
+.aa-orden-tabla select:hover{border-color:var(--cc-amarillo)}
+.aa-orden-tabla select:focus-visible{outline:3px solid var(--cc-foco);outline-offset:2px}
+.aa-orden{display:inline-flex;align-items:center;justify-content:center;gap:6px;width:100%;padding:0;border:0;background:transparent;color:inherit;font:inherit;text-align:inherit;cursor:pointer}
+.aa-th-cd .aa-orden,.aa-th-hl .aa-orden{justify-content:flex-start}
+.aa-orden:hover{text-decoration:underline;text-underline-offset:3px}
+.aa-orden:focus-visible{outline:3px solid var(--cc-foco);outline-offset:2px;border-radius:4px}
+.aa-orden-flecha{flex:none;width:0;height:0;border:4px solid transparent;border-top-color:currentColor;border-bottom:0;margin-top:2px;opacity:.4}
+[aria-sort] .aa-orden-flecha{opacity:1}
+[aria-sort="ascending"] .aa-orden-flecha{border-top:0;border-bottom:4px solid currentColor;margin-top:-2px}
+@media(max-width:700px){.aa-orden-tabla{width:100%;margin-left:0}.aa-orden-tabla select{flex:1;max-width:none}}
