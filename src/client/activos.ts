@@ -218,6 +218,8 @@ interface Grafico {
   columnas: Columna[];
   unidad: string;
   formato: (n: number) => string;
+  /** Cifra sobre la columna, si no es la del formato (HL: sin decimales). */
+  cifraBarra?: (n: number) => string;
   enTabla: boolean;
   ancho: number;
   /** Columna elegida con el teclado. */
@@ -232,11 +234,11 @@ const graficos: Record<string, Grafico> = {
   cdEstibas: nuevoGrafico('aaGCdEst', 'aaGCdEstS', 'Estibas por CD y tipo', 'cd', ESTIBAS, 'estibas'),
   cdCajas: nuevoGrafico('aaGCdCaj', 'aaGCdCajS', 'Estibas plásticas por CD y referencia', 'cd', CAJAS, 'estibas plásticas', cifraEstibas),
   cdIsotanques: nuevoGrafico('aaGCdIso', 'aaGCdIsoS', 'Isotanques por CD', 'cd', ISOTANQUES, 'isotanques'),
-  cdHl: nuevoGrafico('aaGCdHl', 'aaGCdHlS', 'HL pendientes por verter por CD', 'cd', [HL], 'HL', cifraHl),
+  cdHl: { ...nuevoGrafico('aaGCdHl', 'aaGCdHlS', 'HL pendientes por verter por CD', 'cd', [HL], 'HL', cifraHl), cifraBarra: cifraEntera },
   diaEstibas: nuevoGrafico('aaGDiaEst', 'aaGDiaEstS', 'Estibas por día y tipo', 'dia', ESTIBAS, 'estibas'),
   diaCajas: nuevoGrafico('aaGDiaCaj', 'aaGDiaCajS', 'Estibas plásticas por día y referencia', 'dia', CAJAS, 'estibas plásticas', cifraEstibas),
   diaIsotanques: nuevoGrafico('aaGDiaIso', 'aaGDiaIsoS', 'Isotanques por día', 'dia', ISOTANQUES, 'isotanques'),
-  diaHl: nuevoGrafico('aaGDiaHl', 'aaGDiaHlS', 'HL pendientes por verter por día', 'dia', [HL], 'HL', cifraHl),
+  diaHl: { ...nuevoGrafico('aaGDiaHl', 'aaGDiaHlS', 'HL pendientes por verter por día', 'dia', [HL], 'HL', cifraHl), cifraBarra: cifraEntera },
 };
 
 /** Marcas "redondas" del eje (0, 250, 500…): unas 5, de a pasos enteros. */
@@ -346,11 +348,17 @@ function dibujar(g: Grafico, animar = true) {
   const grosor = Math.max(3, Math.min(24, hueco * 0.62));
   // Tablero compacto (como el Power BI): columnas más bajas.
   const ALTO = Math.round(Math.min(210, Math.max(150, ancho * 0.2)));
-  // Cifras sobre todas las columnas: acostadas si caben; si no, de pie (de abajo hacia arriba) y con letra algo menor.
-  const cifras = totales.map(t => (t > 0 ? g.formato(t) : ''));
-  const dePie = cifras.some(t => anchoTexto(t) > hueco - 4);
-  // Arriba queda el espacio para la cifra que más sobresalga (de pie, su largo).
-  const ARRIBA = dePie ? Math.max(24, Math.ceil(Math.max(...cifras.map((t, i) => (t ? anchoTexto(t) * (10.5 / 11.5) + 10 - ALTO * (1 - totales[i] / tope) : 0))))) : 24;
+  const ARRIBA = 24;
+  // Cifras sobre todas las columnas, siempre acostadas. La que no cabe en su columna va sin decimales; si aún no cabe,
+  // abreviada (10,9k) y, como último recurso, con letra más chica. La cifra exacta sigue en la ventanita y en «Ver tabla».
+  const abreviada = (t: number) => (Math.round(t) >= 1000 ? `${(t / 1000).toLocaleString('es-CO', { maximumFractionDigits: 1 })}k` : cifraEntera(t));
+  // Ancho de una cifra en 11,5 px seminegrita: los dígitos miden unos 6,4 px y el punto o la coma, unos 3.
+  const cabe = (texto: string) => [...texto].reduce((a, c) => a + (c === '.' || c === ',' ? 3 : 6.4), 0) <= hueco - 3;
+  const cifras = totales.map(t => {
+    if (t <= 0) return null;
+    const texto = [g.cifraBarra ?? g.formato, cifraEntera, abreviada].map(f => f(t)).find(cabe);
+    return texto ? { texto, chica: false } : { texto: abreviada(t), chica: true };
+  });
 
   // Etiquetas del eje horizontal: rectas en una o dos líneas si caben; inclinadas si no (CD), o salteadas (días).
   let inclinar = false;
@@ -405,12 +413,8 @@ function dibujar(g: Grafico, animar = true) {
       y0 = arriba;
     });
     grupo.append(barra);
-    if (cifras[i]) {
-      const y = yDe(totales[i]) - (dePie ? 6 : 7);
-      grupo.append(dePie
-        ? nodo('text', { x: centro, y, 'text-anchor': 'start', 'dominant-baseline': 'central', transform: `rotate(-90 ${centro} ${y})`, class: 'aa-cifra aa-cifra-pie' }, cifras[i])
-        : nodo('text', { x: centro, y, 'text-anchor': 'middle', class: 'aa-cifra' }, cifras[i]));
-    }
+    const cifraCol = cifras[i];
+    if (cifraCol) grupo.append(nodo('text', { x: centro, y: yDe(totales[i]) - 7, 'text-anchor': 'middle', class: cifraCol.chica ? 'aa-cifra aa-cifra-chica' : 'aa-cifra' }, cifraCol.texto));
     // Etiqueta del eje horizontal.
     if (g.tipo === 'cd') {
       if (inclinar) {
@@ -557,34 +561,49 @@ function celdasDe(fila: HTMLTableRowElement, c: Cantidades, total = false) {
   }
 }
 
-/** Orden de la tabla: por CD (A a Z) o por una columna, de mayor a menor. Se elige arriba o con el título de la columna. */
-let ordenTabla: 'cd' | Cantidad = 'cd';
+/**
+ * Orden de la tabla: una columna (o el CD) y el sentido: 1 es de menor a mayor (de la A a la Z en el CD) y -1, al revés.
+ * Se elige arriba (columna y sentido) o con el título de la columna: otro clic en la misma columna voltea el sentido.
+ */
+type ColumnaOrden = 'cd' | Cantidad;
+let ordenTabla: { col: ColumnaOrden; dir: 1 | -1 } = { col: 'cd', dir: 1 };
 let resumenTabla: ResumenActivos | null = null;
 const campoOrden = porId<HTMLSelectElement>('aaTablaOrden');
-campoOrden.replaceChildren(new Option('CD (A a Z)', 'cd'), ...COLUMNAS_TABLA.map(c => new Option(`${c.nombre} (mayor a menor)`, c.clave)));
-function ponerOrden(orden: 'cd' | Cantidad) {
-  ordenTabla = orden;
-  campoOrden.value = orden;
+const campoSentido = porId<HTMLSelectElement>('aaTablaSentido');
+campoOrden.replaceChildren(new Option('CD', 'cd'), ...COLUMNAS_TABLA.map(c => new Option(c.nombre, c.clave)));
+const textoSentido = (col: ColumnaOrden, dir: 1 | -1) =>
+  col === 'cd' ? (dir === 1 ? 'De la A a la Z' : 'De la Z a la A') : dir === 1 ? 'De menor a mayor' : 'De mayor a menor';
+/** El sentido con que se abre cada columna: el CD de la A a la Z; las cantidades, de mayor a menor. */
+const primerSentido = (col: ColumnaOrden): 1 | -1 => (col === 'cd' ? 1 : -1);
+function ponerOrden(col: ColumnaOrden, dir: 1 | -1) {
+  ordenTabla = { col, dir };
+  campoOrden.value = col;
+  const sentidos: (1 | -1)[] = [primerSentido(col), -primerSentido(col) as 1 | -1];
+  campoSentido.replaceChildren(...sentidos.map(d => new Option(textoSentido(col, d), String(d))));
+  campoSentido.value = String(dir);
   if (resumenTabla) pintarTabla(resumenTabla);
 }
-campoOrden.addEventListener('change', () => ponerOrden(campoOrden.value as 'cd' | Cantidad));
+ponerOrden('cd', 1);
+campoOrden.addEventListener('change', () => { const col = campoOrden.value as ColumnaOrden; ponerOrden(col, primerSentido(col)); });
+campoSentido.addEventListener('change', () => ponerOrden(ordenTabla.col, Number(campoSentido.value) as 1 | -1));
 for (const th of document.querySelectorAll<HTMLTableCellElement>('.aa-tabla-cd thead th[data-orden]')) {
-  const orden = th.dataset.orden as 'cd' | Cantidad;
+  const col = th.dataset.orden as ColumnaOrden;
   const boton = crear('button', 'aa-orden');
   boton.type = 'button';
-  boton.title = orden === 'cd' ? 'Ordenar por CD, de la A a la Z' : 'Ordenar de mayor a menor (otro clic: por CD)';
+  boton.title = col === 'cd' ? 'Ordenar por CD (otro clic: al revés)' : 'Ordenar de mayor a menor (otro clic: de menor a mayor)';
   boton.append(...th.childNodes, crear('i', 'aa-orden-flecha'));
-  // Otro clic en la misma columna vuelve al orden por CD.
-  boton.addEventListener('click', () => ponerOrden(orden === ordenTabla ? 'cd' : orden));
+  boton.addEventListener('click', () => ponerOrden(col, col === ordenTabla.col ? (-ordenTabla.dir as 1 | -1) : primerSentido(col)));
   th.append(boton);
 }
 
 function pintarTabla(r: ResumenActivos) {
   resumenTabla = r;
+  const { col, dir } = ordenTabla;
   const porNombre = (a: string, b: string) => a.localeCompare(b, 'es');
-  const filas = [...r.porCd].sort(([a, fa], [b, fb]) => (ordenTabla === 'cd' ? 0 : fb.cantidades[ordenTabla] - fa.cantidades[ordenTabla]) || porNombre(a, b));
+  // Empates en una cantidad: por CD, de la A a la Z.
+  const filas = [...r.porCd].sort(([a, fa], [b, fb]) => (col === 'cd' ? dir * porNombre(a, b) : dir * (fa.cantidades[col] - fb.cantidades[col]) || porNombre(a, b)));
   for (const th of document.querySelectorAll<HTMLTableCellElement>('.aa-tabla-cd thead th[data-orden]')) {
-    if (th.dataset.orden === ordenTabla) th.setAttribute('aria-sort', ordenTabla === 'cd' ? 'ascending' : 'descending');
+    if (th.dataset.orden === col) th.setAttribute('aria-sort', dir === 1 ? 'ascending' : 'descending');
     else th.removeAttribute('aria-sort');
   }
   porId('aaTablaCuerpo').replaceChildren(...filas.map(([cd, f], i) => {
@@ -608,7 +627,7 @@ function pintarTabla(r: ResumenActivos) {
   pie.append(th);
   celdasDe(pie, r.total, true);
   porId('aaTablaPie').replaceChildren(pie);
-  const enOrden = ordenTabla === 'cd' ? '' : ` · de mayor a menor en ${COLUMNAS_TABLA.find(c => c.clave === ordenTabla)?.nombre ?? ''}`;
+  const enOrden = col === 'cd' ? (dir === 1 ? '' : ' · CD de la Z a la A') : ` · ${textoSentido(col, dir).toLowerCase()} en ${COLUMNAS_TABLA.find(c => c.clave === col)?.nombre ?? ''}`;
   porId('aaTablaSub').textContent = `${textoPeriodo(filtro.desde, filtro.hasta)}${atajo === 'semana' ? ' (solo lunes, miércoles y viernes)' : ''} · ${plural(filas.length, 'CD', 'CD')} · suma de ${plural(r.conteos, 'conteo', 'conteos')}${enOrden}`;
   const faltan = filtro.cd ? [] : CDS_REGIONAL_NORTE.filter(cd => !r.porCd.has(cd));
   const sin = porId('aaSinConteo');
