@@ -12,7 +12,7 @@ import {
   CAJAS, DIAS_DE_CONTEO, ESTIBAS, HL, ISOTANQUES, diaColombia, diasEntre, finDeMes, mesesConConteos, primerDiaConConteos,
   cifraEstibas, resumirActivos, sumarDias, totalCajas, totalEstibas, totalIsotanques, ultimoDiaConConteos,
 } from '../shared/activos';
-import type { Cantidades, Conteo, Referencia, ResumenActivos } from '../shared/activos';
+import type { Cantidad, Cantidades, Conteo, Referencia, ResumenActivos } from '../shared/activos';
 
 const SVG = 'http://www.w3.org/2000/svg';
 const SIN_CONEXION = 'Sin conexión con el servidor. Revisa tu red e inténtalo de nuevo.';
@@ -341,12 +341,16 @@ function dibujar(g: Grafico, animar = true) {
   const etiquetasEje = marcas.map(m => cifraEje(m, corto));
   const IZQUIERDA = Math.round(Math.max(...etiquetasEje.map(anchoTexto)) + 14);
   const DERECHA = 10;
-  const ARRIBA = 24;
   const largo = Math.max(60, ancho - IZQUIERDA - DERECHA);
   const hueco = largo / n;
   const grosor = Math.max(3, Math.min(24, hueco * 0.62));
   // Tablero compacto (como el Power BI): columnas más bajas.
   const ALTO = Math.round(Math.min(210, Math.max(150, ancho * 0.2)));
+  // Cifras sobre todas las columnas: acostadas si caben; si no, de pie (de abajo hacia arriba) y con letra algo menor.
+  const cifras = totales.map(t => (t > 0 ? g.formato(t) : ''));
+  const dePie = cifras.some(t => anchoTexto(t) > hueco - 4);
+  // Arriba queda el espacio para la cifra que más sobresalga (de pie, su largo).
+  const ARRIBA = dePie ? Math.max(24, Math.ceil(Math.max(...cifras.map((t, i) => (t ? anchoTexto(t) * (10.5 / 11.5) + 10 - ALTO * (1 - totales[i] / tope) : 0))))) : 24;
 
   // Etiquetas del eje horizontal: rectas en una o dos líneas si caben; inclinadas si no (CD), o salteadas (días).
   let inclinar = false;
@@ -376,9 +380,6 @@ function dibujar(g: Grafico, animar = true) {
     svg.append(nodo('text', { x: IZQUIERDA - 8, y, 'text-anchor': 'end', 'dominant-baseline': 'central', class: 'aa-eje' }, etiquetasEje[i]));
   });
 
-  // Cifras sobre las columnas: todas si caben; si no, solo la más alta (las demás, en la ventanita y en la tabla).
-  const caben = totales.every(t => anchoTexto(g.formato(t)) <= hueco - 4);
-  const mayor = totales.indexOf(Math.max(...totales));
   const columnas: SVGGElement[] = [];
   g.columnas.forEach((c, i) => {
     const centro = IZQUIERDA + hueco * (i + 0.5);
@@ -404,7 +405,12 @@ function dibujar(g: Grafico, animar = true) {
       y0 = arriba;
     });
     grupo.append(barra);
-    if (totales[i] > 0 && (caben || i === mayor)) grupo.append(nodo('text', { x: centro, y: yDe(totales[i]) - 7, 'text-anchor': 'middle', class: 'aa-cifra' }, g.formato(totales[i])));
+    if (cifras[i]) {
+      const y = yDe(totales[i]) - (dePie ? 6 : 7);
+      grupo.append(dePie
+        ? nodo('text', { x: centro, y, 'text-anchor': 'start', 'dominant-baseline': 'central', transform: `rotate(-90 ${centro} ${y})`, class: 'aa-cifra aa-cifra-pie' }, cifras[i])
+        : nodo('text', { x: centro, y, 'text-anchor': 'middle', class: 'aa-cifra' }, cifras[i]));
+    }
     // Etiqueta del eje horizontal.
     if (g.tipo === 'cd') {
       if (inclinar) {
@@ -551,8 +557,36 @@ function celdasDe(fila: HTMLTableRowElement, c: Cantidades, total = false) {
   }
 }
 
+/** Orden de la tabla: por CD (A a Z) o por una columna, de mayor a menor. Se elige arriba o con el título de la columna. */
+let ordenTabla: 'cd' | Cantidad = 'cd';
+let resumenTabla: ResumenActivos | null = null;
+const campoOrden = porId<HTMLSelectElement>('aaTablaOrden');
+campoOrden.replaceChildren(new Option('CD (A a Z)', 'cd'), ...COLUMNAS_TABLA.map(c => new Option(`${c.nombre} (mayor a menor)`, c.clave)));
+function ponerOrden(orden: 'cd' | Cantidad) {
+  ordenTabla = orden;
+  campoOrden.value = orden;
+  if (resumenTabla) pintarTabla(resumenTabla);
+}
+campoOrden.addEventListener('change', () => ponerOrden(campoOrden.value as 'cd' | Cantidad));
+for (const th of document.querySelectorAll<HTMLTableCellElement>('.aa-tabla-cd thead th[data-orden]')) {
+  const orden = th.dataset.orden as 'cd' | Cantidad;
+  const boton = crear('button', 'aa-orden');
+  boton.type = 'button';
+  boton.title = orden === 'cd' ? 'Ordenar por CD, de la A a la Z' : 'Ordenar de mayor a menor (otro clic: por CD)';
+  boton.append(...th.childNodes, crear('i', 'aa-orden-flecha'));
+  // Otro clic en la misma columna vuelve al orden por CD.
+  boton.addEventListener('click', () => ponerOrden(orden === ordenTabla ? 'cd' : orden));
+  th.append(boton);
+}
+
 function pintarTabla(r: ResumenActivos) {
-  const filas = [...r.porCd].sort(([a], [b]) => a.localeCompare(b, 'es'));
+  resumenTabla = r;
+  const porNombre = (a: string, b: string) => a.localeCompare(b, 'es');
+  const filas = [...r.porCd].sort(([a, fa], [b, fb]) => (ordenTabla === 'cd' ? 0 : fb.cantidades[ordenTabla] - fa.cantidades[ordenTabla]) || porNombre(a, b));
+  for (const th of document.querySelectorAll<HTMLTableCellElement>('.aa-tabla-cd thead th[data-orden]')) {
+    if (th.dataset.orden === ordenTabla) th.setAttribute('aria-sort', ordenTabla === 'cd' ? 'ascending' : 'descending');
+    else th.removeAttribute('aria-sort');
+  }
   porId('aaTablaCuerpo').replaceChildren(...filas.map(([cd, f], i) => {
     const fila = crear('tr');
     fila.style.setProperty('--f', String(i));
@@ -574,7 +608,8 @@ function pintarTabla(r: ResumenActivos) {
   pie.append(th);
   celdasDe(pie, r.total, true);
   porId('aaTablaPie').replaceChildren(pie);
-  porId('aaTablaSub').textContent = `${textoPeriodo(filtro.desde, filtro.hasta)}${atajo === 'semana' ? ' (solo lunes, miércoles y viernes)' : ''} · ${plural(filas.length, 'CD', 'CD')} · suma de ${plural(r.conteos, 'conteo', 'conteos')}`;
+  const enOrden = ordenTabla === 'cd' ? '' : ` · de mayor a menor en ${COLUMNAS_TABLA.find(c => c.clave === ordenTabla)?.nombre ?? ''}`;
+  porId('aaTablaSub').textContent = `${textoPeriodo(filtro.desde, filtro.hasta)}${atajo === 'semana' ? ' (solo lunes, miércoles y viernes)' : ''} · ${plural(filas.length, 'CD', 'CD')} · suma de ${plural(r.conteos, 'conteo', 'conteos')}${enOrden}`;
   const faltan = filtro.cd ? [] : CDS_REGIONAL_NORTE.filter(cd => !r.porCd.has(cd));
   const sin = porId('aaSinConteo');
   sin.hidden = !faltan.length;
