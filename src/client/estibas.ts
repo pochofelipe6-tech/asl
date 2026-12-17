@@ -186,11 +186,65 @@ function barras(caja: HTMLElement, filas: readonly FilaBarra[], sinDatos: string
   caja.replaceChildren(...lista);
 }
 
+interface GrupoColumnas { nombre: string; valores: number[] }
+const medidor = document.createElement('canvas').getContext('2d');
+function anchoTexto(texto: string, letra: string) {
+  if (!medidor) return texto.length * 7;
+  medidor.font = letra;
+  return medidor.measureText(texto).width;
+}
+/** Columnas agrupadas (una por serie, lado a lado) con su cifra encima. Si no caben, la gráfica se desplaza de lado. */
+function columnas(caja: HTMLElement, grupos: readonly GrupoColumnas[], series: readonly { nombre: string; color: string }[], alto: number, maxBarra: number) {
+  const visible = Math.floor(caja.clientWidth);
+  if (!visible) return;
+  if (!grupos.length) { caja.replaceChildren(vacio('Sin facturas con los filtros elegidos.')); return; }
+  const k = series.length, separa = 3, ARRIBA = 24, ABAJO = 40;
+  // Cada grupo necesita al menos el ancho de su nombre; si no caben todos, la gráfica se alarga y se desplaza de lado.
+  const letra = getComputedStyle(caja).fontFamily;
+  const nombreMasLargo = Math.max(...grupos.map(g => {
+    const partes = /^(.*?)\s*(\([^)]*\))$/.exec(g.nombre);
+    return Math.max(anchoTexto(partes ? partes[1] : g.nombre, `700 11.5px ${letra}`), partes ? anchoTexto(partes[2], `600 10.5px ${letra}`) : 0);
+  }));
+  // Si falta poco, los nombres se achican un poco (hasta 70 %); si falta más, la gráfica se alarga y se desplaza de lado.
+  const libre = (visible - 16) / grupos.length, escala = Math.min(1, (libre - 4) / nombreMasLargo);
+  const cabe = libre >= 44 && escala >= 0.7;
+  const ancho = cabe ? visible : Math.ceil(grupos.length * (Math.max(62, nombreMasLargo + 4) + 6) + 16);
+  const letraNombre = `${(cabe ? 11.5 * escala : 11.5).toFixed(1)}px`, letraCodigo = `${(cabe ? 10.5 * escala : 10.5).toFixed(1)}px`;
+  const tope = Math.max(1, ...grupos.flatMap(g => g.valores));
+  const bruto = 10 ** Math.floor(Math.log10(tope / 5));
+  const paso = [1, 2, 2.5, 5, 10, 20].map(m => m * bruto).find(v => Math.ceil(tope / v) <= 5) ?? tope;
+  const max = Math.ceil(tope / paso) * paso;
+  const y = (v: number) => ARRIBA + (alto - ARRIBA - ABAJO) * (1 - v / max);
+  const porGrupo = (ancho - 16) / grupos.length;
+  const barra = Math.min(maxBarra, (porGrupo * 0.78 - separa * (k - 1)) / k), bloque = barra * k + separa * (k - 1);
+  // Cifras completas siempre; con columnas angostas, en letra más chica.
+  const letraCifra = barra >= 26 ? '' : '9px';
+  const svg = nodo('svg', { width: ancho, height: alto, viewBox: `0 0 ${ancho} ${alto}`, class: 'es-svg', role: 'img', 'aria-label': series.map(s => s.nombre).join(' y ') });
+  for (let v = paso; v <= max; v += paso) svg.append(nodo('line', { x1: 8, x2: ancho - 8, y1: y(v), y2: y(v), class: 'es-guia' }));
+  svg.append(nodo('line', { x1: 8, x2: ancho - 8, y1: y(0), y2: y(0), class: 'es-base' }));
+  grupos.forEach((g, i) => {
+    const centro = 8 + porGrupo * (i + 0.5), x0 = centro - bloque / 2;
+    const el = nodo('g', {});
+    el.append(nodo('title', {}, `${g.nombre} · ${series.map((s, j) => `${s.nombre}: ${cifra(g.valores[j] ?? 0)}`).join(' · ')}`));
+    g.valores.forEach((v, j) => {
+      const x = x0 + j * (barra + separa), arriba = y(v), r = Math.min(5, barra / 2, y(0) - arriba);
+      if (v > 0) el.append(nodo('path', { fill: series[j].color, d: `M${x},${y(0)}V${arriba + r}Q${x},${arriba} ${x + r},${arriba}H${x + barra - r}Q${x + barra},${arriba} ${x + barra},${arriba + r}V${y(0)}Z` }));
+      if (v > 0) { const t = nodo('text', { x: x + barra / 2, y: arriba - 5, 'text-anchor': 'middle', class: 'es-cifra' }, cifra(v)); t.style.fontSize = letraCifra; el.append(t); }
+    });
+    // El nombre en una línea y el código del CD (si lo tiene) debajo.
+    const partes = /^(.*?)\s*(\([^)]*\))$/.exec(g.nombre);
+    const nombre = nodo('text', { x: centro, y: y(0) + 17, 'text-anchor': 'middle', class: 'es-col-nombre' }, partes ? partes[1] : g.nombre);
+    nombre.style.fontSize = letraNombre;
+    el.append(nombre);
+    if (partes) { const codigo = nodo('text', { x: centro, y: y(0) + 31, 'text-anchor': 'middle', class: 'es-col-codigo' }, partes[2]); codigo.style.fontSize = letraCodigo; el.append(codigo); }
+    svg.append(el);
+  });
+  caja.replaceChildren(svg);
+}
+
 function pintarCentrosYPlantas(r: ResultadoEstibas) {
-  barras(porId('esCentros'), r.porCentro.map(c => ({ nombre: c.nombre, partes: [{ valor: c.carga, color: COLOR.envases }, { valor: c.madera, color: COLOR.madera }], cifras: [c.carga, c.madera] })),
-    'Sin facturas con los filtros elegidos.', [{ nombre: 'Carga', color: COLOR.envases }, { nombre: 'Vacías', color: COLOR.madera }]);
-  barras(porId('esPlantas'), r.porPlanta.map(p => ({ nombre: p.nombre, partes: [{ valor: p.envases, color: COLOR.envases }, { valor: p.cola, color: COLOR.cola }], cifras: [p.envases, p.cola] })),
-    'Sin facturas con los filtros elegidos.', [{ nombre: 'Envases', color: COLOR.envases }, { nombre: 'Cola', color: COLOR.cola }]);
+  columnas(porId('esCentros'), r.porCentro.map(c => ({ nombre: c.nombre, valores: [c.carga, c.madera] })), [{ nombre: 'Carga', color: COLOR.envases }, { nombre: 'Vacías', color: COLOR.madera }], 300, 30);
+  columnas(porId('esPlantas'), r.porPlanta.map(p => ({ nombre: p.nombre, valores: [p.envases, p.cola] })), [{ nombre: 'Envases', color: COLOR.envases }, { nombre: 'Cola', color: COLOR.cola }], 270, 44);
 }
 
 // Cajas plásticas solas: una ficha por referencia; la elegida muestra sus CD y sus plantas.
@@ -508,3 +562,9 @@ new ResizeObserver(([e]) => {
   const ancho = Math.round(e.contentRect.width);
   if (ancho && ancho !== anchoDia && resultado) { anchoDia = ancho; pintarPorDia(resultado.porDia); }
 }).observe(porId('esPorDia'));
+// Las columnas por CD y por planta también.
+let anchoColumnas = 0;
+new ResizeObserver(([e]) => {
+  const ancho = Math.round(e.contentRect.width);
+  if (ancho && ancho !== anchoColumnas && resultado) { anchoColumnas = ancho; pintarCentrosYPlantas(resultado); }
+}).observe(porId('esCentros'));
