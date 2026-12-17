@@ -11,6 +11,8 @@ import { validarColumnasFms } from '../shared/ofe.ts';
 import type { ColumnasFms } from '../shared/ofe.ts';
 import { ESQUEMA_BAJAS, validarColumnasBajas } from '../shared/bajas.ts';
 import type { ColumnasBajas } from '../shared/bajas.ts';
+import { ESQUEMA_ESTIBAS, validarColumnasEstibas } from '../shared/estibas.ts';
+import type { ColumnasEstibas } from '../shared/estibas.ts';
 import { ESQUEMA_IF, validarColumnasIf } from '../shared/if-cd.ts';
 import type { ColumnasIf } from '../shared/if-cd.ts';
 import { diasForecast, validarColumnasForecast } from '../shared/forecast.ts';
@@ -78,6 +80,11 @@ export const rutasForecast = (pool: pg.Pool | null, sesion: Sesion) => rutasCarg
 /** Bajas: un Excel de SAP por mes; cada archivo llena las fechas contables que trae. */
 export const rutasBajas = (pool: pg.Pool | null, sesion: Sesion) => rutasCargas(pool, sesion, 'Bajas', {
   bajas: { validar: validarColumnasBajas, dias: (d: ColumnasBajas) => d.fecha, esquema: ESQUEMA_BAJAS },
+});
+
+/** Control de estibas: el Z45 de SAP (estibas facturadas de los CD a las plantas); cada archivo llena las fechas contables que trae. */
+export const rutasEstibas = (pool: pg.Pool | null, sesion: Sesion) => rutasCargas(pool, sesion, 'Control de estibas', {
+  estibas: { validar: validarColumnasEstibas, dias: (d: ColumnasEstibas) => d.fecha, esquema: ESQUEMA_ESTIBAS },
 });
 
 /**

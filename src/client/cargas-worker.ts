@@ -1,4 +1,4 @@
-// Lee Data WIP.xlsx, Data FMS.xlsx o el Excel de bajas de SAP en segundo plano, lo pasa a columnas y lo comprime con gzip para subirlo.
+// Lee Data WIP.xlsx, Data FMS.xlsx, el Excel de bajas o el Z45 de estibas de SAP en segundo plano, lo pasa a columnas y lo comprime con gzip para subirlo.
 // Detecta el tipo por el encabezado de cada hoja (normalmente "Hoja1" en WIP y "Data FMS" en FMS).
 // Se le envía { file, tipo } y responde solo si el archivo es del tipo pedido.
 // WIP no se comprime aquí: se devuelve lo leído de cada hoja (con fechas o el WIP nacional por centro) para revisarlo en
@@ -8,8 +8,9 @@ import { esEncabezadoWip, esEncabezadoWipCentro, leerWip, leerWipCentro, COLUMNA
 import type { ColumnasWip, LecturaWipCentro } from '../shared/wip';
 import { esEncabezadoFms, leerFms, COLUMNAS_FMS } from '../shared/ofe';
 import { esEncabezadoBajas, leerBajas } from '../shared/bajas';
+import { COLUMNAS_ESTIBAS, esEncabezadoEstibas, leerEstibas } from '../shared/estibas';
 
-export type TipoCargaComando = 'wip' | 'fms' | 'bajas';
+export type TipoCargaComando = 'wip' | 'fms' | 'bajas' | 'estibas';
 export interface PedidoWorkerCargas { file: File; tipo: TipoCargaComando }
 /** Una hoja de WIP leída: con fechas (Data WIP) o por centro (WIP nacional de un día, sin fecha). */
 export type HojaWip =
@@ -43,6 +44,7 @@ const LECTORES = {
   wip: { es: (f: readonly unknown[]) => esEncabezadoWip(f) || esEncabezadoWipCentro(f), leer: leerWip, nombre: 'Data WIP', columnas: COLUMNAS_WIP },
   fms: { es: esEncabezadoFms, leer: leerFms, nombre: 'Data FMS', columnas: COLUMNAS_FMS },
   bajas: { es: esEncabezadoBajas, leer: leerBajas, nombre: 'el Excel de bajas', columnas: ['Ce.', 'Nombre 1', 'CMv', 'Material', 'Texto breve de material', 'Fe.contab.', 'Cantidad', 'Importe ML'] },
+  estibas: { es: esEncabezadoEstibas, leer: leerEstibas, nombre: 'el Z45 de facturación de estibas', columnas: COLUMNAS_ESTIBAS },
 } as const;
 
 async function comprimir(texto: string): Promise<ArrayBuffer> {

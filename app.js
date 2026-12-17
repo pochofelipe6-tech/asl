@@ -1823,6 +1823,29 @@ function validarColumnasBajas(datos) {
 var gerenciaDeCd = /* @__PURE__ */ new Map();
 for (const g of GERENCIAS) if (!gerenciaDeCd.has(g.cd)) gerenciaDeCd.set(g.cd, g);
 
+// src/shared/estibas.ts
+var MAX_FILAS_ESTIBAS = 3e5;
+var ESQUEMA_ESTIBAS = {
+  filas: ["fecha", "documento", "cantidad"],
+  indices: { material: "materiales", centro: "centros", destino: "destinos" }
+};
+function validarColumnasEstibas(datos) {
+  const d = datos;
+  if (!d || d.tipo !== "estibas" || d.version !== 1) return "El tipo de archivo no coincide.";
+  const n = d.fecha?.length ?? 0;
+  if (n < 1 || n > MAX_FILAS_ESTIBAS) return "La cantidad de filas no es v\xE1lida.";
+  const numeros = (a) => Array.isArray(a) && a.length === n && a.every((v) => typeof v === "number" && Number.isFinite(v));
+  if (!numeros(d.fecha) || !numeros(d.cantidad)) return "Las columnas de fecha o cantidad no son v\xE1lidas.";
+  if (!Array.isArray(d.documento) || d.documento.length !== n || !d.documento.every((v) => typeof v === "string" && v.length <= 30)) return "La columna de documento no es v\xE1lida.";
+  for (const [col, lista] of Object.entries(ESQUEMA_ESTIBAS.indices)) {
+    const l = d[lista];
+    const idx = d[col];
+    if (!Array.isArray(l) || !l.every((v) => typeof v === "string" && v.length <= 160)) return `La lista ${lista} no es v\xE1lida.`;
+    if (!Array.isArray(idx) || idx.length !== n || !idx.every((i) => Number.isInteger(i) && i >= 0 && i < l.length)) return `La columna ${col} no es v\xE1lida.`;
+  }
+  return null;
+}
+
 // src/shared/inventario.ts
 var MAX_FILAS_INVENTARIO = 8e5;
 var NUMEROS = ["piso", "calidad", "bloqueado", "transitos", "frc", "tms", "tmsD1", "so", "noShow", "soMtd", "noShowMtd", "unidades", "capacidad"];
@@ -2099,6 +2122,9 @@ var rutasForecast = (pool, sesion) => rutasCargas(pool, sesion, "Forecast", {
 });
 var rutasBajas = (pool, sesion) => rutasCargas(pool, sesion, "Bajas", {
   bajas: { validar: validarColumnasBajas, dias: (d) => d.fecha, esquema: ESQUEMA_BAJAS }
+});
+var rutasEstibas = (pool, sesion) => rutasCargas(pool, sesion, "Control de estibas", {
+  estibas: { validar: validarColumnasEstibas, dias: (d) => d.fecha, esquema: ESQUEMA_ESTIBAS }
 });
 var rutasInventario = (pool, sesion) => {
   const router = rutasCargas(pool, sesion, "Inventario Regional Norte", {
@@ -2595,6 +2621,7 @@ app.use("/api/t1", rutasT1(dbFrescura, leerSesion));
 app.use("/api/wip", rutasWip(dbFrescura, leerSesion));
 app.use("/api/ofe", rutasOfe(dbFrescura, leerSesion));
 app.use("/api/bajas", rutasBajas(dbFrescura, leerSesion));
+app.use("/api/estibas", rutasEstibas(dbFrescura, leerSesion));
 app.use("/api/if", rutasIf(dbFrescura, leerSesion));
 app.use("/api/forecast", rutasForecast(dbFrescura, leerSesion));
 app.use("/api/inventario", rutasInventario(dbFrescura, leerSesion));
@@ -2812,6 +2839,7 @@ app.get("/t1", paginaProtegida("t1.html"));
 app.get("/wip", paginaProtegida("wip.html"));
 app.get("/ofe", paginaProtegida("ofe.html"));
 app.get("/bajas", paginaProtegida("bajas.html"));
+app.get("/estibas", paginaProtegida("estibas.html"));
 app.get("/if", paginaProtegida("if.html"));
 app.get("/forecast", paginaProtegida("forecast.html"));
 app.get("/inventario", paginaProtegida("inventario.html"));

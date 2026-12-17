@@ -12,7 +12,7 @@ import { soloAdministradoresEscriben } from './src/server/permisos.ts';
 import { rutasPreventas } from './src/server/preventas.ts';
 import { rutasFormularios } from './src/server/formularios.ts';
 import { rutasSolicitudes } from './src/server/solicitudes.ts';
-import { rutasBajas, rutasForecast, rutasIf, rutasInventario, rutasOfe, rutasT1, rutasWip } from './src/server/t1.ts';
+import { rutasBajas, rutasEstibas, rutasForecast, rutasIf, rutasInventario, rutasOfe, rutasT1, rutasWip } from './src/server/t1.ts';
 import { crearAcceso, type SesionUsuario } from './src/server/usuarios.ts';
 
 // Se entra con cédula y contraseña (src/server/usuarios.ts); los usuarios viven en la base (SUPABASE_DB_URL).
@@ -158,6 +158,7 @@ app.use('/api/t1', rutasT1(dbFrescura, leerSesion));
 app.use('/api/wip', rutasWip(dbFrescura, leerSesion));
 app.use('/api/ofe', rutasOfe(dbFrescura, leerSesion));
 app.use('/api/bajas', rutasBajas(dbFrescura, leerSesion));
+app.use('/api/estibas', rutasEstibas(dbFrescura, leerSesion));
 app.use('/api/if', rutasIf(dbFrescura, leerSesion));
 app.use('/api/forecast', rutasForecast(dbFrescura, leerSesion));
 app.use('/api/inventario', rutasInventario(dbFrescura, leerSesion));
@@ -320,6 +321,7 @@ app.get('/t1', paginaProtegida('t1.html'));
 app.get('/wip', paginaProtegida('wip.html'));
 app.get('/ofe', paginaProtegida('ofe.html'));
 app.get('/bajas', paginaProtegida('bajas.html'));
+app.get('/estibas', paginaProtegida('estibas.html'));
 app.get('/if', paginaProtegida('if.html'));
 app.get('/forecast', paginaProtegida('forecast.html'));
 app.get('/inventario', paginaProtegida('inventario.html'));

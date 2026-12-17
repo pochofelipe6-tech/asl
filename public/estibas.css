@@ -1,0 +1,131 @@
+/* Control de facturación de estibas (/estibas), con el diseño del boceto 1 («todo en una pantalla»). Usa las piezas de
+   Seguimiento T1 (t1.css: filtros, tarjetas, encabezado, tema claro/oscuro con las variables --t1-*); aquí va lo propio:
+   KPIs con su tendencia, columnas por día, dona, barras, fichas de cajas, tablas y los plegables. */
+.es-tablero{gap:16px}
+.es-kpis .t1-kpi-valor{white-space:nowrap}
+.es-kpis .t1-kpi-icono svg{width:28px;height:28px}
+.es-app .pv-hero p{max-width:620px;margin-top:8px}
+.es-nota{margin:14px 0 0;padding:11px 14px;border-left:4px solid var(--cc-amarillo);border-radius:8px;background:var(--t1-suave-amarillo);color:var(--t1-suave);font-size:12.5px;line-height:1.5}
+.es-fila-ancha{grid-template-columns:minmax(0,1.6fr) minmax(0,1fr)}
+
+/* KPIs con la línea de su tendencia diaria al pie */
+.es-kpis-chispa .t1-kpi{position:relative;padding-bottom:32px}
+.es-chispa{position:absolute;right:0;bottom:0;left:0;width:100%;height:34px;pointer-events:none}
+
+/* Columnas por día */
+.es-grafico{min-width:0;min-height:240px}
+.es-svg{display:block;overflow:visible}
+.es-base{stroke:var(--t1-base);stroke-width:1;shape-rendering:crispEdges}
+.es-eje{fill:var(--t1-eje);font-size:11.5px;font-weight:600;font-variant-numeric:tabular-nums}
+.es-cifra{fill:var(--t1-texto);font-size:10.5px;font-weight:800;font-variant-numeric:tabular-nums;pointer-events:none}
+
+/* Leyendas */
+.es-leyenda{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}
+.es-leyenda-item{display:flex;align-items:flex-start;gap:9px;color:var(--t1-suave);font-size:12.5px;font-weight:600}
+.es-leyenda-item i{flex:none;width:11px;height:11px;margin-top:3px;border-radius:3px}
+.es-leyenda-item b{display:block;margin-top:2px;color:var(--t1-texto);font-size:19px;font-weight:800;font-variant-numeric:tabular-nums}
+.es-leyenda-item b small{color:var(--t1-suave);font-size:11px;font-weight:700}
+.es-leyenda-linea{display:flex;flex-wrap:wrap;gap:6px 18px;margin-bottom:12px}
+.es-leyenda-linea .es-leyenda-item b{display:inline;margin:0 0 0 6px;font-size:13px}
+
+/* Dona de la composición */
+.es-dona-caja{display:grid;grid-template-columns:190px minmax(0,1fr);align-items:center;gap:18px}
+.es-dona{display:block;width:190px;height:190px}
+.es-dona-fondo{stroke:var(--t1-pista)}
+.es-dona-valor{fill:var(--t1-texto);font-size:28px;font-weight:900}
+.es-dona-sub{fill:var(--t1-suave);font-size:13px;font-weight:700}
+.es-dona-caja .es-leyenda{grid-template-columns:1fr}
+
+/* Barras horizontales: nombre, barra (apilada si hay varias partes) y una cifra por parte (--es-cifras). */
+.es-barras{--es-cifras:1;display:flex;flex-direction:column;gap:11px;min-width:0}
+.es-barra{display:grid;grid-template-columns:minmax(90px,170px) minmax(40px,1fr) repeat(var(--es-cifras),58px);gap:10px;align-items:center;font-size:12.5px}
+.es-barra-nombre{overflow:hidden;color:var(--t1-texto);font-weight:700;text-overflow:ellipsis;white-space:nowrap}
+.es-barra-pista{display:flex;height:12px;overflow:hidden;border-radius:99px;background:var(--t1-pista)}
+.es-barra-pista i{display:block;height:100%;background:var(--cc-amarillo);transition:width .35s ease}
+.es-barra-valor{color:var(--t1-texto);font-weight:800;font-variant-numeric:tabular-nums;text-align:right}
+.es-barra-cabeza{margin-bottom:-4px}
+.es-barra-cabeza .es-barra-valor{display:flex;align-items:center;justify-content:flex-end;gap:5px;color:var(--t1-suave);font-size:11px;font-weight:800;text-transform:uppercase;letter-spacing:.03em}
+.es-barra-cabeza .es-barra-valor{overflow:visible;white-space:nowrap}
+.es-barra-cabeza .es-barra-valor i{flex:0 0 9px;width:9px;height:9px;border-radius:2px}
+
+/* Cajas plásticas solas: fichas por referencia y el detalle de la elegida */
+.es-fichas{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:10px}
+.es-ficha{display:flex;flex-direction:column;align-items:flex-start;gap:4px;min-width:0;padding:12px 14px;border:1px solid var(--t1-borde);border-radius:14px;background:var(--t1-card-2);color:var(--t1-texto);font:inherit;text-align:left;cursor:pointer;transition:border-color .15s ease,background .15s ease}
+.es-ficha:hover{border-color:var(--cc-amarillo)}
+.es-ficha:focus-visible{outline:2px solid var(--cc-amarillo);outline-offset:2px}
+.es-ficha[aria-pressed="true"]{border-color:var(--cc-amarillo);box-shadow:inset 0 0 0 1px var(--cc-amarillo);background:var(--t1-suave-amarillo)}
+.es-ficha-nombre{color:var(--t1-suave);font-size:12px;font-weight:700}
+.es-ficha strong{font-size:26px;font-weight:900;font-variant-numeric:tabular-nums}
+.es-ficha small{color:var(--t1-suave);font-size:11.5px}
+.es-cajas-detalle{margin-top:14px}
+.es-caja{min-width:0;padding:14px 16px;border:1px solid var(--t1-borde);border-radius:14px;background:var(--t1-card-2)}
+.es-caja h4{margin:0 0 12px;color:var(--t1-texto);font-size:13.5px;font-weight:800}
+.es-caja .es-barra{grid-template-columns:minmax(80px,150px) minmax(40px,1fr) 48px;font-size:12px}
+.es-caja .t1-grafico-vacio{margin:4px 0}
+.es-subtitulo{margin:20px 0 2px;color:var(--t1-texto);font-size:14px;font-weight:800}
+.es-subtitulo-nota{margin:0 0 10px;color:var(--t1-suave);font-size:12.5px}
+
+/* Plegables (detalle de facturas y reglas de cálculo) */
+.es-plegable>summary{display:flex;align-items:center;gap:12px;list-style:none;cursor:pointer}
+.es-plegable>summary::-webkit-details-marker{display:none}
+.es-plegable-texto{display:flex;flex-direction:column;min-width:0}
+.es-plegable-texto strong{color:var(--t1-texto);font-size:15.5px;font-weight:800}
+.es-plegable-texto span{color:var(--t1-suave);font-size:12.5px}
+.es-abrir{display:inline-flex;align-items:center;gap:6px;margin-left:auto;padding:7px 14px;border:1px solid var(--t1-borde-campo);border-radius:99px;color:var(--t1-texto);font-size:13px;font-weight:800;white-space:nowrap}
+.es-abrir::after{content:'▾';color:var(--cc-amarillo);transition:transform .2s ease}
+.es-plegable[open] .es-abrir::after{transform:rotate(180deg)}
+.es-plegable>summary:hover .es-abrir{border-color:var(--cc-amarillo)}
+.es-plegable>summary:focus-visible{outline:2px solid var(--cc-amarillo);outline-offset:4px;border-radius:12px}
+.es-plegable[open]>summary{margin-bottom:14px}
+.es-plegable-cabeza{display:flex;flex-wrap:wrap;align-items:center;gap:10px 16px;margin-bottom:12px}
+.es-plegable-cabeza p{margin:0;color:var(--t1-suave);font-size:12.5px}
+.es-exportar{margin-left:auto}
+
+/* Tablas */
+.es-tabla-caja{overflow:auto;border:1px solid var(--t1-borde);border-radius:12px}
+.es-tabla-caja:focus-visible{outline:2px solid var(--cc-amarillo);outline-offset:2px}
+.es-tabla{width:100%;border-collapse:collapse;color:var(--t1-texto);font-size:12.5px}
+.es-tabla th,.es-tabla td{padding:8px 12px;text-align:left;vertical-align:middle}
+.es-tabla thead th{position:sticky;top:0;z-index:2;background:var(--cc-amarillo);color:#111;font-size:11.5px;font-weight:800}
+.es-tabla tbody tr+tr>*{border-top:1px solid var(--t1-borde)}
+.es-tabla .num{text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap}
+.es-tabla tbody th{font-weight:800}
+.es-tabla tfoot>tr>*{border-top:2px solid var(--t1-borde);background:var(--t1-card-2);font-weight:900}
+.es-matriz{min-width:760px;table-layout:fixed}
+.es-matriz th:first-child{width:18%}
+.es-matriz thead th:not(:first-child){text-align:right}
+.es-pie{margin:10px 0 0;color:var(--t1-suave);font-size:12.5px}
+.es-detalle-caja{max-height:460px}
+.es-detalle{min-width:960px}
+.es-detalle td{white-space:nowrap}
+.es-detalle .es-doc{border-right:1px solid var(--t1-borde);background:var(--t1-card-2);font-variant-numeric:tabular-nums;text-align:center;white-space:nowrap}
+.es-detalle .es-material{font-weight:800;font-variant-numeric:tabular-nums}
+.es-detalle tr.es-caja-sola td{background:color-mix(in srgb,var(--cc-amarillo) 20%,transparent)}
+.es-detalle tr.es-caja-sola td:first-of-type{box-shadow:inset 4px 0 0 var(--cc-amarillo)}
+.es-tipo{display:inline-block;padding:3px 8px;border-radius:99px;background:var(--t1-pista);color:var(--t1-suave);font-size:11px;font-weight:800}
+.es-tipo-madera{background:#ffd10029;color:#b88a00}
+html:not([data-tema="claro"]) .es-tipo-madera{color:#ffd100}
+.es-tipo-sin{background:var(--t1-alerta-fondo);color:var(--t1-alerta)}
+.es-paginas{display:flex;align-items:center;justify-content:flex-end;gap:8px;margin-top:10px;color:var(--t1-suave);font-size:12.5px;font-weight:700}
+
+/* Reglas de cálculo */
+.es-reglas{margin:0}
+.es-reglas div{display:flex;justify-content:space-between;gap:16px;padding:10px 0;border-bottom:1px solid var(--t1-borde);font-size:13px}
+.es-reglas dt{color:var(--t1-suave);font-weight:600}
+.es-reglas dd{margin:0;color:var(--t1-texto);font-weight:800;text-align:right}
+
+@media(max-width:1100px){
+  .es-fila-ancha{grid-template-columns:1fr}
+  .es-fichas{grid-template-columns:repeat(2,minmax(0,1fr))}
+}
+@media(max-width:700px){
+  .es-leyenda{grid-template-columns:1fr}
+  .es-dona-caja{grid-template-columns:1fr;justify-items:center}
+  .es-exportar{width:100%;margin-left:0}
+  .es-barra{grid-template-columns:minmax(80px,110px) minmax(30px,1fr) repeat(var(--es-cifras),48px);gap:8px}
+  .es-barra-cabeza .es-barra-valor{gap:3px;font-size:9.5px;letter-spacing:0}
+  .es-plegable>summary{flex-wrap:wrap}
+  .es-abrir{margin-left:0}
+  .es-reglas div{flex-direction:column;gap:2px}
+  .es-reglas dd{text-align:left}
+}
