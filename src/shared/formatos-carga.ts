@@ -202,7 +202,7 @@ export interface LecturaTablaJefa {
   listado?: NonNullable<LecturaComplemento['conversion']>;
   /**
    * TMS CD y TMS Plantas armados con el plan TMS del correo (hoja Data TMS, formato-tms.ts). Todas sus filas van con
-   * la fecha del plan (la de su primera fila, como hace la jefa); al revisar se puede elegir otra.
+   * la fecha del plan (la de su primera fila PT, como hace la jefa); al revisar se puede elegir otra.
    */
   plan?: PlanTms;
 }
@@ -224,7 +224,7 @@ export interface PlanTms {
   filas: number; pt: number;
   /** Renglones PT que van a un CD de la Regional Norte (los de TMS CD). */
   ptNorte: number;
-  /** La fecha de la primera fila: la del plan (la jefa la copia en toda la columna Fecha). */
+  /** La fecha de la primera fila PT: la del plan (la jefa la copia en toda la columna Fecha). */
   fechaPlan: number | null;
   /** Renglones PT con otra fecha o sin fecha (viajes de los días siguientes): como en el Excel, van con la del plan. */
   otraFecha: number;

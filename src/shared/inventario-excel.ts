@@ -35,8 +35,9 @@ export async function hojasDelLibro(archivo: Blob, partes: Map<string, EntradaZi
   const hojas = new Map<string, EntradaZip>();
   if (!libro || !rels) return hojas;
   const [libroXml, relsXml] = await Promise.all([textoEntrada(archivo, libro), textoEntrada(archivo, rels)]);
-  const destinos = new Map([...relsXml.matchAll(/<Relationship\b[^>]*?\bId="([^"]+)"[^>]*?\bTarget="([^"]+)"/g)].map(m => [m[1], m[2]]));
-  for (const m of libroXml.matchAll(/<sheet\b[^>]*?\bname="([^"]+)"[^>]*?\br:id="([^"]+)"/g)) {
+  // Los atributos pueden venir en cualquier orden y las etiquetas con prefijo («<x:sheet>», como las exporta Power BI).
+  const destinos = new Map([...relsXml.matchAll(/<(?:\w+:)?Relationship\b([^>]*)>/g)].map(m => [/\bId="([^"]+)"/.exec(m[1])?.[1], /\bTarget="([^"]+)"/.exec(m[1])?.[1]]));
+  for (const m of libroXml.matchAll(/<(?:\w+:)?sheet\b[^>]*?\bname="([^"]+)"[^>]*?\br:id="([^"]+)"/g)) {
     const destino = destinos.get(m[2]);
     const parte = destino && partes.get(destino.startsWith('/') ? destino.slice(1) : `xl/${destino}`);
     if (parte) hojas.set(normal(m[1].replace(/&amp;/g, '&')), parte);

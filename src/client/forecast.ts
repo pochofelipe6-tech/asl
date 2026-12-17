@@ -17,7 +17,7 @@ import { maestrosIf } from '../shared/if-cd';
 import {
   BLANCO, COLUMNAS_CUBO, COLUMNAS_FRC, COLUMNAS_VALIDACION, SEGMENTADORES, TABLAS_FORECAST, calcularTabla, claveDato,
   diasDeSemanaCubo, frcDiaDe, frcSemanalDe, fuenteCubo, fuenteFrc, fuentePlana, fuenteValidacion, itemsDe, juntarForecast,
-  leerArchivoForecast, pasaFiltro, pasarSemanaAFrc, semanaDe, semanaIso, semanasCubo, tdCuboW, textoPagina,
+  leerArchivoForecast, mesesQueFaltan, pasaFiltro, pasarSemanaAFrc, semanaDe, semanaIso, semanasCubo, tdCuboW, textoPagina,
 } from '../shared/forecast';
 import type {
   ColumnasForecast, Dato, Filtro, Fuente, FilaTabla, HojaForecast, LecturaForecast, MaestrosForecast, ResultadoTabla,
@@ -1534,6 +1534,12 @@ function revisarArchivo(l: LecturaForecast, archivo: string) {
   if (l.cubo) {
     const semanas = [...new Set(l.cubo.map(f => f[3]).filter((s): s is number => typeof s === 'number'))].sort((a, b) => a - b);
     lineas.push(`CuboW: ${plural(l.cubo.length, 'fila', 'filas')}${semanas.length ? ` de la${semanas.length === 1 ? '' : 's'} semana${semanas.length === 1 ? '' : 's'} ${semanas.join(', ')}` : ''}.${l.frc ? '' : ' Después, en la hoja TD Cubo W, pasa la semana al FRC Día.'}`);
+    if (l.cuboOmitidas) lineas.push(`Del cubo se toma solo el Pronóstico de la regional Norte, como el CuboW de la jefa: se dejan ${plural(l.cuboOmitidas, 'fila', 'filas')} de Venta, Agotado, otras regionales y los filtros de Power BI.`);
+    const juntado = juntarForecast(columnas, l, archivo);
+    for (const s of semanas) {
+      const faltan = mesesQueFaltan(l.cubo, s, diasDeSemanaCubo(juntado, s));
+      if (faltan.length) lineas.push(`La semana ${s} viene incompleta: le faltan los días de ${faltan.map(m => MESES[m - 1].toLowerCase()).join(' y ')} (el archivo está filtrado por mes). No la pases al FRC Día: exporta del cubo esa semana sin filtrar el mes.`);
+    }
   }
   const faltan = [!l.frc && 'FRC Día', !l.validacion && 'Validación diaria', !l.cubo && 'CuboW'].filter(Boolean);
   if (faltan.length && columnas) lineas.push(`Lo guardado de ${faltan.join(', ')} queda como está.`);
@@ -1566,7 +1572,9 @@ function revisarSemana(td: TdCuboW) {
   let ya = 0;
   for (const d of columnas.fecha) if (dias.has(d)) ya++;
   const porDia = td.porCdSku.length;
+  const faltan = mesesQueFaltan(columnas.cubo, td.semana, td.dias);
   abrirDialogo(`Pasar la semana ${td.semana} al FRC Día`, `Del ${fecha(td.dias[0])} al ${fecha(td.dias[5])} (lunes a sábado)`, [
+    ...(faltan.length ? [`Ojo: esta semana viene incompleta en el CuboW, sin los días de ${faltan.map(m => MESES[m - 1].toLowerCase()).join(' y ')} (se exportó del cubo filtrando el mes). Su forecast sale más bajo que el real: mejor sube el cubo de esa semana sin filtrar el mes.`] : []),
     `Se pegan las ${miles(td.plana.length)} filas de la lista F:I (${miles(porDia)} por día) al final de FRC Día, como lo hace la jefa.`,
     `Forecast de la semana: ${entero(td.sumaLista)} hl (FRC Día = hl / 6 del CuboW).`,
     ya ? `FRC Día ya tiene ${plural(ya, 'fila', 'filas')} de esos días: se reemplazan.` : 'FRC Día aún no tiene esos días.',

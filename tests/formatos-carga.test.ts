@@ -463,6 +463,15 @@ test('plan TMS del correo (.xlsb): TMS CD = HL por destino + SKU (PT, Regional N
   assert.deepEqual([cd.enCero, cd.descartadas, cd.conTitulos], [1, 1, true], 'un HL con texto y una fila sin SKU');
 });
 
+test('plan TMS que empieza con un envase vacío (EVSE) de otro día: la fecha del plan es la de su primera fila PT', async () => {
+  // Así llegó el plan del 17/12/2026: la primera fila era un EVSE del 19/12 y todos los PT, del 17/12.
+  const conEvse = [DATA_TMS[0], viaje('AG01', 'BA26', 3500162, D9 + 2, null, 'EVSE', 'Centro'), ...DATA_TMS.slice(1)];
+  const l = await leerFormatoCarga(libroXlsb({ 'Data TMS': conEvse }), 'TMS Shipment Plan T1 09 de Diciembre.xlsb', undefined, { referencias: async () => REFERENCIAS_TMS });
+  assert.equal(l.formato, 'tablas_jefa');
+  if (l.formato !== 'tablas_jefa') return;
+  assert.ok(l.tablas.every(t => t.plan?.fechaPlan === D9 && t.dia.every(x => x === D9)));
+});
+
 test('plan TMS guardado como .xlsx y sin Base Datos: la regional sale de la columna Region del plan', async () => {
   const l = await leerFormatoCarga(libro({ 'Data TMS': DATA_TMS, BASE: [['x']] }), 'TMS Shipment Plan T1 09 de Diciembre.xlsx');
   assert.equal(l.formato, 'tablas_jefa');

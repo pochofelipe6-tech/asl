@@ -2,7 +2,8 @@
 // por correo (asunto «Programa de Carga Cerveza T1 dd de <Mes> aaaa», adjunto «TMS Shipment Plan T1 dd de <Mes>.xlsb»).
 // Su hoja Data TMS trae un renglón por SKU de cada viaje. Lo que hace la jefa con él, a mano:
 //   1. Pega la hoja Data TMS (A2:BN) como valores al final de la hoja Data TMS del libro «TMS H2 2026».
-//   2. Copia la fecha de la primera fila en toda la columna Fecha (también en los retornos que traen otro día).
+//   2. Copia la fecha del plan en toda la columna Fecha (también en los retornos que traen otro día). Es la de los
+//      renglones PT: la primera fila a veces es un envase vacío (EVSE) de otro día, como en el plan del 17/12/2026.
 //   3. Arrastra las fórmulas: LLAVE = destino & SKU (H & AD), llave 2 = origen & SKU (F & AD) y Region = la regional
 //      del destino (H).
 //   4. Actualiza dos tablas dinámicas de la hoja Llave y las pega en la hoja Tránsitos del 1.1:
@@ -59,7 +60,8 @@ const redondear = (v: number) => Math.round(v * 1e6) / 1e6 || 0;
 
 /**
  * TMS CD y TMS Plantas del plan, como las tablas dinámicas DRYS y Plantas de la jefa: todas con la fecha del plan (la
- * de su primera fila). Las llaves salen en orden (como en la tabla dinámica); una llave que suma 0 también se guarda.
+ * de su primera fila de producto terminado: arriba a veces viene un envase vacío, EVSE, con la fecha de otro día).
+ * Las llaves salen en orden (como en la tabla dinámica); una llave que suma 0 también se guarda.
  */
 export function leerPlanTms(filas: readonly (readonly ValorCelda[])[], u: UbicacionPlanTms, refs: ReferenciasPlantas | null): LecturaTablaJefa[] {
   const c = u.col;
@@ -67,7 +69,7 @@ export function leerPlanTms(filas: readonly (readonly ValorCelda[])[], u: Ubicac
   const cd = new Map<string, number>(), plantas = new Map<string, number>();
   const sinRegional = new Set<string>(), delPlan = new Set<string>();
   const fechasPt: (number | null)[] = [];
-  let sinLlave = 0, hlTexto = 0;
+  let sinLlave = 0, hlTexto = 0, primeraFecha: number | null = null;
   /** La regional del destino: la de Base Datos o, si no está, la del plan. */
   const regionalDe = (destino: string, delArchivo: ValorCelda | undefined): string => {
     const base = refs?.regionales?.[destino.toUpperCase()];
@@ -84,8 +86,9 @@ export function leerPlanTms(filas: readonly (readonly ValorCelda[])[], u: Ubicac
     if (!origen || !destino || !sku) { sinLlave++; continue; }
     plan.filas++;
     const dia = diaDeValor(v[c.fecha] ?? null);
-    if (plan.fechaPlan === null && dia !== null) plan.fechaPlan = dia;
+    if (primeraFecha === null && dia !== null) primeraFecha = dia;
     if (normal(v[c.tipo]) !== 'pt') continue;
+    if (plan.fechaPlan === null && dia !== null) plan.fechaPlan = dia;
     plan.pt++;
     fechasPt.push(dia);
     const x = v[c.hl];
@@ -100,6 +103,8 @@ export function leerPlanTms(filas: readonly (readonly ValorCelda[])[], u: Ubicac
     const enCd = `${destino}${sku}`;
     cd.set(enCd, (cd.get(enCd) ?? 0) + hl);
   }
+  // Sin renglones PT con fecha, queda la de la primera fila.
+  plan.fechaPlan ??= primeraFecha;
   plan.otraFecha = fechasPt.filter(d => d !== plan.fechaPlan).length;
   plan.sinRegional = [...sinRegional].sort();
   plan.regionalDelPlan = [...delPlan].sort();
