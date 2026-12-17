@@ -1,5 +1,6 @@
 -- Cargas de Excel de Comando Central: Seguimiento T1 (ATCT.xlsx y ESPERA.xlsx, página /t1),
--- Seguimiento WIP (Data WIP.xlsx, página /wip), OFE (Data FMS.xlsx, página /ofe), Bajas (Excel de SAP por mes, página /bajas)
+-- Seguimiento WIP (Data WIP.xlsx, página /wip), OFE (Data FMS.xlsx, página /ofe), Bajas (Excel de SAP por mes, página /bajas),
+-- Control de estibas (Z45 de SAP, página /estibas)
 -- e Inventario Regional Norte (Excel del ZEXI, se sube en /carga-datos y se ve en /inventario).
 -- Los datos van en columnas (ver ColumnasAtct y ColumnasEspera en src/shared/t1.ts, ColumnasWip en src/shared/wip.ts y
 -- ColumnasFms en src/shared/ofe.ts), en JSON comprimido con gzip.
@@ -21,7 +22,7 @@ create table if not exists public.t1_cargas (
   creado_en timestamptz not null default now()
 );
 alter table public.t1_cargas drop constraint if exists t1_cargas_tipo_check;
-alter table public.t1_cargas add constraint t1_cargas_tipo_check check (tipo in ('atct', 'espera', 'wip', 'fms', 'bajas', 'inventario', 'plantas', 'transitos', 'transitos_tablas', 'capacidades', 'inventario_fiscal', 'preventa_cd', 'transitos_llave', 'zltic', 'tms_cd', 'tms_plantas', 'frc_semanal', 'base_datos', 'viajes', 'vttp', 'if_cd', 'forecast', 'frc_dia'));
+alter table public.t1_cargas add constraint t1_cargas_tipo_check check (tipo in ('atct', 'espera', 'wip', 'fms', 'bajas', 'inventario', 'plantas', 'transitos', 'transitos_tablas', 'capacidades', 'inventario_fiscal', 'preventa_cd', 'transitos_llave', 'zltic', 'tms_cd', 'tms_plantas', 'frc_semanal', 'base_datos', 'viajes', 'vttp', 'if_cd', 'forecast', 'frc_dia', 'estibas'));
 create index if not exists t1_cargas_tipo on public.t1_cargas(tipo, creado_en desc);
 alter table public.t1_cargas enable row level security;
 revoke all on public.t1_cargas from anon, authenticated;

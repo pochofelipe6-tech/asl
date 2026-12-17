@@ -1,0 +1,74 @@
+<!doctype html><html lang="es"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><link rel="icon" type="image/png" sizes="32x32" href="/img/comando/favicon-32.png"><link rel="icon" type="image/png" sizes="64x64" href="/img/comando/favicon-64.png"><link rel="apple-touch-icon" href="/img/comando/apple-touch-icon.png"><title>Control de estibas · Comando Central</title><script>try { document.documentElement.dataset.tema = localStorage.getItem('frescura-tema') || 'oscuro'; } catch (_) {}</script><link rel="stylesheet" href="/modulos.css"><link rel="stylesheet" href="/control-design.css"><link rel="stylesheet" href="/comando.css"><link rel="stylesheet" href="/preventas.css"><link rel="stylesheet" href="/formularios.css"><link rel="stylesheet" href="/t1.css"><link rel="stylesheet" href="/estibas.css"><script type="module" src="/js/modulos.js"></script><script type="module" src="/js/estibas.js"></script></head><body class="pv-page t1-page es-page">
+<header class="header pv-header"><a class="brand" href="/modulos"><img class="cc-logo" src="/img/comando/logo-comando.png" alt="Comando Central · Team WH North Regional"><span><strong>TORRE CONTROL</strong><small>Regional Norte</small></span></a>
+<div class="account"><a class="cc-boton-inicio" href="/modulos"><svg class="pv-ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 11.5 12 4l9 7.5"/><path d="M5.5 10v10h4.5v-6h4v6h4.5V10"/></svg>Inicio</a><button id="themeToggle" class="theme-toggle" type="button" aria-pressed="false"><span class="theme-bulb" aria-hidden="true"><svg viewBox="0 0 32 32"><g class="bulb-rays"><path d="M16 1v3M5.4 5.5l2.1 2.1M1.5 15h3M26.5 15h3M24.5 7.6l2.1-2.1"/></g><path class="bulb-glass" d="M10 20c0-1.8-2.4-3.1-2.4-6.7a8.4 8.4 0 0 1 16.8 0C24.4 16.9 22 18.2 22 20z"/><path class="bulb-base" d="M10.5 23h11M11.5 26h9M14 29h4"/><path class="bulb-filament" d="M13 20v-5l3 2 3-2v5"/></svg></span><span id="themeLabel">Modo claro</span></button><span class="pv-user"><svg class="pv-ico" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="8" r="3.6"/><path d="M5 20.5v-1a7 7 0 0 1 14 0v1"/></svg><span id="userName">Usuario</span></span><button class="logout" id="logout" type="button">Cerrar sesión</button></div></header><p id="sessionStatus" class="session-status" role="status"></p>
+<main class="preventa-app pv-anim t1-app es-app">
+<!-- Control de facturación de estibas: calca el tablero «control_facturacion_estibas_bavaria» (HTML suelto) con el diseño de
+     la app. Los cálculos viven en src/shared/estibas.ts; la página, en src/client/estibas.ts. -->
+<section class="pv-hero t1-hero" aria-labelledby="esTitulo"><h1 id="esTitulo">Control de facturación <em>de estibas</em></h1><p>Estibas facturadas desde los centros de distribución hacia las plantas (Z45 de SAP), por documento, referencia, origen y destino.</p><div class="t1-hero-datos"><button type="button" id="esSubir" data-escribe class="t1-boton"><svg class="t1-ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 15V4M7.5 8.5 12 4l4.5 4.5M5 19.5h14"/></svg>Subir Excel</button><p id="esHeroDatos" class="t1-hero-fuente"></p></div></section>
+
+<!-- Filtros: mandan sobre todo lo de abajo (como en el tablero original, también la búsqueda de factura). -->
+<section id="esFiltros" class="t1-filtros t1-anima" style="--i:0" aria-labelledby="esFiltrosTitulo">
+<h2 id="esFiltrosTitulo" class="t1-filtros-titulo"><span class="t1-filtros-titulo-ico"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3.5 5h17l-6.5 7.6V19l-4 2v-8.4z"/></svg></span>Filtros de búsqueda</h2>
+<div class="t1-filtros-fila">
+<label class="t1-campo" for="esCentro"><span class="t1-etiqueta"><svg class="t1-ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 21s-6.5-5.6-6.5-11a6.5 6.5 0 0 1 13 0c0 5.4-6.5 11-6.5 11z"/><circle cx="12" cy="10" r="2.4"/></svg>Centro de origen</span><select id="esCentro"><option value="">Todos los CD</option></select></label>
+<label class="t1-campo" for="esDestino"><span class="t1-etiqueta"><svg class="t1-ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 21h18M5 21V9l7-5 7 5v12"/><path d="M9.5 21v-6h5v6"/></svg>Destino</span><select id="esDestino"><option value="">Todas las plantas</option></select></label>
+<div class="t1-campo" role="group" aria-labelledby="esRangoEt"><span id="esRangoEt" class="t1-etiqueta"><svg class="t1-ico" viewBox="0 0 24 24" aria-hidden="true"><rect x="3.5" y="5" width="17" height="15.5" rx="2.5"/><path d="M3.5 10h17M8 3v4M16 3v4"/></svg>Rango de fecha</span>
+<span class="t1-rango"><input id="esDesde" type="date" aria-label="Fecha desde"><span class="t1-rango-a" aria-hidden="true">a</span><input id="esHasta" type="date" aria-label="Fecha hasta"></span></div>
+<label class="t1-campo" for="esBuscar"><span class="t1-etiqueta"><svg class="t1-ico" viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="6.5"/><path d="m16 16 4.5 4.5"/></svg>Factura (Doc.mat.)</span><input id="esBuscar" type="search" placeholder="Buscar factura" autocomplete="off"></label>
+<div class="t1-filtros-acciones"><button type="button" id="esLimpiar" class="t1-boton-sec"><svg class="t1-ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M20 12a8 8 0 1 1-2.4-5.7"/><path d="M20 4.5v4h-4"/></svg>Limpiar filtros</button></div>
+</div>
+<div class="t1-pie-filtros"><p id="esResumen" class="t1-resumen" role="status" aria-live="polite">Cargando la facturación…</p></div>
+<div id="esProgreso" class="t1-progreso" role="status" aria-live="polite" hidden><span class="t1-progreso-barra" aria-hidden="true"><i></i></span><span id="esProgresoTexto"></span></div>
+</section>
+
+<section class="t1-kpis es-kpis es-kpis-chispa" aria-labelledby="esKpisTitulo">
+<h2 id="esKpisTitulo" class="cc-oculto">La facturación en cifras</h2>
+<article class="t1-kpi t1-anima" style="--i:1" data-serie="facturas"><span class="t1-kpi-icono" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 3.5h9l3 3v14H6z"/><path d="M9 10h6M9 14h6M9 18h3"/></svg></span><div class="t1-kpi-texto"><p class="t1-kpi-etiqueta">Facturas generadas</p><strong id="esKpiDocs" class="t1-kpi-valor">—</strong><p class="t1-kpi-nota">Facturas únicas registradas en SAP</p></div></article>
+<article class="t1-kpi t1-anima" style="--i:2" data-serie="carga"><span class="t1-kpi-icono" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 17h18M3 20.5h18M5 17v3.5M12 17v3.5M19 17v3.5"/><rect x="5" y="5" width="14" height="9" rx="1.5"/></svg></span><div class="t1-kpi-texto"><p class="t1-kpi-etiqueta">Estibas facturadas</p><strong id="esKpiCarga" class="t1-kpi-valor">—</strong><p class="t1-kpi-nota">Envases + plástico cola</p></div></article>
+<article class="t1-kpi t1-anima" style="--i:3" data-serie="cola"><span class="t1-kpi-icono" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 8h16l-1.5 11h-13z"/><path d="M8 8V5h8v3M9 12v4M12 12v4M15 12v4"/></svg></span><div class="t1-kpi-texto"><p class="t1-kpi-etiqueta">Estibas de cajas plásticas</p><strong id="esKpiCajas" class="t1-kpi-valor">—</strong><p class="t1-kpi-nota">Cajas facturadas sin envases asociados</p></div></article>
+<article class="t1-kpi t1-anima" style="--i:4" data-serie="madera"><span class="t1-kpi-icono" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 9h18M3 15h18M5 9v6M12 9v6M19 9v6"/><path d="M3 19.5h18" stroke-dasharray="2 2.5"/></svg></span><div class="t1-kpi-texto"><p class="t1-kpi-etiqueta">Estibas vacías facturadas</p><strong id="esKpiVacias" class="t1-kpi-valor">—</strong><p class="t1-kpi-nota">Estibas de madera adicionales</p></div></article>
+</section>
+
+<!-- Sin datos cargados: aparece en lugar del tablero. -->
+<section id="esVacio" class="t1-card t1-vacio" aria-labelledby="esVacioTitulo" hidden>
+<span class="t1-vacio-icono" aria-hidden="true"><svg viewBox="0 0 64 52"><path class="t1-vacio-lado" d="M32 24 50 15v19L32 45z"/><path class="t1-vacio-frente" d="M32 24 14 15v19l18 11z"/><path class="t1-vacio-tapa" d="M14 15 32 6l18 9-18 9z"/></svg></span>
+<h2 id="esVacioTitulo">Aún no hay facturación de estibas</h2><p>Sube el Excel Z45 de SAP: cada archivo llena las fechas contables que trae y lo de otras fechas se conserva.</p>
+<div class="t1-vacio-acciones"><button type="button" id="esVacioSubir" data-escribe class="t1-boton">Subir Excel</button></div>
+</section>
+
+<div id="esTablero" class="t1-tablero es-tablero">
+<h2 class="cc-oculto">Control de estibas: gráficos y tablas</h2>
+<!-- Diseño del boceto 1 («todo en una pantalla»): por día y composición; CD y plantas; cajas plásticas en fichas con su
+     detalle y la tabla por planta; el detalle de facturas y las reglas, plegados. -->
+<div class="t1-graficos es-fila-ancha">
+<article class="t1-card t1-anima" style="--i:5" aria-labelledby="esDiaT"><div class="t1-card-cabeza"><span class="t1-circulo" aria-hidden="true"><svg class="t1-ico" viewBox="0 0 24 24"><path d="M6 20V11M12 20V5M18 20v-6"/></svg></span><div><h3 id="esDiaT">Estibas facturadas por día</h3><p>Envases, plástico cola y madera vacía de cada día contable.</p></div></div>
+<div id="esLeyendaDia" class="es-leyenda-linea"></div><div id="esPorDia" class="es-grafico"></div></article>
+<article class="t1-card t1-anima" style="--i:6" aria-labelledby="esCompT"><div class="t1-card-cabeza"><span class="t1-circulo" aria-hidden="true"><svg class="t1-ico" viewBox="0 0 24 24"><path d="M12 3a9 9 0 1 0 9 9h-9z"/></svg></span><div><h3 id="esCompT">Composición de la carga</h3><p>Equivalencias calculadas a partir del maestro de materiales.</p></div></div>
+<div class="es-dona-caja"><div id="esDona"></div><div id="esLeyenda" class="es-leyenda"></div></div>
+<p class="es-nota">Las cajas asociadas a envases no se cuentan dos veces. El excedente de cajas se convierte en plástico cola. Toda fracción se redondea hacia arriba: el resultado son estibas físicas completas.</p></article>
+</div>
+<div class="t1-graficos">
+<article class="t1-card t1-anima" style="--i:7" aria-labelledby="esCentrosT"><div class="t1-card-cabeza"><span class="t1-circulo" aria-hidden="true"><svg class="t1-ico" viewBox="0 0 24 24"><path d="M12 21s-6.5-5.6-6.5-11a6.5 6.5 0 0 1 13 0c0 5.4-6.5 11-6.5 11z"/><circle cx="12" cy="10" r="2.4"/></svg></span><div><h3 id="esCentrosT">Por CD de origen</h3><p>Estibas que pide la carga y estibas de madera vacías facturadas de más.</p></div></div><div id="esCentros" class="es-barras"></div></article>
+<article class="t1-card t1-anima" style="--i:8" aria-labelledby="esPlantasT"><div class="t1-card-cabeza"><span class="t1-circulo" aria-hidden="true"><svg class="t1-ico" viewBox="0 0 24 24"><path d="M3 21h18M5 21V9l7-5 7 5v12"/><path d="M9.5 21v-6h5v6"/></svg></span><div><h3 id="esPlantasT">Por planta destino</h3><p>Estibas de envases y de plástico cola que llegan a cada planta.</p></div></div><div id="esPlantas" class="es-barras"></div></article>
+</div>
+<article class="t1-card t1-anima" style="--i:9" aria-labelledby="esCajasT"><div class="t1-card-cabeza"><span class="t1-circulo" aria-hidden="true"><svg class="t1-ico" viewBox="0 0 24 24"><path d="M4 8h16l-1.5 11h-13z"/><path d="M8 8V5h8v3M9 12v4M12 12v4M15 12v4"/></svg></span><div><h3 id="esCajasT">Cajas plásticas facturadas solas</h3><p>Sin envase asociado. Toca una referencia para ver de qué CD salen y a qué planta llegan.</p></div></div>
+<div id="esFichas" class="es-fichas" role="group" aria-label="Referencia de caja"></div>
+<div class="t1-graficos es-cajas-detalle"><section class="es-caja"><h4 id="esCajaCdT">Por CD de origen</h4><div id="esCajaCd" class="es-barras"></div></section><section class="es-caja"><h4 id="esCajaDestT">Por planta destino</h4><div id="esCajaDestino" class="es-barras"></div></section></div>
+<h4 class="es-subtitulo">Todas las cajas por planta</h4><p class="es-subtitulo-nota">Si el documento no trae envases, todas sus cajas cuentan como solas. Se juntan los códigos de destino de una misma planta.</p><div id="esMatriz"></div></article>
+<details id="esDetalleCard" class="t1-card t1-anima es-plegable" style="--i:10"><summary><span class="t1-circulo" aria-hidden="true"><svg class="t1-ico" viewBox="0 0 24 24"><path d="M6 3.5h9l3 3v14H6z"/><path d="M9 10h6M9 14h6M9 18h3"/></svg></span><span class="es-plegable-texto"><strong>Facturación por documento y referencia</strong><span id="esDetResumen"></span></span><span class="es-abrir">Ver detalle</span></summary>
+<div class="es-plegable-cabeza"><p id="esDetS"></p><button type="button" id="esExportar" class="t1-boton-sec es-exportar"><svg class="t1-ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4v11M7.5 10.5 12 15l4.5-4.5M5 19.5h14"/></svg>Exportar CSV</button></div><div id="esDetalle"></div></details>
+<details class="t1-card t1-anima es-plegable" style="--i:11"><summary><span class="t1-circulo" aria-hidden="true"><svg class="t1-ico" viewBox="0 0 24 24"><path d="M5 4h14v16H5z"/><path d="M8.5 8.5h7M8.5 12h7M8.5 15.5h4"/></svg></span><span class="es-plegable-texto"><strong>Reglas de cálculo</strong><span>Cómo se llega a cada cifra.</span></span><span class="es-abrir">Ver reglas</span></summary>
+<dl class="es-reglas">
+<div><dt>Envases → cajas requeridas</dt><dd>Unidades de envase ÷ unidades por caja</dd></div>
+<div><dt>Estibas de envases</dt><dd>Cajas requeridas ÷ cajas por estiba</dd></div>
+<div><dt>Plástico cola</dt><dd>Cajas de más (o sin envases) ÷ cajas por estiba</dd></div>
+<div><dt>Estibas vacías facturadas</dt><dd>Estibas de madera facturadas − estibas requeridas</dd></div>
+<div><dt>Estibas físicas</dt><dd>Siempre se redondean hacia arriba a unidades completas</dd></div>
+</dl>
+<p class="es-nota">Las referencias que no están en el maestro de materiales aparecen como «Sin maestro» y no suman estibas, para no inventar cálculos.</p></details>
+</div>
+<input id="esArchivo" type="file" accept=".xlsx,.xls,.csv,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" hidden>
+</main>
+<p id="esAnuncio" class="cc-oculto" aria-live="polite"></p>
+<footer>BAVARIA · TORRE CONTROL · REGIONAL NORTE</footer>
+</body></html>
