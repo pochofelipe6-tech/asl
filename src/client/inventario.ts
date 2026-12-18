@@ -25,6 +25,8 @@ import {
   SIN_CONEXION, consultarEstados, crear, fecha, fechaLarga, mesDeDia, nombreMes, pedirComplementos, pedirDatos, pedirPlantas, plural, porTexto, textoCarga,
 } from './inventario-comun';
 import type { CargaInventario } from './inventario-comun';
+import { comparable, elegirPedidos, rangoPedido, tomarPedidoSora } from './pedido-sora';
+import type { PedidoSora } from './pedido-sora';
 
 const SVG = 'http://www.w3.org/2000/svg';
 
@@ -757,6 +759,52 @@ porId('inLimpiar').addEventListener('click', () => {
   pintarFiltros(); recalcular();
 });
 
+// ---------- Lo que pidió Sora al abrir («abre inventario de Corozal», «abre la pestaña Seg Día de Corozal») ----------
+
+function aplicarPedido(p: PedidoSora) {
+  if (!opciones) return;
+  // Sin pestaña pedida, se queda en la que estaba (la de la dirección).
+  if (p.pestana) pestana = HOJAS.find(h => comparable(h.nombre) === comparable(p.pestana!))?.nombre ?? 'ocupacion';
+  const hoja = HOJAS.find(h => h.nombre === pestana);
+  const todos = [...opciones.cds, ...opciones.plantas];
+  filtro.cds = elegirPedidos(p.valores.cd, todos);
+  filtro.gerencias = elegirPedidos(p.valores.gerencia, [...new Set(todos.map(cd => GERENCIA_DE_CD[cd]).filter(Boolean))]);
+  filtro.canales = elegirPedidos(p.valores.canal, opciones.canales);
+  filtro.categorias = elegirPedidos(p.valores.categoria, opciones.categorias);
+  // Un día: ese (o el último con datos antes). Un rango: su último día con datos, y si es de un solo mes, ese mes.
+  const rango = rangoPedido(p, opciones.dias[0] ?? null, opciones.dias.at(-1) ?? null);
+  const dia = rango ? (opciones.dias.filter(d => d >= rango.desde && d <= rango.hasta).at(-1) ?? opciones.dias.filter(d => d <= rango.hasta).at(-1)) : undefined;
+  if (rango && dia !== undefined) {
+    filtro.semana = 0;
+    filtro.mes = rango.desde !== rango.hasta && mesDeDia(rango.desde) === mesDeDia(rango.hasta) ? mesDeDia(dia) : '';
+    filtro.dia = dia;
+    diaPorDefecto = false;
+  }
+  // En una hoja, lo mismo en sus segmentadores (los que tenga).
+  if (!hoja) return;
+  const e = elegidosDe(hoja);
+  const tocados = tocadosHoja.get(hoja.nombre) ?? new Set<string>();
+  const fuente = fuenteDe(hoja);
+  const poner = (campo: string, lista: string[]) => {
+    if (!lista.length || !hoja.segmentadores.some(s => s.campo === campo)) return;
+    e[campo] = lista;
+    tocados.add(campo);
+  };
+  const items = (campo: string) => itemsDe(fuente, campo).map(claveItem);
+  poner('CD', elegirPedidos(p.valores.cd, items('CD')));
+  poner('Gerencia', elegirPedidos(p.valores.gerencia, items('Gerencia')));
+  poner('Canal', elegirPedidos(p.valores.canal, items('Canal')));
+  poner('Categorías', elegirPedidos(p.valores.categoria, items('Categorías')));
+  if (rango) {
+    const dias = fuente.dias.filter(d => d >= rango.desde && d <= rango.hasta);
+    if (dias.length && hoja.segmentadores.some(s => s.campo === 'Fecha')) {
+      for (const campo of ['Mes', 'Semana']) if (hoja.segmentadores.some(s => s.campo === campo)) { e[campo] = []; tocados.add(campo); }
+      poner('Fecha', dias.map(String));
+    }
+  }
+  tocadosHoja.set(hoja.nombre, tocados);
+}
+
 // ---------- Carga de datos ----------
 
 function mostrarVacio(sinDatos: boolean) {
@@ -788,6 +836,8 @@ function cargar(): Promise<void> {
       fuenteInventario = crearFuente(filas);
       fuentePlantas = crearFuente(plantas ? filasInventario(plantas) : []);
       opciones = opcionesInventario(filas);
+      const pedido = tomarPedidoSora();
+      if (pedido) aplicarPedido(pedido);
       const todosCds = [...opciones.cds, ...opciones.plantas];
       filtro.cds = filtro.cds.filter(v => todosCds.includes(v));
       filtro.canales = filtro.canales.filter(v => opciones!.canales.includes(v));

@@ -3,6 +3,7 @@
 // Misma familia visual que Bajas y Seguimiento T1 (usa t1.css), con el diseño del boceto 1 (todo en una pantalla).
 // Tema, usuario y salida: modulos.ts.
 import { porId } from './dom';
+import { elegirPedidos, rangoPedido, tomarPedidoSora } from './pedido-sora';
 import { diaDeIso, fechaDeDia, isoDeDia } from '../shared/t1';
 import { CAJAS_SEGUIDAS, CAJA_POR_DEFECTO, calcularEstibas, documentosEstibas, nombreDestino, nombreCentro, opcionesEstibas } from '../shared/estibas';
 import type { ColumnasEstibas, Dia, DocumentoEstibas, FiltrosEstibas, ResultadoEstibas } from '../shared/estibas';
@@ -469,6 +470,15 @@ function cargar(): Promise<void> {
       for (const campo of [campoDesde, campoHasta]) {
         campo.min = opciones.desde === null ? '' : isoDeDia(opciones.desde);
         campo.max = opciones.hasta === null ? '' : isoDeDia(opciones.hasta);
+      }
+      // Lo que pidió Sora al abrir («abre estibas de Barranquilla a Tibasosa en noviembre»).
+      const pedido = tomarPedidoSora();
+      if (pedido) {
+        const opcion = (campo: HTMLSelectElement, pedidos: string[] | undefined) => elegirPedidos(pedidos, [...campo.options].filter(o => o.value), o => [o.value, o.text])[0]?.value ?? '';
+        campoCentro.value = opcion(campoCentro, pedido.valores.cd);
+        campoDestino.value = opcion(campoDestino, pedido.valores.planta);
+        const rango = rangoPedido(pedido, opciones.desde, opciones.hasta);
+        if (rango) { campoDesde.value = isoDeDia(rango.desde); campoHasta.value = isoDeDia(rango.hasta); }
       }
       mostrarVacio(false);
       recalcular();

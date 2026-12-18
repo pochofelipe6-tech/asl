@@ -9,6 +9,8 @@
 // para no pasar el límite de tamaño del servidor). Cada carga llena sus días; nada de lo guardado se borra.
 import * as XLSX from 'xlsx';
 import { porId } from './dom';
+import { tomarPedidoSora } from './pedido-sora';
+import { tomarSubida } from './subida-sora';
 import { diaDeIso, isoDeDia } from '../shared/t1';
 import { diaDelNombre } from '../shared/fecha-nombre';
 import { CDS_PLANTA, calcularInventario, diasArmadosConSap, diasDelExcel, filasInventario, formaTransitosTms, inventarioDeDias, textoForma } from '../shared/inventario';
@@ -2166,4 +2168,17 @@ entradaArchivo.addEventListener('change', () => void subirArchivos([...(entradaA
 // Si se abre el selector y se cierra sin elegir archivo, el próximo archivo no queda atado a ese botón.
 entradaArchivo.addEventListener('cancel', () => { pedido = null; });
 
-void refrescar();
+/** Lo que Sora trajo de Descargas («sube el ZEXI»): se sube con el botón de su tarjeta y la revisión de siempre. */
+async function subirLoDeSora() {
+  if (!tomarPedidoSora()?.valores.subir) return;
+  const grupos = await tomarSubida();
+  if (!grupos?.length) { avance('Sora no alcanzó a dejar los archivos de Descargas: pídeselo otra vez.', 'aviso'); return; }
+  for (const g of grupos) {
+    const formato = FORMATOS.find(f => f.formato === g.formato)?.formato;
+    if (!formato) continue;
+    pedido = formato;
+    await subirArchivos(g.archivos);
+  }
+}
+
+void refrescar().then(subirLoDeSora);

@@ -3,7 +3,7 @@
 // server.ts
 import path from "node:path";
 import { readFile as readFile2 } from "node:fs/promises";
-import express9 from "express";
+import express10 from "express";
 import cookieParser from "cookie-parser";
 import rateLimit from "express-rate-limit";
 import jwt from "jsonwebtoken";
@@ -72,11 +72,11 @@ function fechaExcel(valor) {
   if (valor === null || valor === void 0 || valor === "") return null;
   if (typeof valor === "number" && Number.isFinite(valor) && valor >= 1 && valor < 2958466) return Math.floor(valor);
   if (typeof valor !== "string") throw new Error("Escribe una fecha v\xE1lida de Excel, AAAA-MM-DD o DD/MM/AAAA.");
-  const texto2 = valor.trim();
-  if (!texto2) return null;
-  if (/^\d{1,7}$/.test(texto2)) return fechaExcel(Number(texto2));
-  const iso = /^(\d{4})-(\d{2})-(\d{2})$/.exec(texto2);
-  const local = /^(\d{2})\/(\d{2})\/(\d{4})$/.exec(texto2);
+  const texto3 = valor.trim();
+  if (!texto3) return null;
+  if (/^\d{1,7}$/.test(texto3)) return fechaExcel(Number(texto3));
+  const iso = /^(\d{4})-(\d{2})-(\d{2})$/.exec(texto3);
+  const local = /^(\d{2})\/(\d{2})\/(\d{4})$/.exec(texto3);
   if (!iso && !local) throw new Error("Escribe una fecha v\xE1lida de Excel, AAAA-MM-DD o DD/MM/AAAA.");
   const [anio, mes, dia] = iso ? [Number(iso[1]), Number(iso[2]), Number(iso[3])] : [Number(local[3]), Number(local[2]), Number(local[1])];
   const fecha = new Date(Date.UTC(anio, mes - 1, dia));
@@ -861,19 +861,19 @@ var MAX_CANTIDAD = 1e9;
 var limpiar = (v) => typeof v === "string" ? v.trim().replace(/\s+/g, " ") : typeof v === "number" ? String(v) : "";
 var sinTildes = (v) => v.normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase();
 function buscarCentro(valor) {
-  const texto2 = limpiar(valor);
-  if (!texto2) return void 0;
-  const codigo = /^[a-z]{2}\d{2}\b/i.exec(texto2)?.[0].toUpperCase();
-  return CENTROS_DESTINO.find((c) => c.codigo === codigo) ?? CENTROS_DESTINO.find((c) => sinTildes(c.cd) === sinTildes(texto2));
+  const texto3 = limpiar(valor);
+  if (!texto3) return void 0;
+  const codigo = /^[a-z]{2}\d{2}\b/i.exec(texto3)?.[0].toUpperCase();
+  return CENTROS_DESTINO.find((c) => c.codigo === codigo) ?? CENTROS_DESTINO.find((c) => sinTildes(c.cd) === sinTildes(texto3));
 }
 function codigoMaterial(valor) {
-  const texto2 = limpiar(valor).toUpperCase();
-  return /^[A-Z0-9-]{1,20}$/.test(texto2) ? texto2 : "";
+  const texto3 = limpiar(valor).toUpperCase();
+  return /^[A-Z0-9-]{1,20}$/.test(texto3) ? texto3 : "";
 }
 function leerCantidad(valor) {
   if (typeof valor === "number") return Number.isInteger(valor) && valor > 0 && valor <= MAX_CANTIDAD ? valor : null;
-  const texto2 = limpiar(valor).replace(/\s/g, "");
-  const digitos = /^\d{1,3}(\.\d{3})+$/.test(texto2) ? texto2.replace(/\./g, "") : texto2;
+  const texto3 = limpiar(valor).replace(/\s/g, "");
+  const digitos = /^\d{1,3}(\.\d{3})+$/.test(texto3) ? texto3.replace(/\./g, "") : texto3;
   if (!/^\d{1,10}$/.test(digitos)) return null;
   const cantidad = Number(digitos);
   return cantidad > 0 && cantidad <= MAX_CANTIDAD ? cantidad : null;
@@ -921,7 +921,7 @@ function rutasSolicitudes(pool, sesion) {
     console.error(`${accion} de solicitudes:`, error.message);
     res.status(503).json({ error: mensaje });
   };
-  const leer2 = (req, res) => {
+  const leer3 = (req, res) => {
     const { solicitud, errores } = revisarSolicitud(req.body?.solicitud);
     if (!solicitud) {
       res.status(400).json({ error: Object.values(errores)[0] ?? "La solicitud no es v\xE1lida." });
@@ -987,7 +987,7 @@ function rutasSolicitudes(pool, sesion) {
       res.status(404).json({ error: "La solicitud no existe." });
       return;
     }
-    const solicitud = leer2(req, res);
+    const solicitud = leer3(req, res);
     if (!solicitud) return;
     try {
       const { rows } = await pool.query(
@@ -1027,9 +1027,9 @@ function rutasSolicitudes(pool, sesion) {
   return router;
 }
 
-// src/server/cargas.ts
+// src/server/sora.ts
+import { randomUUID as randomUUID3 } from "node:crypto";
 import express5 from "express";
-import { gunzipSync, gzipSync } from "node:zlib";
 
 // src/shared/t1.ts
 var MAX_FILAS_T1 = 4e5;
@@ -1096,7 +1096,265 @@ function validarColumnas2(datos, tipo) {
 }
 var orden = new Intl.Collator("es", { numeric: true }).compare;
 
+// src/shared/inventario.ts
+var MAX_FILAS_INVENTARIO = 8e5;
+var NUMEROS = ["piso", "calidad", "bloqueado", "transitos", "frc", "tms", "tmsD1", "so", "noShow", "soMtd", "noShowMtd", "unidades", "capacidad"];
+var OPCIONALES = ["safety", "maximo"];
+var DATOS_OCUPACION = ["inventarioFiscal", "preventaRegional"];
+var DATOS_PISO = ["hojaPiso", "hojaDescargaT1", "hojaDescargaT1D1", "hojaNoShow", "hojaNoShowD1", "hojaInventario", "hojaCapacidad"];
+var DATOS_DIA = [...DATOS_PISO, "hojaTransitos"];
+var MARCAS = ["deExcel"];
+var INDICES = { cd: "cds", centro: "centros", material: "materiales", canal: "canales", categoria: "categorias", empaque: "empaques", portafolio: "portafolios" };
+var ZEXI_NUMEROS = ["libre", "inControl", "bloqueado1", "brr", "factor", "cc", "capacidadZexi", "preventa", "frcW", "bajasYtd"];
+var ZEXI_INDICES = { alm: "alms", um: "ums", produccion: "producciones", focosSai: "focosSais" };
+var TODOS_INDICES = { ...INDICES, ...ZEXI_INDICES };
+var ESQUEMA_INVENTARIO = {
+  filas: ["fecha", ...NUMEROS, ...OPCIONALES, ...ZEXI_NUMEROS, ...DATOS_OCUPACION, ...DATOS_DIA, ...MARCAS],
+  indices: TODOS_INDICES,
+  conservarSiFalta: Object.fromEntries(DATOS_OCUPACION.map((campo) => [campo, { indice: "cd", lista: "cds" }]))
+};
+function validarColumnasInventario(datos) {
+  const d = datos;
+  if (!d || d.tipo !== "inventario" || d.version !== 1) return "El tipo de archivo no coincide.";
+  const n = d.fecha?.length ?? 0;
+  if (n < 1 || n > MAX_FILAS_INVENTARIO) return "Las columnas no son v\xE1lidas.";
+  const numeros = (a, nulos = false) => Array.isArray(a) && a.length === n && a.every((v) => nulos && v === null || typeof v === "number" && Number.isFinite(v));
+  if (!numeros(d.fecha) || !d.fecha.every(Number.isInteger)) return "Las fechas no son v\xE1lidas.";
+  for (const k of NUMEROS) if (!numeros(d[k])) return `La columna ${k} no es v\xE1lida.`;
+  for (const k of OPCIONALES) if (!numeros(d[k], true)) return `La columna ${k} no es v\xE1lida.`;
+  for (const k of ZEXI_NUMEROS) if (d[k] !== void 0 && !numeros(d[k], true)) return `La columna ${k} no es v\xE1lida.`;
+  for (const k of [...DATOS_OCUPACION, ...DATOS_DIA, ...MARCAS]) if (d[k] !== void 0 && !numeros(d[k], true)) return `La columna ${k} no es v\xE1lida.`;
+  const indices = Object.entries(INDICES).concat(Object.entries(ZEXI_INDICES).filter(([col, lista]) => d[col] !== void 0 || d[lista] !== void 0));
+  for (const [col, lista] of indices) {
+    const valores = d[lista];
+    if (!Array.isArray(valores) || !valores.every((v) => typeof v === "string" && v.length <= 200)) return `La lista ${lista} no es v\xE1lida.`;
+    const idx = d[col];
+    if (!Array.isArray(idx) || idx.length !== n || !idx.every((i) => Number.isInteger(i) && i >= 0 && i < valores.length)) return `La columna ${col} no es v\xE1lida.`;
+  }
+  return null;
+}
+var orden2 = new Intl.Collator("es").compare;
+
+// src/shared/sora.ts
+function normalizar(texto3) {
+  return texto3.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase().replace(/\bd\s*\+\s*1\b/g, "d1").replace(/(\d)\s*[-.]\s*(\d)/g, "$1/$2").replace(/%/g, " porciento ").replace(/[^a-z0-9/ñ]+/g, " ").replace(/\s+/g, " ").trim();
+}
+var palabras = (t) => t.split(" ").filter(Boolean);
+var VACIAS = new Set(palabras(`de del la las el los en y o a al que cual cuales cuanto cuanta cuantos cuantas como es son hay tiene tienen tenemos
+  tengo esta estan estamos estaba fue fueron hubo va van para por con sin me mi dime dame decime muestrame muestra ensename quiero saber
+  sobre un una unos unas lo le les se su sus todo toda todos todas favor porfa porfavor sora oye hola buenas buenos dias tardes noches
+  regional norte dato datos cifra numero cantidad cuanto cual hoy ahora actual actualmente total general hay tenia teniamos tuvo tuvimos
+  ver puedes podrias puede necesito quisiera saberlo informacion info reporte valor nivel este esta ese esa eso esto ya bien mas menos
+  mayor menor top primeros primeras ultimos ultimas dia fecha semana mes ano entre desde hasta cada respecto segun donde cuando quien
+  please gracias ok okey bueno entonces tambien igual misma mismo aqui alla facturaron facturo facturamos facturado facturada
+  salieron salio llegaron llego registraron registro dieron dio queda quedan quedo lleva llevamos llevan vamos ha han habia
+  hubieron tuvieron tenian cerramos cerro manejamos maneja manejan muestran mirar revisar consultar dimelo porfis plis urgente rapido`));
+var formatoFecha = new Intl.DateTimeFormat("es-CO", { day: "2-digit", month: "2-digit", year: "numeric", timeZone: "UTC" });
+function esDeTema(e, tema) {
+  const t = normalizar(tema).replace(/^(el|la|los|las|lo) /, "");
+  if (!t) return false;
+  return normalizar(e.tema) === t || normalizar(e.tema).includes(t) || t.length >= 4 && normalizar(e.texto).includes(t);
+}
+
+// src/server/sora-descargas.ts
+import { createReadStream } from "node:fs";
+import { readdir, stat } from "node:fs/promises";
+import { homedir } from "node:os";
+import { basename, join, resolve, sep } from "node:path";
+var EXTENSIONES = /\.(xlsx|xlsm|xlsb|xls|csv)$/i;
+var MAX_ARCHIVOS = 300;
+var carpetaDescargas = () => resolve(process.env.CARPETA_DESCARGAS || join(homedir(), "Downloads"));
+var LOCALES = /* @__PURE__ */ new Set(["127.0.0.1", "::1", "::ffff:127.0.0.1"]);
+var puedeLeerDescargas = (req) => !process.env.VERCEL && LOCALES.has(req.socket.remoteAddress ?? "");
+function nombreSeguro(nombre) {
+  if (typeof nombre !== "string" || !nombre || nombre.length > 260) return null;
+  if (basename(nombre) !== nombre || nombre.includes("/") || nombre.includes("\\") || nombre.startsWith(".")) return null;
+  return EXTENSIONES.test(nombre) ? nombre : null;
+}
+function rutasDescargas(router) {
+  const soloLocal = { error: "Solo puedo entrar a tu carpeta Descargas con la app abierta en tu computador.", soloLocal: true };
+  router.get("/descargas", async (req, res) => {
+    if (!puedeLeerDescargas(req)) {
+      res.status(403).json(soloLocal);
+      return;
+    }
+    const carpeta = carpetaDescargas();
+    try {
+      const entradas = await readdir(carpeta, { withFileTypes: true });
+      const archivos = (await Promise.all(entradas.filter((e) => e.isFile() && nombreSeguro(e.name)).map(async (e) => {
+        const s = await stat(join(carpeta, e.name)).catch(() => null);
+        return s ? { nombre: e.name, tamano: s.size, modificado: s.mtimeMs } : null;
+      }))).filter((a) => a !== null).sort((a, b) => b.modificado - a.modificado).slice(0, MAX_ARCHIVOS);
+      res.json({ archivos });
+    } catch {
+      res.status(404).json({ error: "No encontr\xE9 la carpeta Descargas en este computador." });
+    }
+  });
+  router.get("/descargas/archivo", async (req, res) => {
+    if (!puedeLeerDescargas(req)) {
+      res.status(403).json(soloLocal);
+      return;
+    }
+    const nombre = nombreSeguro(req.query.nombre);
+    if (!nombre) {
+      res.status(400).json({ error: "Ese archivo no se puede subir." });
+      return;
+    }
+    const carpeta = carpetaDescargas();
+    const ruta = resolve(carpeta, nombre);
+    if (!ruta.startsWith(carpeta + sep)) {
+      res.status(400).json({ error: "Ese archivo no se puede subir." });
+      return;
+    }
+    const s = await stat(ruta).catch(() => null);
+    if (!s?.isFile()) {
+      res.status(404).json({ error: `No encontr\xE9 \xAB${nombre}\xBB en Descargas.` });
+      return;
+    }
+    res.setHeader("Content-Type", "application/octet-stream");
+    res.setHeader("Content-Length", String(s.size));
+    res.setHeader("Cache-Control", "no-store");
+    res.setHeader("x-modificado", String(Math.round(s.mtimeMs)));
+    createReadStream(ruta).on("error", () => res.destroy()).pipe(res);
+  });
+}
+
+// src/server/sora.ts
+var ID = "sora:memoria";
+var MAX_ENSENANZAS = 2e3;
+var MAX_PENDIENTES = 100;
+var MAX_TEXTO = 600;
+var TIPOS = ["dato", "sinonimo", "respuesta"];
+var SORA_SOLA = "Sora (aprendi\xF3 sola)";
+var vacia = () => ({ ensenanzas: [], pendientes: [] });
+var texto = (v) => typeof v === "string" ? v.trim().replace(/\s+/g, " ") : "";
+var valido = (t) => t.length > 0 && t.length <= MAX_TEXTO;
+function leer(datos) {
+  const d = datos ?? {};
+  return { ensenanzas: Array.isArray(d.ensenanzas) ? d.ensenanzas : [], pendientes: Array.isArray(d.pendientes) ? d.pendientes : [] };
+}
+function cambiarMemoria(m, cuerpo, usuario, ahora = /* @__PURE__ */ new Date()) {
+  const fecha = ahora.toISOString();
+  switch (cuerpo.accion) {
+    case "ensenar": {
+      const tipo = cuerpo.tipo, tema = texto(cuerpo.tema), dicho = texto(cuerpo.texto);
+      if (!TIPOS.includes(tipo) || !valido(tema) || !valido(dicho)) return "La ense\xF1anza no es v\xE1lida.";
+      const igual = m.ensenanzas.findIndex((e) => e.tipo === tipo && normalizar(e.tema) === normalizar(tema));
+      const nueva = { id: randomUUID3(), tipo, tema, texto: dicho, usuario: cuerpo.sola === true ? SORA_SOLA : usuario, fecha };
+      if (igual >= 0) m.ensenanzas.splice(igual, 1);
+      m.ensenanzas.unshift(nueva);
+      m.ensenanzas.length = Math.min(m.ensenanzas.length, MAX_ENSENANZAS);
+      const resuelve = texto(cuerpo.resuelve);
+      if (resuelve) m.pendientes = m.pendientes.filter((p) => normalizar(p.pregunta) !== normalizar(resuelve));
+      return null;
+    }
+    case "olvidar": {
+      const tema = texto(cuerpo.tema);
+      if (!valido(tema)) return "Falta qu\xE9 olvidar.";
+      m.ensenanzas = m.ensenanzas.filter((e) => !esDeTema(e, tema));
+      return null;
+    }
+    case "borrar": {
+      const id = texto(cuerpo.id);
+      if (!id) return "Falta cu\xE1l borrar.";
+      m.ensenanzas = m.ensenanzas.filter((e) => e.id !== id);
+      return null;
+    }
+    case "pendiente": {
+      const pregunta = texto(cuerpo.pregunta);
+      if (!valido(pregunta)) return "La pregunta no es v\xE1lida.";
+      m.pendientes = [{ pregunta, usuario, fecha }, ...m.pendientes.filter((p) => normalizar(p.pregunta) !== normalizar(pregunta))].slice(0, MAX_PENDIENTES);
+      return null;
+    }
+    case "quitar-pendiente": {
+      const pregunta = texto(cuerpo.pregunta);
+      m.pendientes = m.pendientes.filter((p) => normalizar(p.pregunta) !== normalizar(pregunta));
+      return null;
+    }
+    default:
+      return "No s\xE9 qu\xE9 cambio es ese.";
+  }
+}
+function rutasSora(pool, sesion) {
+  const router = express5.Router();
+  router.use(async (req, res, next) => {
+    const s = await sesion(req, res);
+    if (!s) {
+      res.status(401).json({ error: "Inicia sesi\xF3n para hablar con Sora." });
+      return;
+    }
+    res.locals.sesion = s;
+    next();
+  });
+  rutasDescargas(router);
+  const fallo = (res, error) => {
+    console.error("Sora:", error.message);
+    res.status(503).json({ error: "No pude guardar en mi memoria. Reintenta en un momento." });
+  };
+  let lista = null;
+  const crear = (db) => lista ??= db.query(`create table if not exists public.t1_hojas_manuales (
+      id text primary key, datos jsonb not null, version integer not null default 1,
+      usuario_id text, usuario_nombre text not null, actualizado_en timestamptz not null default now())`).then(() => void 0, (error) => {
+    lista = null;
+    throw error;
+  });
+  router.get("/memoria", async (_req, res) => {
+    if (!pool) {
+      res.json({ memoria: vacia(), sinBase: true });
+      return;
+    }
+    try {
+      await crear(pool);
+      const { rows } = await pool.query("select datos from public.t1_hojas_manuales where id = $1", [ID]);
+      res.json({ memoria: leer(rows[0]?.datos) });
+    } catch (error) {
+      fallo(res, error);
+    }
+  });
+  router.post("/memoria", async (req, res) => {
+    if (!pool) {
+      res.status(503).json({ error: "Configura la conexi\xF3n de Supabase para que Sora recuerde." });
+      return;
+    }
+    const s = res.locals.sesion;
+    const cuerpo = req.body ?? {};
+    try {
+      await crear(pool);
+      const client = await pool.connect();
+      try {
+        await client.query("begin");
+        const { rows } = await client.query("select datos, version from public.t1_hojas_manuales where id = $1 for update", [ID]);
+        const memoria = leer(rows[0]?.datos);
+        const error = cambiarMemoria(memoria, cuerpo, s.nombre);
+        if (error) {
+          await client.query("rollback");
+          res.status(400).json({ error });
+          return;
+        }
+        await client.query(
+          `insert into public.t1_hojas_manuales (id, datos, version, usuario_id, usuario_nombre) values ($1, $2::jsonb, 1, $3, $4)
+           on conflict (id) do update set datos = excluded.datos, version = public.t1_hojas_manuales.version + 1,
+             usuario_id = excluded.usuario_id, usuario_nombre = excluded.usuario_nombre, actualizado_en = now()`,
+          [ID, JSON.stringify(memoria), s.sub, s.nombre]
+        );
+        await client.query("commit");
+        res.json({ memoria });
+      } catch (error) {
+        await client.query("rollback").catch(() => void 0);
+        throw error;
+      } finally {
+        client.release();
+      }
+    } catch (error) {
+      fallo(res, error);
+    }
+  });
+  return router;
+}
+
 // src/server/cargas.ts
+import express6 from "express";
+import { gunzipSync, gzipSync } from "node:zlib";
 var TABLA_FALTANTE3 = "Falta crear la tabla de cargas. Ejecuta supabase/t1_schema.sql en Supabase.";
 var LIMITE_CUERPO = "8mb";
 var LIMITE_DESCOMPRIMIDO = 80 * 1024 * 1024;
@@ -1183,11 +1441,11 @@ function combinarColumnas(esquema, base, diasBase, nuevo, diasNuevo, porMes = fa
   }
   return salida;
 }
-var leer = (gz, limite) => JSON.parse(gunzipSync(gz, { maxOutputLength: limite }).toString("utf8"));
-var deBase64 = (texto2) => Buffer.from(String(texto2).replace(/\s/g, ""), "base64");
+var leer2 = (gz, limite) => JSON.parse(gunzipSync(gz, { maxOutputLength: limite }).toString("utf8"));
+var deBase64 = (texto3) => Buffer.from(String(texto3).replace(/\s/g, ""), "base64");
 function rutasCargas(pool, sesion, modulo, tipos) {
   const nombres = Object.keys(tipos);
-  const router = express5.Router();
+  const router = express6.Router();
   router.use((req, res, next) => {
     if (!sesion(req)) {
       res.status(401).json({ error: `Inicia sesi\xF3n para abrir ${modulo}.` });
@@ -1275,7 +1533,7 @@ function rutasCargas(pool, sesion, modulo, tipos) {
     for (const { id } of rows) {
       const fila = (await db.query("select encode(datos, 'base64') as datos from public.t1_cargas where id = $1", [id])).rows[0];
       if (!fila) continue;
-      const nuevo = leer(deBase64(fila.datos), LIMITE_DESCOMPRIMIDO);
+      const nuevo = leer2(deBase64(fila.datos), LIMITE_DESCOMPRIMIDO);
       const columnas = actual ? combinarColumnas(tipos[tipo].esquema, actual.columnas, tipos[tipo].dias(actual.columnas), nuevo, tipos[tipo].dias(nuevo), tipos[tipo].reemplazo === "mes") : nuevo;
       actual = { id: String(id), columnas };
     }
@@ -1363,7 +1621,7 @@ function rutasCargas(pool, sesion, modulo, tipos) {
       fallo(res, error, "Consulta", `No se pudieron consultar los datos de ${modulo}.`);
     }
   });
-  router.post("/cargar/:tipo", express5.raw({ type: "application/octet-stream", limit: LIMITE_CUERPO }), async (req, res) => {
+  router.post("/cargar/:tipo", express6.raw({ type: "application/octet-stream", limit: LIMITE_CUERPO }), async (req, res) => {
     const tipo = tipoDe(req);
     if (!tipo) {
       res.status(404).json({ error: "Tipo de datos desconocido." });
@@ -1380,7 +1638,7 @@ function rutasCargas(pool, sesion, modulo, tipos) {
     }
     let columnas;
     try {
-      columnas = leer(req.body, LIMITE_DESCOMPRIMIDO);
+      columnas = leer2(req.body, LIMITE_DESCOMPRIMIDO);
     } catch {
       res.status(400).json({ error: "El archivo lleg\xF3 da\xF1ado o es demasiado grande. Int\xE9ntalo de nuevo." });
       return;
@@ -1406,7 +1664,7 @@ function rutasCargas(pool, sesion, modulo, tipos) {
           await client.query("select pg_advisory_xact_lock(hashtext($1))", [`t1_cargas:${tipo}`]);
           const todo = tipos[tipo].reemplazo === "todo";
           const vigente = (await client.query("select carga_id from public.t1_consolidado where tipo = $1", [tipo])).rows[0];
-          const antes = todo ? null : vigente ? { id: String(vigente.carga_id), columnas: leer(await datosDe(client, tipo, String(vigente.carga_id)), LIMITE_CONSOLIDADO) } : await juntarTodo(client, tipo);
+          const antes = todo ? null : vigente ? { id: String(vigente.carga_id), columnas: leer2(await datosDe(client, tipo, String(vigente.carga_id)), LIMITE_CONSOLIDADO) } : await juntarTodo(client, tipo);
           const { rows } = await client.query(
             `insert into public.t1_cargas (tipo, archivo, filas, desde, hasta, datos, usuario_id, usuario_nombre)
              values ($1, $2, $3, $4, $5, $6, $7, $8) returning id, creado_en`,
@@ -1449,7 +1707,7 @@ function rutasCargas(pool, sesion, modulo, tipos) {
 }
 
 // src/server/montacargas.ts
-import express6 from "express";
+import express7 from "express";
 
 // src/shared/montacargas.ts
 var MONTACARGAS = [
@@ -1541,13 +1799,13 @@ function validarColumnasFms(datos) {
   if (!d.forklift.every((i) => Number.isInteger(i) && i >= 0 && i < d.forklifts.length)) return "Hay valores fuera de rango.";
   return null;
 }
-var orden2 = new Intl.Collator("es", { numeric: true }).compare;
+var orden3 = new Intl.Collator("es", { numeric: true }).compare;
 
 // src/server/montacargas.ts
 var TABLA_FALTANTE4 = "Falta crear la tabla de montacargas. Ejecuta supabase/t1_schema.sql en Supabase.";
 var MAX_CAMBIOS = 1e3;
 function rutasMontacargas(pool, sesion) {
-  const router = express6.Router();
+  const router = express7.Router();
   const fallo = (res, error, mensaje) => {
     if (error.code === "42P01") {
       res.status(503).json({ error: TABLA_FALTANTE4 });
@@ -1623,13 +1881,13 @@ function rutasMontacargas(pool, sesion) {
 }
 
 // src/server/hojas-manuales.ts
-import express7 from "express";
+import express8 from "express";
 var TABLA_FALTANTE5 = "Falta crear la tabla de hojas manuales. Ejecuta supabase/t1_schema.sql en Supabase.";
-var ID = /^[\p{L}\p{N} ._:()-]{1,160}$/u;
+var ID2 = /^[\p{L}\p{N} ._:()-]{1,160}$/u;
 var MAX_BYTES = 40 * 1024 * 1024;
 var HISTORIAL = 30;
 function rutasHojasManuales(pool, sesion) {
-  const router = express7.Router();
+  const router = express8.Router();
   const fallo = (res, error, mensaje) => {
     if (error.code === "42P01") {
       res.status(503).json({ error: TABLA_FALTANTE5 });
@@ -1673,7 +1931,7 @@ function rutasHojasManuales(pool, sesion) {
       return;
     }
     const prefijo = typeof req.query.prefijo === "string" ? req.query.prefijo : "";
-    if (!ID.test(prefijo)) {
+    if (!ID2.test(prefijo)) {
       res.status(400).json({ error: "Falta el prefijo de las hojas." });
       return;
     }
@@ -1697,7 +1955,7 @@ function rutasHojasManuales(pool, sesion) {
     }
     const id = String(req.params.id);
     const { version, datos } = req.body ?? {};
-    if (!ID.test(id)) {
+    if (!ID2.test(id)) {
       res.status(400).json({ error: "El nombre de la hoja no es v\xE1lido." });
       return;
     }
@@ -1709,8 +1967,8 @@ function rutasHojasManuales(pool, sesion) {
       res.status(400).json({ error: "Faltan los datos de la hoja." });
       return;
     }
-    const texto2 = JSON.stringify(datos);
-    if (texto2.length > MAX_BYTES) {
+    const texto3 = JSON.stringify(datos);
+    if (texto3.length > MAX_BYTES) {
       res.status(413).json({ error: "La hoja es demasiado grande para guardarla." });
       return;
     }
@@ -1744,7 +2002,7 @@ function rutasHojasManuales(pool, sesion) {
              usuario_nombre = excluded.usuario_nombre, actualizado_en = now()
            where public.t1_hojas_manuales.version = $6
            returning version, usuario_nombre, actualizado_en`,
-          [id, texto2, actual + 1, usuario.sub, usuario.nombre, actual]
+          [id, texto3, actual + 1, usuario.sub, usuario.nombre, actual]
         );
         if (!r.rows[0]) {
           await client.query("rollback");
@@ -1771,7 +2029,7 @@ var COLUMNAS_WIP = ["Fecha", "CD", "0. Pendiente", "1. En Pausa", "2. Liberado",
 var ESTADOS_WIP = COLUMNAS_WIP.slice(2, 11);
 var MAX_FILAS_WIP = 1e5;
 var clave3 = (v) => String(v ?? "").trim().toLocaleLowerCase("es");
-var texto = (v) => String(v ?? "").normalize("NFD").replace(/[̀-ͯ]/g, "").trim().toLowerCase();
+var texto2 = (v) => String(v ?? "").normalize("NFD").replace(/[̀-ͯ]/g, "").trim().toLowerCase();
 var porCdWip = /* @__PURE__ */ new Map();
 for (const g of GERENCIAS) {
   const n = g.cdWip || g.cd;
@@ -1788,15 +2046,15 @@ function validarColumnasWip(datos) {
   if (!d.cd.every((i) => Number.isInteger(i) && i >= 0 && i < d.cds.length) || !d.total.every((t) => t > 0)) return "Hay valores fuera de rango.";
   return null;
 }
-var orden3 = new Intl.Collator("es").compare;
+var orden4 = new Intl.Collator("es").compare;
 var COLUMNAS_WIP_CENTRO = ["centro", ...ESTADOS_WIP, "Total"];
-var claveNorte = (v) => texto(v).split(/\s+/).filter(Boolean).sort().join(" ");
+var claveNorte = (v) => texto2(v).split(/\s+/).filter(Boolean).sort().join(" ");
 var NORTE = /* @__PURE__ */ new Map();
 for (const g of GERENCIAS) {
   const nombre = g.cdWip || g.cd;
   for (const alias of [g.cdWip, g.cd, g.cdRodar]) if (alias && !NORTE.has(claveNorte(alias))) NORTE.set(claveNorte(alias), nombre);
 }
-var CDS_NORTE_WIP = [...new Set(NORTE.values())].sort(orden3);
+var CDS_NORTE_WIP = [...new Set(NORTE.values())].sort(orden4);
 
 // src/shared/bajas.ts
 var MAX_FILAS_BAJAS = 3e5;
@@ -1845,45 +2103,6 @@ function validarColumnasEstibas(datos) {
   }
   return null;
 }
-
-// src/shared/inventario.ts
-var MAX_FILAS_INVENTARIO = 8e5;
-var NUMEROS = ["piso", "calidad", "bloqueado", "transitos", "frc", "tms", "tmsD1", "so", "noShow", "soMtd", "noShowMtd", "unidades", "capacidad"];
-var OPCIONALES = ["safety", "maximo"];
-var DATOS_OCUPACION = ["inventarioFiscal", "preventaRegional"];
-var DATOS_PISO = ["hojaPiso", "hojaDescargaT1", "hojaDescargaT1D1", "hojaNoShow", "hojaNoShowD1", "hojaInventario", "hojaCapacidad"];
-var DATOS_DIA = [...DATOS_PISO, "hojaTransitos"];
-var MARCAS = ["deExcel"];
-var INDICES = { cd: "cds", centro: "centros", material: "materiales", canal: "canales", categoria: "categorias", empaque: "empaques", portafolio: "portafolios" };
-var ZEXI_NUMEROS = ["libre", "inControl", "bloqueado1", "brr", "factor", "cc", "capacidadZexi", "preventa", "frcW", "bajasYtd"];
-var ZEXI_INDICES = { alm: "alms", um: "ums", produccion: "producciones", focosSai: "focosSais" };
-var TODOS_INDICES = { ...INDICES, ...ZEXI_INDICES };
-var ESQUEMA_INVENTARIO = {
-  filas: ["fecha", ...NUMEROS, ...OPCIONALES, ...ZEXI_NUMEROS, ...DATOS_OCUPACION, ...DATOS_DIA, ...MARCAS],
-  indices: TODOS_INDICES,
-  conservarSiFalta: Object.fromEntries(DATOS_OCUPACION.map((campo) => [campo, { indice: "cd", lista: "cds" }]))
-};
-function validarColumnasInventario(datos) {
-  const d = datos;
-  if (!d || d.tipo !== "inventario" || d.version !== 1) return "El tipo de archivo no coincide.";
-  const n = d.fecha?.length ?? 0;
-  if (n < 1 || n > MAX_FILAS_INVENTARIO) return "Las columnas no son v\xE1lidas.";
-  const numeros = (a, nulos = false) => Array.isArray(a) && a.length === n && a.every((v) => nulos && v === null || typeof v === "number" && Number.isFinite(v));
-  if (!numeros(d.fecha) || !d.fecha.every(Number.isInteger)) return "Las fechas no son v\xE1lidas.";
-  for (const k of NUMEROS) if (!numeros(d[k])) return `La columna ${k} no es v\xE1lida.`;
-  for (const k of OPCIONALES) if (!numeros(d[k], true)) return `La columna ${k} no es v\xE1lida.`;
-  for (const k of ZEXI_NUMEROS) if (d[k] !== void 0 && !numeros(d[k], true)) return `La columna ${k} no es v\xE1lida.`;
-  for (const k of [...DATOS_OCUPACION, ...DATOS_DIA, ...MARCAS]) if (d[k] !== void 0 && !numeros(d[k], true)) return `La columna ${k} no es v\xE1lida.`;
-  const indices = Object.entries(INDICES).concat(Object.entries(ZEXI_INDICES).filter(([col, lista]) => d[col] !== void 0 || d[lista] !== void 0));
-  for (const [col, lista] of indices) {
-    const valores = d[lista];
-    if (!Array.isArray(valores) || !valores.every((v) => typeof v === "string" && v.length <= 200)) return `La lista ${lista} no es v\xE1lida.`;
-    const idx = d[col];
-    if (!Array.isArray(idx) || idx.length !== n || !idx.every((i) => Number.isInteger(i) && i >= 0 && i < valores.length)) return `La columna ${col} no es v\xE1lida.`;
-  }
-  return null;
-}
-var orden4 = new Intl.Collator("es").compare;
 
 // src/shared/transitos.ts
 var MAX_FILAS_TRANSITOS = 4e5;
@@ -2171,7 +2390,7 @@ var rutasInventario = (pool, sesion) => {
 };
 
 // src/server/usuarios.ts
-import express8 from "express";
+import express9 from "express";
 import { randomBytes, randomInt, scrypt as scryptConCallback, timingSafeEqual } from "node:crypto";
 import { promisify } from "node:util";
 
@@ -2388,7 +2607,7 @@ function crearAcceso(pool, abrirSesion2, sesion) {
       fallo(res, error, "No se pudo registrar. Int\xE9ntalo m\xE1s tarde.");
     }
   };
-  const admin = express8.Router();
+  const admin = express9.Router();
   admin.use(async (req, res, next) => {
     const s = sesion(req);
     if (!s) {
@@ -2518,12 +2737,12 @@ if (variablesFaltantes.length) {
 var COOKIE = "sesion";
 var DURACION_SESION = 8 * 60 * 60 * 1e3;
 var isProd = process.env.NODE_ENV === "production";
-var app = express9();
-app.use("/api/excel", express9.json({ limit: "2mb" }));
-app.use("/api/preventas", express9.json({ limit: "20mb" }));
-app.use("/api/formularios/respuestas/reemplazar", express9.json({ limit: "5mb" }));
-app.use("/api/inventario/hojas", express9.json({ limit: "40mb" }));
-app.use(express9.json());
+var app = express10();
+app.use("/api/excel", express10.json({ limit: "2mb" }));
+app.use("/api/preventas", express10.json({ limit: "20mb" }));
+app.use("/api/formularios/respuestas/reemplazar", express10.json({ limit: "5mb" }));
+app.use("/api/inventario/hojas", express10.json({ limit: "40mb" }));
+app.use(express10.json());
 app.use(cookieParser());
 app.use("/api", (_req, res, next) => {
   if (variablesFaltantes.length) {
@@ -2554,7 +2773,7 @@ app.get("/", (req, res) => {
   }
   res.sendFile(path.join(import.meta.dirname, "public", "index.html"));
 });
-app.use(express9.static(path.join(import.meta.dirname, "public")));
+app.use(express10.static(path.join(import.meta.dirname, "public")));
 var limiteLogin = rateLimit({
   windowMs: 15 * 60 * 1e3,
   limit: 10,
@@ -2590,6 +2809,7 @@ app.post("/api/logout", (req, res) => {
   res.clearCookie(COOKIE);
   res.status(204).end();
 });
+app.use("/api/sora", rutasSora(dbFrescura, sesionVigente));
 app.use("/api", soloAdministradoresEscriben(sesionVigente));
 async function sesionVigente(req, res) {
   const sesion = leerSesion(req);
@@ -2844,6 +3064,7 @@ app.get("/if", paginaProtegida("if.html"));
 app.get("/forecast", paginaProtegida("forecast.html"));
 app.get("/inventario", paginaProtegida("inventario.html"));
 app.get("/carga-datos", paginaProtegida("carga-datos.html"));
+app.get("/sora", paginaProtegida("sora.html"));
 var server_default = app;
 if (!process.env.VERCEL) app.listen(Number(PORT), (err) => {
   if (err) {

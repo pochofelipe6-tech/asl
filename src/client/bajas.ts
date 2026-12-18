@@ -4,6 +4,7 @@
 // el mapa CD × mes y el detalle de movimientos. Misma familia visual que Seguimiento T1 (usa t1.css). Tema, usuario y
 // salida: modulos.ts.
 import { porId } from './dom';
+import { elegirPedidos, rangoPedido, tomarPedidoSora } from './pedido-sora';
 import { DIAS_SEMANA, MESES, diaDeIso, fechaDeDia, isoDeDia } from '../shared/t1';
 import { GRUPOS, NOMBRE_GRUPO, calcularBajas, filasBajas, opcionesBajas } from '../shared/bajas';
 import type { ColumnasBajas, FilaBaja, FiltrosBajas, Grupo, ResultadoBajas } from '../shared/bajas';
@@ -633,6 +634,14 @@ function cargar(): Promise<void> {
       else if (opciones.desde !== null && opciones.hasta !== null) {
         filtro.desde = Math.min(opciones.hasta, Math.max(opciones.desde, filtro.desde));
         filtro.hasta = Math.min(opciones.hasta, Math.max(filtro.desde, filtro.hasta));
+      }
+      // Lo que pidió Sora al abrir («abre bajas de Corozal en noviembre»).
+      const pedido = tomarPedidoSora();
+      if (pedido) {
+        const rango = rangoPedido(pedido, opciones.desde, opciones.hasta);
+        if (rango) { filtro.desde = rango.desde; filtro.hasta = rango.hasta; rangoPorDefecto = false; }
+        filtro.cds = elegirPedidos(pedido.valores.cd, opciones.cds);
+        filtro.motivos = elegirPedidos(pedido.valores.motivo, opciones.motivos, m => [m.motivo, m.nombre]).map(m => m.motivo);
       }
       llenarMeses();
       mostrarVacio(false);
