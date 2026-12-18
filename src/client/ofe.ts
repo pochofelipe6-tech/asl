@@ -7,6 +7,7 @@
 // ventana "Montacargas": al guardar, las filas se recalculan con la lista nueva sin volver a descargar Data FMS.
 // Mismo diseño y mismas piezas que Seguimiento T1 (t1.ts / t1.css); lo propio de OFE va en ofe.css.
 import { porId } from './dom';
+import { elegirPedidos, rangoPedido, tomarPedidoSora } from './pedido-sora';
 import { calcularOfe, claveChasis, filasFms, listaMontacargas, opcionesOfe, revisarMontacargas, CDS_FMS } from '../shared/ofe';
 import type { CambioMontacargas, ColumnasFms, FilaFms, FiltrosOfe, MontacargasDeLista, ResultadoOfe } from '../shared/ofe';
 import { diaDeIso, fechaDeDia, horasATexto, isoDeDia, DIAS_SEMANA, MESES } from '../shared/t1';
@@ -1419,6 +1420,15 @@ function cargar(): Promise<void> {
       armarFilas();
       if (rangoPorDefecto || !filtro.desde) rangoInicial();
       else ponerDentro();
+      // Lo que pidió Sora al abrir («abre OFE de Corozal de ayer»).
+      const pedido = tomarPedidoSora();
+      if (pedido && opciones) {
+        const rango = rangoPedido(pedido, opciones.desde, opciones.hasta);
+        if (rango) { filtro.desde = rango.desde; filtro.hasta = rango.hasta; rangoPorDefecto = false; }
+        filtro.cds = elegirPedidos(pedido.valores.cd, opciones.cds);
+        filtro.maquinas = elegirPedidos(pedido.valores.maquina, opciones.maquinas, m => [m.maquina]).map(m => m.maquina);
+        for (const m of filtro.maquinas) { const cd = cdDeMaquina.get(m); if (cd && !filtro.cds.includes(cd)) filtro.cds.push(cd); }
+      }
       llenarMeses();
       llenarTurnos();
       mostrarVacio(false);

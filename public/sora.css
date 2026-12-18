@@ -1,0 +1,119 @@
+/* Sora (/sora): la conversación y el panel de lo que sabe. Usa las piezas de Seguimiento T1 (t1.css: encabezado,
+   tarjetas, tablas, botones y el tema claro/oscuro con las variables --t1-*). */
+.so-app .pv-hero p{max-width:680px;margin-top:8px}
+.so-cuerpo{display:grid;grid-template-columns:minmax(0,1fr) 340px;gap:16px;align-items:start}
+.so-chat{display:flex;flex-direction:column;min-height:min(78vh,820px)}
+.so-chat .t1-card-cabeza h2{margin:0;font-size:17px}
+.so-chat .t1-card-cabeza p{margin:2px 0 0;color:var(--t1-suave);font-size:13px}
+
+/* Mensajes */
+.so-mensajes{flex:1;display:flex;flex-direction:column;gap:14px;max-height:66vh;min-height:320px;overflow-y:auto;padding:6px 4px 10px;scroll-behavior:smooth}
+.so-msg{display:flex;gap:10px;align-items:flex-start;max-width:100%;animation:so-entra .28s ease both}
+.so-yo{justify-content:flex-end}
+.so-yo .so-burbuja{max-width:min(78%,560px);background:var(--cc-amarillo);color:#111;border-color:transparent;border-bottom-right-radius:6px;font-weight:600}
+.so-avatar{display:grid;place-items:center;flex:none;width:34px;height:34px;border-radius:50%;overflow:hidden;background:radial-gradient(circle at 50% 30%,#2a4fb3,#0b1430 70%);box-shadow:0 0 0 3px #3b82ff26}
+.so-avatar img{width:100%;height:100%;object-fit:cover}
+.so-cara-grande{display:grid;place-items:center;flex:none;width:44px;height:44px;border-radius:50%;overflow:hidden;background:radial-gradient(circle at 50% 30%,#2a4fb3,#0b1430 70%);box-shadow:0 0 0 4px #3b82ff1f,0 8px 18px -8px #3b82ffaa}
+.so-cara-grande img{width:100%;height:100%;object-fit:cover}
+.so-burbuja{min-width:0;max-width:calc(100% - 44px);padding:12px 14px;border:1px solid var(--t1-borde);border-radius:16px;border-top-left-radius:6px;background:var(--t1-card-2);color:var(--t1-texto);font-size:14px;line-height:1.5}
+.so-burbuja p{margin:0}
+.so-burbuja p+p{margin-top:6px}
+.so-titulo{color:var(--t1-suave);font-size:12px !important;font-weight:800;letter-spacing:.02em;text-transform:uppercase}
+.so-valor{margin:4px 0 6px !important;font-size:28px;font-weight:900;line-height:1.15;font-variant-numeric:tabular-nums;color:var(--t1-texto)}
+.so-nota{color:var(--t1-suave);font-size:12.5px}
+.so-burbuja .t1-tabla-caja{margin-top:10px;max-height:360px;overflow:auto}
+.so-burbuja .t1-tabla tfoot :is(th,td){border-top:2px solid var(--t1-borde-campo);font-weight:800}
+.so-acciones{display:flex;flex-wrap:wrap;gap:8px;margin-top:10px}
+.so-acciones .t1-boton-sec{min-height:32px;padding:0 12px;font-size:12.5px}
+.so-sugerencias{display:flex;flex-wrap:wrap;gap:6px;margin-top:10px}
+.so-chip{padding:6px 11px;border:1px solid var(--t1-borde-campo);border-radius:999px;background:transparent;color:var(--t1-texto);font:inherit;font-size:12.5px;font-weight:600;cursor:pointer}
+.so-chip:hover{border-color:var(--cc-amarillo);background:var(--t1-suave-amarillo)}
+.so-aprendio .so-burbuja{border-color:#ffd10066;background:var(--t1-suave-amarillo)}
+.so-error .so-burbuja{border-color:var(--t1-alerta-borde);background:var(--t1-alerta-fondo)}
+.so-pensando .so-burbuja{display:flex;align-items:center;gap:10px;color:var(--t1-suave)}
+.so-puntos{display:inline-flex;gap:4px}
+.so-puntos i{width:7px;height:7px;border-radius:50%;background:var(--cc-amarillo);animation:so-punto 1s infinite ease-in-out}
+.so-puntos i:nth-child(2){animation-delay:.15s}
+.so-puntos i:nth-child(3){animation-delay:.3s}
+@keyframes so-punto{0%,80%,100%{opacity:.25;transform:translateY(0)}40%{opacity:1;transform:translateY(-3px)}}
+@keyframes so-entra{from{opacity:0;transform:translateY(6px)}to{opacity:1;transform:none}}
+
+/* Escribir */
+.so-form{display:flex;gap:10px;align-items:flex-end;margin-top:12px;padding-top:12px;border-top:1px solid var(--t1-borde)}
+.so-form textarea{flex:1;min-height:44px;max-height:160px;padding:11px 14px;border:1px solid var(--t1-borde-campo);border-radius:14px;background:var(--t1-campo);color:var(--t1-texto);font:inherit;font-size:14.5px;line-height:1.4;resize:none}
+.so-form textarea:focus{outline:none;border-color:var(--cc-amarillo);box-shadow:0 0 0 3px #ffd10033}
+.so-enviar{min-height:44px}
+.so-voz{display:grid;place-items:center;flex:none;width:44px;height:44px;border:1px solid var(--t1-borde-campo);border-radius:50%;background:var(--t1-campo);color:var(--t1-texto);cursor:pointer;transition:background .15s ease,border-color .15s ease}
+.so-voz:hover{border-color:var(--cc-amarillo)}
+.so-voz:focus-visible{outline:3px solid #ffba48;outline-offset:2px}
+.so-voz svg{width:20px;height:20px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
+.so-leer .so-mudo{display:none}
+.so-leer[aria-pressed="false"]{color:var(--t1-tenue)}
+.so-leer[aria-pressed="false"] .so-onda{display:none}
+.so-leer[aria-pressed="false"] .so-mudo{display:inline}
+.so-leer.so-hablando{border-color:#4f8cff;color:#4f8cff;box-shadow:0 0 0 3px #4f8cff2e}
+.so-voz.so-escuchando{border-color:#ff4d4f;background:#ff4d4f;color:#fff;animation:so-escucha 1.2s infinite}
+@keyframes so-escucha{0%{box-shadow:0 0 0 0 #ff4d4f80}70%{box-shadow:0 0 0 10px #ff4d4f00}100%{box-shadow:0 0 0 0 #ff4d4f00}}
+
+/* Panel lateral */
+.so-lado{display:flex;flex-direction:column;gap:16px}
+.so-lado .t1-card{padding:16px 16px 18px}
+.so-lado-titulo{margin:0 0 10px;font-size:15px}
+.so-modulos,.so-lista{display:flex;flex-direction:column;gap:8px;margin:0;padding:0;list-style:none}
+.so-modulos li{display:grid;grid-template-columns:auto 1fr;gap:2px 10px;align-items:center;font-size:13px}
+.so-modulos li small{grid-column:2;color:var(--t1-suave);font-size:12px}
+.so-modulos a{color:var(--t1-texto);font-weight:700;text-decoration:none}
+.so-modulos a:hover{text-decoration:underline}
+.so-luz{width:10px;height:10px;border-radius:50%;background:var(--t1-base)}
+.so-luz[data-estado="listo"]{background:#2fbf71;box-shadow:0 0 0 3px #2fbf7126}
+.so-luz[data-estado="cargando"]{background:var(--cc-amarillo);animation:so-punto 1.2s infinite}
+.so-luz[data-estado="error"]{background:var(--t1-meta)}
+.so-seguimiento{display:flex;flex-direction:column;gap:10px;font-size:13px;line-height:1.45}
+.so-seguimiento h3{margin:4px 0 0;color:var(--t1-suave);font-size:11.5px;font-weight:800;letter-spacing:.04em;text-transform:uppercase}
+.so-seguimiento p{position:relative;margin:0;padding-left:16px}
+.so-seguimiento p::before{content:"";position:absolute;top:.5em;left:0;width:8px;height:8px;border-radius:50%;background:var(--t1-base)}
+.so-seguimiento p[data-nivel="alerta"]::before{background:var(--t1-meta)}
+.so-seguimiento p[data-nivel="bien"]::before{background:#2fbf71}
+.so-lista li{padding:9px 10px;border:1px solid var(--t1-borde);border-radius:12px;background:var(--t1-card-2);font-size:13px;line-height:1.4}
+.so-lista li small{display:block;margin-top:3px;color:var(--t1-tenue);font-size:11.5px}
+.so-lista .so-tipo{display:inline-block;margin-right:6px;padding:1px 7px;border-radius:999px;background:var(--t1-suave-amarillo);color:var(--t1-texto);font-size:11px;font-weight:800}
+.so-lista-acciones{display:flex;gap:6px;margin-top:6px}
+.so-lista-acciones button{padding:3px 9px;border:1px solid var(--t1-borde-campo);border-radius:999px;background:transparent;color:var(--t1-texto);font:inherit;font-size:11.5px;font-weight:700;cursor:pointer}
+.so-lista-acciones button:hover{border-color:var(--cc-amarillo)}
+.so-aprendido-resumen{padding-left:0 !important;color:var(--t1-suave);font-size:12.5px}
+.so-aprendido-resumen::before{display:none}
+#soAprendido .so-chip{align-self:flex-start;margin-top:2px}
+.so-ayuda,.so-vacio{margin:10px 0 0;color:var(--t1-tenue);font-size:12px;line-height:1.45}
+.so-vacio{margin:0}
+
+/* Modo burbuja (/sora?burbuja): solo la conversación, dentro del chat flotante de las demás páginas (src/client/modulos.ts). */
+.so-modo-burbuja,.so-modo-burbuja body{height:100%;overflow:hidden}
+.so-modo-burbuja body{min-height:0;background:var(--t1-card)}
+.so-modo-burbuja :is(.header,#sessionStatus,.so-hero,.so-lado,.so-chat>.t1-card-cabeza){display:none !important}
+.so-modo-burbuja .so-app{height:100%;max-width:none;margin:0;padding:0}
+.so-modo-burbuja .so-cuerpo{display:block;height:100%}
+.so-modo-burbuja .so-chat{height:100%;min-height:0;margin:0;padding:10px 10px 10px 12px;border:0;border-radius:0;box-shadow:none;background:var(--t1-card);animation:none}
+.so-modo-burbuja .so-mensajes{max-height:none;min-height:0;gap:10px;padding:4px 2px 8px}
+.so-modo-burbuja .so-avatar{width:28px;height:28px}
+.so-modo-burbuja .so-burbuja{max-width:calc(100% - 36px);padding:10px 12px;font-size:13.5px}
+.so-modo-burbuja .so-yo .so-burbuja{max-width:85%}
+.so-modo-burbuja .so-valor{font-size:22px}
+.so-modo-burbuja .so-chip{padding:5px 10px;font-size:12px}
+.so-modo-burbuja .so-burbuja .t1-tabla-caja{max-height:260px}
+.so-modo-burbuja .so-form{flex-direction:row;align-items:flex-end;margin-top:6px;padding-top:10px}
+.so-modo-burbuja .so-form textarea{min-height:40px;padding:9px 12px;font-size:14px}
+.so-modo-burbuja .so-enviar{min-height:40px;padding:0 12px}
+.so-modo-burbuja .so-voz{width:40px;height:40px}
+.so-modo-burbuja .so-enviar span{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}
+
+@media (max-width:1000px){
+  .so-cuerpo{grid-template-columns:1fr}
+  .so-chat{min-height:0}
+  .so-mensajes{max-height:none;min-height:300px}
+}
+@media (max-width:560px){
+  .so-yo .so-burbuja{max-width:88%}
+  .so-valor{font-size:24px}
+  .so-enviar span{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}
+}
+@media (prefers-reduced-motion:reduce){.so-msg,.so-puntos i,.so-luz,.so-voz.so-escuchando{animation:none}}

@@ -274,3 +274,5 @@ export function diaDeNombreArchivo(nombre: string, hoy: number): number | null {
   }
   return r !== null && r <= hoy ? r : null;
 }
+
+

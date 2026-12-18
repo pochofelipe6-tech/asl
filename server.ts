@@ -12,6 +12,7 @@ import { soloAdministradoresEscriben } from './src/server/permisos.ts';
 import { rutasPreventas } from './src/server/preventas.ts';
 import { rutasFormularios } from './src/server/formularios.ts';
 import { rutasSolicitudes } from './src/server/solicitudes.ts';
+import { rutasSora } from './src/server/sora.ts';
 import { rutasBajas, rutasEstibas, rutasForecast, rutasIf, rutasInventario, rutasOfe, rutasT1, rutasWip } from './src/server/t1.ts';
 import { crearAcceso, type SesionUsuario } from './src/server/usuarios.ts';
 
@@ -123,6 +124,9 @@ app.post('/api/logout', (req, res) => {
   res.clearCookie(COOKIE);
   res.status(204).end();
 });
+
+// Sora: cualquier usuario con sesión le pregunta y le enseña (src/server/sora.ts), por eso va antes del permiso de abajo.
+app.use('/api/sora', rutasSora(dbFrescura, sesionVigente));
 
 // Solo los administradores cargan o cambian datos; los demás usuarios solo ven y consultan (src/server/permisos.ts).
 // Entrar, registrarse y salir van antes y no pasan por aquí; el panel de usuarios ya pide administrador.
@@ -326,6 +330,7 @@ app.get('/if', paginaProtegida('if.html'));
 app.get('/forecast', paginaProtegida('forecast.html'));
 app.get('/inventario', paginaProtegida('inventario.html'));
 app.get('/carga-datos', paginaProtegida('carga-datos.html'));
+app.get('/sora', paginaProtegida('sora.html'));
 
 export default app;
 

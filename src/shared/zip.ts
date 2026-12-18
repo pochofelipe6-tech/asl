@@ -13,13 +13,22 @@ async function bytes(archivo: Blob, inicio: number, fin: number): Promise<DataVi
 }
 const n64 = (v: DataView, p: number) => Number(v.getBigUint64(p, true));
 
+/**
+ * Un Excel que empieza bien pero no tiene el final: la descarga se cortó (así llegaron a Descargas el 3.1 del 16 y del
+ * 18/12/2026 y el 1.1 del 16/12: les faltaban los datos del inventario).
+ */
+export const EXCEL_CORTADO = 'El Excel está incompleto: la descarga se cortó antes de terminar. Bájalo otra vez y súbelo.';
+
 /** Partes del ZIP (nombre, tamaños y dónde empiezan). */
 export async function entradasZip(archivo: Blob): Promise<EntradaZip[]> {
   const cola = Math.min(archivo.size, 22 + 0xffff + 20);
   const fin = await bytes(archivo, archivo.size - cola, archivo.size);
   let p = -1;
   for (let i = fin.byteLength - 22; i >= 0; i--) if (fin.getUint32(i, true) === FIRMA_FIN) { p = i; break; }
-  if (p < 0) throw new Error('El archivo no es un Excel válido (.xlsx).');
+  if (p < 0) {
+    const inicio = archivo.size >= 4 ? await bytes(archivo, 0, 4) : null;
+    throw new Error(inicio?.getUint32(0, true) === FIRMA_LOCAL ? EXCEL_CORTADO : 'El archivo no es un Excel válido (.xlsx).');
+  }
   let total = fin.getUint16(p + 10, true);
   let tamanoCentral = fin.getUint32(p + 12, true);
   let inicioCentral = fin.getUint32(p + 16, true);

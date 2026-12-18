@@ -1,7 +1,7 @@
 // Lee un archivo de Carga de datos según su formato (ver formatos-carga.ts). Sirve en el navegador (inventario-worker)
 // y en Node (pruebas y scripts).
 import * as XLSX from 'xlsx';
-import { bytesEntrada, entradasZip, recorrerTexto } from './zip.ts';
+import { EXCEL_CORTADO, bytesEntrada, entradasZip, recorrerTexto } from './zip.ts';
 import type { EntradaZip } from './zip.ts';
 import { LectorHoja } from './hoja-xml.ts';
 import type { ValorCelda } from './hoja-xml.ts';
@@ -57,7 +57,7 @@ export interface OpcionesLectura {
 export async function leerFormatoCarga(archivo: Blob, nombreArchivo: string, alAvance?: (fraccion: number) => void, opciones: OpcionesLectura = {}): Promise<LecturaFormato> {
   // Los listados de SAP se guardan como texto (con tabulaciones, «|» o «;») aunque digan .XLS, como HTML o como Excel
   // viejo (.xls): no son un Excel (ZIP). Se pasan a filas y se reconoce el listado de tránsitos o el inventario de SAP.
-  const zip = await entradasZip(archivo).catch(() => null);
+  const zip = await entradasZip(archivo).catch((error: Error) => { if (error.message === EXCEL_CORTADO) throw error; return null; });
   // Excel binario (.xlsb): así llega el plan TMS del correo, de donde salen TMS CD y TMS Plantas.
   const libroBinario = zip?.find(e => e.nombre === 'xl/workbook.bin');
   if (libroBinario) return leerXlsb(archivo, libroBinario, opciones, alAvance);

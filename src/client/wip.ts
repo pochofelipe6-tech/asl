@@ -5,6 +5,7 @@
 // calor por CD y día y la carga de archivos nuevos. Misma familia visual que Seguimiento T1 (usa t1.css). Tema, usuario
 // y salida: modulos.ts.
 import { porId } from './dom';
+import { elegirPedidos, rangoPedido, tomarPedidoSora } from './pedido-sora';
 import { DIAS_SEMANA, MESES, diaDeIso, fechaDeDia, isoDeDia } from '../shared/t1';
 import { ESTADOS_WIP, calcularWip, cdNorteWip, columnasDeCentro, diaDeNombreArchivo, filasWip, opcionesWip, soloDias, soloNorte } from '../shared/wip';
 import type { ColumnasWip, FilaWip, FiltrosWip, ResultadoWip, Usabilidades } from '../shared/wip';
@@ -1281,6 +1282,13 @@ function cargar(): Promise<void> {
       filtro.cds = filtro.cds.filter(v => opciones!.cds.includes(v));
       if (rangoPorDefecto || !filtro.desde) rangoInicial();
       else ponerDentro();
+      // Lo que pidió Sora al abrir («abre WIP de Corozal de esta semana»).
+      const pedido = tomarPedidoSora();
+      if (pedido) {
+        const rango = rangoPedido(pedido, opciones.desde, opciones.hasta);
+        if (rango) { filtro.desde = rango.desde; filtro.hasta = rango.hasta; rangoPorDefecto = false; }
+        filtro.cds = elegirPedidos(pedido.valores.cd, opciones.cds);
+      }
       llenarMeses();
       mostrarVacio(false);
       pintarAvisoCd();
