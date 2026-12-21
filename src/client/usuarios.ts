@@ -55,7 +55,7 @@ function confirmar(titulo: string, texto: string, si = 'Confirmar', peligro = fa
 }
 function mostrarTemporal(nombre: string, clave: string) {
   porId('usDialogoTitulo').textContent = 'Contraseña temporal';
-  porId('usDialogoTexto').textContent = `Entrégasela a ${nombre}. Al entrar con su usuario y esta contraseña, deberá crear la suya.`;
+  porId('usDialogoTexto').textContent = `Entrégasela a ${nombre}. Al entrar con su usuario y esta contraseña, la app le pide cambiarla.`;
   temporalClave.textContent = clave;
   temporalCaja.hidden = false;
   const botonSi = porId<HTMLButtonElement>('usDialogoSi');
