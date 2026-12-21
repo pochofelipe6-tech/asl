@@ -40,6 +40,16 @@ alter table public.usuarios_acceso alter column cedula drop not null;
 create unique index if not exists usuarios_acceso_usuario on public.usuarios_acceso (lower(usuario));
 alter table public.usuarios_acceso enable row level security;
 revoke all on public.usuarios_acceso from anon, authenticated;
+
+-- Fotos de perfil: cada persona pone la suya al tocar su nombre (src/server/perfil.ts).
+create table if not exists public.usuarios_fotos (
+  usuario_id uuid primary key references public.usuarios_acceso (id) on delete cascade,
+  foto bytea not null,
+  tipo text not null check (tipo in ('image/jpeg', 'image/png', 'image/webp')),
+  actualizado_en timestamptz not null default now()
+);
+alter table public.usuarios_fotos enable row level security;
+revoke all on public.usuarios_fotos from anon, authenticated;
 commit;
 
 

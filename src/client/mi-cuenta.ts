@@ -1,12 +1,16 @@
-// Mi cuenta: al tocar tu nombre en el encabezado (en cualquier página) se abre la ventana para cambiar tu contraseña.
-// Quien entra con la contraseña asignada o una temporal la ve abierta al entrar, hasta que la cambie; puede dejarla para después.
-import { AVISO_CLAVE, errorClave } from '../shared/usuarios';
+// Mi cuenta: tu nombre y tu foto en el encabezado (en cualquier página). Al tocarlos se abre tu perfil (mi-perfil.ts) y
+// desde ahí, la ventana para cambiar tu contraseña, que está aquí. Quien entra con la contraseña asignada o una temporal
+// la ve abierta al entrar, hasta que la cambie; puede dejarla para después.
+import { AVISO_CLAVE, errorClave, urlFoto } from '../shared/usuarios';
+import { ESTILO_PERFIL, EVENTO_PERFIL, abrirPerfil, type CambioPerfil } from './mi-perfil';
 
 const ESTILO = `.mc-usuario{border-radius:999px;cursor:pointer;transition:background .16s ease,box-shadow .16s ease}
 .mc-usuario:not(.account-user){padding:6px 8px;margin:-6px -8px}
 .mc-usuario:hover{background:#ffffff1a;box-shadow:inset 0 0 0 1px #ffd10080}
 html[data-tema='claro'] .mc-usuario:hover{background:#0000000d;box-shadow:inset 0 0 0 1px #b78a0080}
 .mc-usuario:focus-visible{outline:3px solid #ffd100;outline-offset:2px}
+.mc-usuario .mc-foto{flex:none;width:32px;height:32px;border:2px solid #ffd100;border-radius:50%;object-fit:cover;box-sizing:border-box}
+.mc-con-foto>svg,.mc-con-foto>.user-avatar{display:none!important}
 .mc-ventana{--mc-fondo:#15181f;--mc-texto:#f7f8fc;--mc-suave:#abb6c9;--mc-borde:#343c4c;--mc-campo:#0d1017;--mc-error:#ff8a8d;width:min(430px,calc(100vw - 28px));max-height:calc(100dvh - 28px);box-sizing:border-box;padding:22px;border:1px solid var(--mc-borde);border-radius:18px;background:var(--mc-fondo);color:var(--mc-texto);font-family:'Segoe UI',Arial,sans-serif;box-shadow:0 30px 80px -20px #000c;overflow-y:auto}
 html[data-tema='claro'] .mc-ventana{--mc-fondo:#fff;--mc-texto:#1b2230;--mc-suave:#566072;--mc-borde:#d5dbe5;--mc-campo:#f6f8fb;--mc-error:#c62f35}
 .mc-ventana::backdrop{background:#000000a6;backdrop-filter:blur(3px)}
@@ -14,7 +18,7 @@ html[data-tema='claro'] .mc-ventana{--mc-fondo:#fff;--mc-texto:#1b2230;--mc-suav
 .mc-ventana p{margin:8px 0 0;color:var(--mc-suave);font-size:13.5px;line-height:1.5}
 .mc-quien{font-weight:700}
 .mc-ventana label{display:block;margin:14px 0 6px;font-size:13px;font-weight:700}
-.mc-ventana input[type=password],.mc-ventana input[type=text]{width:100%;height:44px;box-sizing:border-box;padding:0 14px;border:1px solid var(--mc-borde);border-radius:12px;background:var(--mc-campo);color:var(--mc-texto);font:600 15px/1 inherit;font-family:inherit}
+.mc-ventana input[type=password],.mc-ventana input[type=text]{width:100%;height:44px;box-sizing:border-box;padding:0 14px;border:1px solid var(--mc-borde);border-radius:12px;background:var(--mc-campo);color:var(--mc-texto);font-family:inherit;font-size:15px;font-weight:600}
 .mc-ventana input:focus-visible,.mc-ventana button:focus-visible{outline:3px solid #ffd100;outline-offset:1px}
 .mc-ventana .mc-ver{display:flex;align-items:center;gap:8px;margin:12px 0 0;font-weight:600;color:var(--mc-suave);cursor:pointer}
 .mc-ver input{width:17px;height:17px;margin:0;accent-color:#d6a900}
@@ -22,10 +26,11 @@ html[data-tema='claro'] .mc-ventana{--mc-fondo:#fff;--mc-texto:#1b2230;--mc-suav
 .mc-ventana .mc-aviso:empty{display:none}
 .mc-ventana .mc-aviso[data-tipo=ok]{color:#2fae61}
 .mc-botones{display:flex;justify-content:flex-end;gap:9px;margin-top:18px}
-.mc-botones button{min-height:42px;padding:0 18px;border:1px solid var(--mc-borde);border-radius:12px;background:transparent;color:var(--mc-texto);font:800 13.5px/1 inherit;font-family:inherit;cursor:pointer}
+.mc-botones button{min-height:42px;padding:0 18px;border:1px solid var(--mc-borde);border-radius:12px;background:transparent;color:var(--mc-texto);font-family:inherit;font-size:13.5px;font-weight:800;line-height:1;cursor:pointer}
 .mc-botones .mc-si{border-color:#ffd100;background:#ffd100;color:#111}
 .mc-botones button:disabled{opacity:.6;cursor:wait}
-@media print{.mc-ventana{display:none}}`;
+@media print{.mc-ventana{display:none}}
+${ESTILO_PERFIL}`;
 
 const recordar = () => { try { return sessionStorage.getItem('cambiar-clave') === '1'; } catch { return false; } };
 const olvidar = () => { try { sessionStorage.removeItem('cambiar-clave'); } catch { /* Sin almacenamiento. */ } };
@@ -99,15 +104,15 @@ function abrir(yo: { usuario?: string; nombre: string }, primeraVez: boolean) {
   const quien = document.createElement('span');
   quien.className = 'mc-quien';
   quien.textContent = yo.usuario ? `${yo.nombre} (${yo.usuario})` : yo.nombre;
-  uno('mcTexto').replaceChildren(quien, primeraVez ? '. Entraste con la contraseña que te asignaron: pon una tuya. Si la dejas para después, toca tu nombre cuando quieras.' : '');
+  uno('mcTexto').replaceChildren(quien, primeraVez ? '. Entraste con la contraseña que te asignaron: pon una tuya. Si la dejas para después, toca tu nombre y luego «Cambiar contraseña».' : '');
   (uno('mcUsuario') as HTMLInputElement).value = yo.usuario ?? '';
   uno('mcNo').textContent = primeraVez ? 'Ahora no' : 'Cancelar';
   ventana.showModal();
   uno('mcActual').focus();
 }
 
-/** Vuelve botón el nombre del encabezado. "yo" es lo que respondió /api/me. */
-export function activarMiCuenta(yo: { usuario?: string; nombre: string }) {
+/** Vuelve botón el nombre del encabezado y le pone la foto. "yo" es lo que respondió /api/me. */
+export function activarMiCuenta(yo: { id?: string; usuario?: string; nombre: string; foto?: string | null }) {
   const texto = document.getElementById('userName');
   const caja = texto?.closest<HTMLElement>('.pv-user, .account-user') ?? texto?.parentElement;
   if (!caja || caja.classList.contains('mc-usuario')) return;
@@ -117,11 +122,24 @@ export function activarMiCuenta(yo: { usuario?: string; nombre: string }) {
   caja.classList.add('mc-usuario');
   caja.setAttribute('role', 'button');
   caja.tabIndex = 0;
-  caja.title = 'Cambiar mi contraseña';
-  caja.setAttribute('aria-label', `${yo.nombre}: cambiar mi contraseña`);
+  caja.title = 'Mi perfil';
   caja.setAttribute('aria-haspopup', 'dialog');
-  caja.addEventListener('click', () => abrir(yo, false));
-  caja.addEventListener('keydown', e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); abrir(yo, false); } });
+  const foto = new Image();
+  foto.className = 'mc-foto';
+  foto.alt = '';
+  // Si la foto no carga, queda el ícono de siempre.
+  foto.addEventListener('error', () => { foto.remove(); caja.classList.remove('mc-con-foto'); });
+  const pintar = () => {
+    texto!.textContent = yo.nombre;
+    caja.setAttribute('aria-label', `${yo.nombre}: mi perfil`);
+    caja.classList.toggle('mc-con-foto', !!(yo.id && yo.foto));
+    if (yo.id && yo.foto) { foto.src = urlFoto(yo.id, yo.foto); caja.prepend(foto); } else foto.remove();
+  };
+  pintar();
+  document.addEventListener(EVENTO_PERFIL, e => { yo = { ...yo, ...(e as CustomEvent<CambioPerfil>).detail }; pintar(); });
+  const perfil = () => void abrirPerfil(() => abrir(yo, false), problema => { caja.title = problema; abrir(yo, false); });
+  caja.addEventListener('click', perfil);
+  caja.addEventListener('keydown', e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); perfil(); } });
   // (No en el chat pequeño de WALL-E, que carga su propia página dentro de esta.)
   if (window.top === window && recordar()) { olvidar(); abrir(yo, true); }
 }

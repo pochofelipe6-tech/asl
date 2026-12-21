@@ -76,7 +76,9 @@ async function mostrarPanelUsuarios() {
   try {
     const respuesta = await fetch('/api/usuarios');
     if (!respuesta.ok) return;
-    const { usuarios = [] } = await respuesta.json() as { usuarios?: { estado: string }[] };
+    const { usuarios = [], puedeCambiar } = await respuesta.json() as { usuarios?: { estado: string }[]; puedeCambiar?: boolean };
+    // El aviso es para quien los aprueba: el administrador principal.
+    if (!puedeCambiar) return;
     const pendientes = usuarios.filter(u => u.estado === 'pendiente').length;
     const marca = document.getElementById('ccPendientes');
     if (marca && pendientes) {
