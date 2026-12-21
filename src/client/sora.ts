@@ -1,6 +1,6 @@
-// Sora (/sora): estudia los datos de cada módulo (los mismos que usan sus páginas, con la misma copia en el navegador),
-// aprende sola qué es lo normal en cada cifra (src/shared/sora-autoestudio.ts), responde con el motor de
-// src/shared/sora.ts y guarda en /api/sora/memoria lo que le enseñan y lo que aprende sola de las conversaciones.
+// WALL-E (/wall-e): estudia los datos de cada módulo (los mismos que usan sus páginas, con la misma copia en el navegador),
+// aprende por su cuenta qué es lo normal en cada cifra (src/shared/sora-autoestudio.ts), responde con el motor de
+// src/shared/sora.ts y guarda en /api/sora/memoria lo que le enseñan y lo que aprende por su cuenta de las conversaciones.
 import { porId } from './dom';
 import { consultarEstados, crear, formatoMomento, pedirComplementos, pedirDatos, plural } from './inventario-comun';
 import { filasInventario } from '../shared/inventario';
@@ -115,7 +115,7 @@ async function estudiar(m: Modulo): Promise<void> {
   armarVistas();
   pintarModulos();
 }
-/** Lo que Sora aprendió sola de los datos (se recalcula con cada carga nueva). */
+/** Lo que WALL-E aprendió por su cuenta de los datos (se recalcula con cada carga nueva). */
 let aprendizaje: Aprendizaje | null = null;
 const respiro = () => new Promise(r => setTimeout(r, 30));
 async function aprender(nuevos: string[] | null) {
@@ -166,17 +166,17 @@ function pintarEstado() {
   const listos = MODULOS.filter(m => m.estado === 'listo');
   const registros = listos.reduce((s, m) => s + (m.vista?.filas.length ?? 0), 0);
   estadoTexto.textContent = listos.length
-    ? `Estudié ${plural(listos.length, 'módulo', 'módulos')} · ${plural(registros, 'registro', 'registros')}${aprendizaje ? ` · aprendí sola lo normal de ${plural(aprendizaje.patrones.length, 'cifra', 'cifras')}` : ''}. Pregúntame lo que quieras.`
+    ? `Estudié ${plural(listos.length, 'módulo', 'módulos')} · ${plural(registros, 'registro', 'registros')}${aprendizaje ? ` · aprendí por mi cuenta lo normal de ${plural(aprendizaje.patrones.length, 'cifra', 'cifras')}` : ''}. Pregúntame lo que quieras.`
     : 'Todavía no encuentro datos cargados en la app.';
 }
-/** Lo que aprendió sola: primero lo que hay que revisar, después tendencias y patrones. */
+/** Lo que aprendió por su cuenta: primero lo que hay que revisar, después tendencias y patrones. */
 function pintarAprendido() {
   const caja = porId('soAprendido');
   const a = aprendizaje;
   if (!a || !a.hallazgos.length) { caja.replaceChildren(crear('p', 'so-vacio', a ? 'Aún no hay suficientes días de datos para aprender patrones.' : 'Aprendo apenas termine de estudiar.')); return; }
   const alertas = a.hallazgos.filter(h => h.nivel === 'alerta');
   const otras = a.hallazgos.filter(h => h.nivel !== 'alerta' && h.tipo !== 'rango' && h.ambito === null);
-  const resumen = crear('p', 'so-aprendido-resumen', `Estudié sola ${a.cifras.toLocaleString('es-CO')} cifras y aprendí lo normal de ${a.patrones.length.toLocaleString('es-CO')}. ${alertas.length ? `Noté ${plural(alertas.length, 'cosa', 'cosas')} para revisar.` : 'Nada fuera de lo normal.'}`);
+  const resumen = crear('p', 'so-aprendido-resumen', `Estudié por mi cuenta ${a.cifras.toLocaleString('es-CO')} cifras y aprendí lo normal de ${a.patrones.length.toLocaleString('es-CO')}. ${alertas.length ? `Noté ${plural(alertas.length, 'cosa', 'cosas')} para revisar.` : 'Nada fuera de lo normal.'}`);
   const lineas = [...alertas.slice(0, 5), ...otras.slice(0, 3)].map(h => { const p = crear('p', '', h.texto); p.dataset.nivel = h.nivel; return p; });
   const todo = crear('button', 'so-chip', 'Ver todo lo que aprendí');
   todo.type = 'button';
@@ -193,7 +193,7 @@ function contarEstudio(nuevos: string[] | null) {
     decir({
       titulo: 'Terminé de estudiar',
       texto: [
-        `Revisé sola ${a.cifras.toLocaleString('es-CO')} cifras, día por día y CD por CD, y aprendí qué es lo normal en ${a.patrones.length.toLocaleString('es-CO')} de ellas.`,
+        `Revisé por mi cuenta ${a.cifras.toLocaleString('es-CO')} cifras, día por día y CD por CD, y aprendí qué es lo normal en ${a.patrones.length.toLocaleString('es-CO')} de ellas.`,
         alertas.length ? `Noté ${plural(alertas.length, 'cosa', 'cosas')} fuera de lo normal. La más importante: ${alertas[0].texto}` : 'No noté nada fuera de lo normal.',
       ],
       sugerencias: ['¿Algo raro?', '¿Qué aprendiste?', '¿Cómo vamos?'],
@@ -303,13 +303,13 @@ function pintarMemoria() {
 
 // ---------- Conversación ----------
 
-/** Dentro del chat flotante de otra página (/sora?burbuja): los enlaces abren en la página de afuera. */
+/** Dentro del chat flotante de otra página (/wall-e?burbuja): los enlaces abren en la página de afuera. */
 const enBurbuja = document.documentElement.classList.contains('so-modo-burbuja');
 function avatar() {
   const a = crear('span', 'so-avatar');
   a.setAttribute('aria-hidden', 'true');
   const cara = crear('img');
-  cara.src = '/img/sora/sora-cara.png';
+  cara.src = '/img/wall-e/cara.png';
   cara.alt = '';
   a.append(cara);
   return a;
@@ -342,7 +342,7 @@ function tabla(t: Tabla): HTMLElement {
 // ---------- La conversación sigue al cambiar de módulo (se guarda en esta pestaña) ----------
 
 type Guardado = { yo: string } | { sora: Pick<Respuesta, 'titulo' | 'valor' | 'texto' | 'tabla' | 'enlace' | 'sugerencias'>; clase: string };
-const HISTORIAL = 'sora-historial';
+const HISTORIAL = 'walle-historial';
 let historial: Guardado[] = (() => { try { const h = JSON.parse(sessionStorage.getItem(HISTORIAL) ?? '[]'); return Array.isArray(h) ? h as Guardado[] : []; } catch { return []; } })();
 function guardar(g: Guardado) {
   historial.push(g);
@@ -354,7 +354,7 @@ const recortar = (r: Respuesta): Extract<Guardado, { sora: unknown }>['sora'] =>
   titulo: r.titulo, valor: r.valor, texto: r.texto, enlace: r.enlace, sugerencias: r.sugerencias,
   tabla: r.tabla ? { ...r.tabla, filas: r.tabla.filas.slice(0, 200) } : undefined,
 });
-/** La página donde está el usuario (la de afuera, si Sora está en el chat flotante). */
+/** La página donde está el usuario (la de afuera, si WALL-E está en el chat flotante). */
 function paginaActual(): string {
   try { const l = (window.top ?? window).location; return `${l.pathname}${l.hash}`; } catch { return location.pathname; }
 }
@@ -364,7 +364,7 @@ function irA(ruta: string) {
   try { (window.top ?? window).location.assign(ruta); } catch { location.assign(ruta); }
 }
 
-/** Pinta una respuesta de Sora (y la guarda en la conversación, salvo al repintar lo guardado). */
+/** Pinta una respuesta de WALL-E (y la guarda en la conversación, salvo al repintar lo guardado). */
 function decir(r: Respuesta, clase = '', guardarla = true): HTMLElement {
   if (guardarla) guardar({ sora: recortar(r), clase });
   const art = crear('article', `so-msg so-sora ${clase}`.trim());
@@ -419,7 +419,7 @@ const contexto = (anterior: Consulta | null): Contexto => ({ vistas, glosario: G
 /** Si el usuario es administrador (para llevarlo a Usuarios). */
 let esAdmin = false;
 void fetch('/api/me').then(r => (r.ok ? r.json() : null)).then((u: { rol?: string } | null) => { esAdmin = u?.rol === 'administrador'; }).catch(() => undefined);
-/** La última pregunta con palabras que no entendió: si la reformulan enseguida, aprende sola qué querían decir. */
+/** La última pregunta con palabras que no entendió: si la reformulan enseguida, aprende por su cuenta qué querían decir. */
 let fallida: { pregunta: string; desconocidas: string[]; momento: number } | null = null;
 async function preguntar(texto: string) {
   const pregunta = texto.trim();
@@ -466,7 +466,7 @@ async function preguntar(texto: string) {
       const destino = r.ir.ruta;
       void Promise.race([dicho, new Promise(res => setTimeout(res, 2000))]).then(() => irA(destino));
     }
-    // ¿Es la misma pregunta de antes dicha con otras palabras? Entonces aprende sola el sinónimo.
+    // ¿Es la misma pregunta de antes dicha con otras palabras? Entonces aprende por su cuenta el sinónimo.
     let solo: { tema: string; texto: string } | null = null;
     if (fallida && Date.now() - fallida.momento < 5 * 60_000) {
       try { solo = aprenderDeReformulacion(fallida, pregunta, r, ctx); } catch (error) { console.error(error); }
@@ -480,7 +480,7 @@ async function preguntar(texto: string) {
     if (error) { art.classList.remove('so-aprendio'); decir({ texto: [error] }, 'so-error'); }
     if (solo && antes) {
       const fallo = await cambiarMemoria({ accion: 'ensenar', tipo: 'sinonimo', tema: solo.tema, texto: solo.texto, sola: true, resuelve: antes.pregunta });
-      if (!fallo) decir({ titulo: 'Aprendí sola', texto: [`Entendí que «${solo.tema}» quiere decir «${solo.texto}». La próxima vez te entiendo a la primera.`, `Si no es así, escríbeme «olvida ${solo.tema}».`] }, 'so-aprendio');
+      if (!fallo) decir({ titulo: 'Aprendí por mi cuenta', texto: [`Entendí que «${solo.tema}» quiere decir «${solo.texto}». La próxima vez te entiendo a la primera.`, `Si no es así, escríbeme «olvida ${solo.tema}».`] }, 'so-aprendio');
     }
   } finally {
     espera.remove();
@@ -505,12 +505,12 @@ const ClaseReconocedor = navegador.SpeechRecognition ?? navegador.webkitSpeechRe
 const botonVoz = porId<HTMLButtonElement>('soVoz');
 const sintesis = 'speechSynthesis' in window ? window.speechSynthesis : null;
 const botonLeer = porId<HTMLButtonElement>('soLeer');
-/** Si Sora dice en voz alta todas sus respuestas (se recuerda en este navegador; por defecto, sí). */
+/** Si WALL-E dice en voz alta todas sus respuestas (se recuerda en este navegador; por defecto, sí). */
 let leerEnVoz = sintesis !== null && (() => { try { return localStorage.getItem('sora-voz') !== 'no'; } catch { return true; } })();
 function pintarLeer() {
   botonLeer.setAttribute('aria-pressed', String(leerEnVoz));
   botonLeer.setAttribute('aria-label', leerEnVoz ? 'Silenciar las respuestas en voz alta' : 'Activar las respuestas en voz alta');
-  botonLeer.title = leerEnVoz ? 'Sora te responde en voz alta (toca para silenciarla)' : 'Sora está en silencio (toca para que te responda en voz alta)';
+  botonLeer.title = leerEnVoz ? 'WALL-E te responde en voz alta (toca para silenciarlo)' : 'WALL-E está en silencio (toca para que te responda en voz alta)';
 }
 if (!sintesis) botonLeer.hidden = true;
 else {
@@ -539,8 +539,8 @@ function escuchar() {
   const marcar = (activo: boolean) => {
     botonVoz.classList.toggle('so-escuchando', activo);
     botonVoz.setAttribute('aria-pressed', String(activo));
-    botonVoz.setAttribute('aria-label', activo ? 'Dejar de escuchar' : 'Hablarle a Sora');
-    botonVoz.title = activo ? 'Te escucho… toca para terminar' : 'Hablarle a Sora';
+    botonVoz.setAttribute('aria-label', activo ? 'Dejar de escuchar' : 'Hablarle a WALL-E');
+    botonVoz.title = activo ? 'Te escucho… toca para terminar' : 'Hablarle a WALL-E';
     campo.placeholder = activo ? 'Te escucho… habla ahora' : ayuda;
   };
   rec.onstart = () => marcar(true);
@@ -576,6 +576,7 @@ function paraVoz(t: string): string {
   return t
     .replace(/\$\s?([\d.,]+)\s?M\b/g, '$1 millones de pesos')
     .replace(/\$\s?([\d.,]+)/g, '$1 pesos')
+    .replace(/WALL-E/g, 'Uoli')
     .replace(/\bHL\b/g, 'hectolitros')
     .replace(/\bpts\b/g, 'puntos')
     .replace(/−/g, 'menos ')
@@ -590,7 +591,7 @@ function elegirVoz() {
   const voces = (sintesis?.getVoices() ?? []).filter(v => /^es/i.test(v.lang));
   const puntos = (v: SpeechSynthesisVoice) => (/natural|online/i.test(v.name) ? 8 : 0) + (/google/i.test(v.name) ? 5 : 0)
     + (/^es[-_]CO/i.test(v.lang) ? 4 : /^es[-_](MX|US|419)/i.test(v.lang) ? 3 : 0)
-    + (/salome|dalia|sabina|paloma|elvira|helena|google/i.test(v.name) ? 2 : 0);
+    + (/gonzalo|jorge|alvaro|raul|pablo|google/i.test(v.name) ? 2 : 0);
   vozElegida = voces.sort((a, b) => puntos(b) - puntos(a))[0] ?? null;
 }
 /** Lo que dice de una respuesta: el encabezado (si no se repite), la cifra y la explicación principal. */
@@ -648,10 +649,10 @@ if (enBurbuja) document.addEventListener('keydown', e => { if (e.key === 'Escape
 if (historial.length) {
   for (const g of historial) { if ('yo' in g) decirYo(g.yo, false); else decir(g.sora, g.clase, false); }
 } else decir({
-  titulo: 'Hola, soy Sora',
+  titulo: 'Hola, soy WALL-E',
   texto: [
-    'Soy tu asistente más insano. Estoy estudiando sola los datos de la app: inventario, ocupación, cobertura, tránsitos, estibas, bajas, WIP y OFE. Aprendo qué es lo normal en cada CD y te aviso lo que se sale.',
-    'Pregúntame como le preguntarías a una persona. Si no te entiendo, dímelo de otra forma y aprendo sola.',
+    'Soy tu asistente más insano. Estoy estudiando por mi cuenta los datos de la app: inventario, ocupación, cobertura, tránsitos, estibas, bajas, WIP y OFE. Aprendo qué es lo normal en cada CD y te aviso lo que se sale.',
+    'Pregúntame como le preguntarías a una persona. Si no te entiendo, dímelo de otra forma y aprendo por mi cuenta.',
   ],
   sugerencias: EJEMPLOS.slice(0, 5),
 });

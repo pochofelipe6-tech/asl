@@ -24,7 +24,7 @@ body.cc-inicio{--cc-cinta:46px;font-family:"Segoe UI",Arial,sans-serif;display:g
 .cc-boton.pronto::after{display:none}
 
 /* Usuario, tema y salida: debajo del menú. */
-.cc-cuenta{position:absolute;left:2.9cqw;bottom:3cqh;display:flex;flex-wrap:wrap;align-items:center;gap:.6cqw;max-width:34cqw}
+.cc-cuenta{position:absolute;left:2.9cqw;bottom:3cqh;display:flex;flex-wrap:wrap;align-items:center;gap:.6cqw;max-width:52cqw}
 .cc-usuario{display:inline-flex;align-items:center;gap:6px;padding:0 4px;color:#fff;font-size:max(12px,.82cqw);font-weight:700;text-shadow:0 1px 4px #000}
 .cc-usuario svg,.cc-cuenta .logout svg{width:16px;height:16px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
 .cc-usuario svg{color:var(--cc-amarillo)}

@@ -2,7 +2,8 @@
 // Quien entra con la contraseña que se le asignó la ve abierta una vez; puede dejarlo para después.
 import { AVISO_CLAVE, errorClave } from '../shared/usuarios';
 
-const ESTILO = `.mc-usuario{padding:7px 12px;border-radius:999px;cursor:pointer;transition:background .16s ease,box-shadow .16s ease}
+const ESTILO = `.mc-usuario{border-radius:999px;cursor:pointer;transition:background .16s ease,box-shadow .16s ease}
+.mc-usuario:not(.account-user){padding:6px 8px;margin:-6px -8px}
 .mc-usuario:hover{background:#ffffff1a;box-shadow:inset 0 0 0 1px #ffd10080}
 html[data-tema='claro'] .mc-usuario:hover{background:#0000000d;box-shadow:inset 0 0 0 1px #b78a0080}
 .mc-usuario:focus-visible{outline:3px solid #ffd100;outline-offset:2px}
@@ -121,6 +122,6 @@ export function activarMiCuenta(yo: { usuario?: string; nombre: string }) {
   caja.setAttribute('aria-haspopup', 'dialog');
   caja.addEventListener('click', () => abrir(yo, false));
   caja.addEventListener('keydown', e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); abrir(yo, false); } });
-  // (No en el chat pequeño de Sora, que carga su propia página dentro de esta.)
+  // (No en el chat pequeño de WALL-E, que carga su propia página dentro de esta.)
   if (window.top === window && recordar()) { olvidar(); abrir(yo, true); }
 }

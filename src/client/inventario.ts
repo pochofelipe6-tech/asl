@@ -759,7 +759,7 @@ porId('inLimpiar').addEventListener('click', () => {
   pintarFiltros(); recalcular();
 });
 
-// ---------- Lo que pidió Sora al abrir («abre inventario de Corozal», «abre la pestaña Seg Día de Corozal») ----------
+// ---------- Lo que pidió WALL-E al abrir («abre inventario de Corozal», «abre la pestaña Seg Día de Corozal») ----------
 
 function aplicarPedido(p: PedidoSora) {
   if (!opciones) return;

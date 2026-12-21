@@ -1147,12 +1147,12 @@ var orden2 = new Intl.Collator("es").compare;
 
 // src/shared/sora.ts
 function normalizar(texto3) {
-  return texto3.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase().replace(/\bd\s*\+\s*1\b/g, "d1").replace(/(\d)\s*[-.]\s*(\d)/g, "$1/$2").replace(/%/g, " porciento ").replace(/[^a-z0-9/ñ]+/g, " ").replace(/\s+/g, " ").trim();
+  return texto3.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase().replace(/\bd\s*\+\s*1\b/g, "d1").replace(/(\d)\s*[-.]\s*(\d)/g, "$1/$2").replace(/%/g, " porciento ").replace(/\b(?:wall[^a-z0-9]*e|wally|wallie|wali|guali|uoli)\b/g, "walle").replace(/[^a-z0-9/ñ]+/g, " ").replace(/\s+/g, " ").trim();
 }
 var palabras = (t) => t.split(" ").filter(Boolean);
 var VACIAS = new Set(palabras(`de del la las el los en y o a al que cual cuales cuanto cuanta cuantos cuantas como es son hay tiene tienen tenemos
   tengo esta estan estamos estaba fue fueron hubo va van para por con sin me mi dime dame decime muestrame muestra ensename quiero saber
-  sobre un una unos unas lo le les se su sus todo toda todos todas favor porfa porfavor sora oye hola buenas buenos dias tardes noches
+  sobre un una unos unas lo le les se su sus todo toda todos todas favor porfa porfavor walle sora oye hola buenas buenos dias tardes noches
   regional norte dato datos cifra numero cantidad cuanto cual hoy ahora actual actualmente total general hay tenia teniamos tuvo tuvimos
   ver puedes podrias puede necesito quisiera saberlo informacion info reporte valor nivel este esta ese esa eso esto ya bien mas menos
   mayor menor top primeros primeras ultimos ultimas dia fecha semana mes ano entre desde hasta cada respecto segun donde cuando quien
@@ -1235,7 +1235,7 @@ var MAX_ENSENANZAS = 2e3;
 var MAX_PENDIENTES = 100;
 var MAX_TEXTO = 600;
 var TIPOS = ["dato", "sinonimo", "respuesta"];
-var SORA_SOLA = "Sora (aprendi\xF3 sola)";
+var POR_SU_CUENTA = "WALL-E (aprendi\xF3 por su cuenta)";
 var vacia = () => ({ ensenanzas: [], pendientes: [] });
 var texto = (v) => typeof v === "string" ? v.trim().replace(/\s+/g, " ") : "";
 var valido = (t) => t.length > 0 && t.length <= MAX_TEXTO;
@@ -1250,7 +1250,7 @@ function cambiarMemoria(m, cuerpo, usuario, ahora = /* @__PURE__ */ new Date()) 
       const tipo = cuerpo.tipo, tema = texto(cuerpo.tema), dicho = texto(cuerpo.texto);
       if (!TIPOS.includes(tipo) || !valido(tema) || !valido(dicho)) return "La ense\xF1anza no es v\xE1lida.";
       const igual = m.ensenanzas.findIndex((e) => e.tipo === tipo && normalizar(e.tema) === normalizar(tema));
-      const nueva = { id: randomUUID3(), tipo, tema, texto: dicho, usuario: cuerpo.sola === true ? SORA_SOLA : usuario, fecha };
+      const nueva = { id: randomUUID3(), tipo, tema, texto: dicho, usuario: cuerpo.sola === true ? POR_SU_CUENTA : usuario, fecha };
       if (igual >= 0) m.ensenanzas.splice(igual, 1);
       m.ensenanzas.unshift(nueva);
       m.ensenanzas.length = Math.min(m.ensenanzas.length, MAX_ENSENANZAS);
@@ -1290,7 +1290,7 @@ function rutasSora(pool, sesion) {
   router.use(async (req, res, next) => {
     const s = await sesion(req, res);
     if (!s) {
-      res.status(401).json({ error: "Inicia sesi\xF3n para hablar con Sora." });
+      res.status(401).json({ error: "Inicia sesi\xF3n para hablar con WALL-E." });
       return;
     }
     res.locals.sesion = s;
@@ -1298,7 +1298,7 @@ function rutasSora(pool, sesion) {
   });
   rutasDescargas(router);
   const fallo = (res, error) => {
-    console.error("Sora:", error.message);
+    console.error("WALL-E:", error.message);
     res.status(503).json({ error: "No pude guardar en mi memoria. Reintenta en un momento." });
   };
   let lista = null;
@@ -1323,7 +1323,7 @@ function rutasSora(pool, sesion) {
   });
   router.post("/memoria", async (req, res) => {
     if (!pool) {
-      res.status(503).json({ error: "Configura la conexi\xF3n de Supabase para que Sora recuerde." });
+      res.status(503).json({ error: "Configura la conexi\xF3n de Supabase para que WALL-E recuerde." });
       return;
     }
     const s = res.locals.sesion;
@@ -3225,7 +3225,10 @@ app.get("/if", paginaProtegida("if.html"));
 app.get("/forecast", paginaProtegida("forecast.html"));
 app.get("/inventario", paginaProtegida("inventario.html"));
 app.get("/carga-datos", paginaProtegida("carga-datos.html"));
-app.get("/sora", paginaProtegida("sora.html"));
+app.get("/wall-e", paginaProtegida("sora.html"));
+app.get("/sora", (req, res) => {
+  res.redirect("/wall-e" + req.originalUrl.slice(req.path.length));
+});
 var server_default = app;
 if (!process.env.VERCEL) app.listen(Number(PORT), (err) => {
   if (err) {
