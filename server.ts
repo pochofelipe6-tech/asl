@@ -129,7 +129,7 @@ app.post('/api/logout', (req, res) => {
   res.status(204).end();
 });
 
-// Sora: cualquier usuario con sesión le pregunta y le enseña (src/server/sora.ts), por eso va antes del permiso de abajo.
+// WALL-E: cualquier usuario con sesión le pregunta y le enseña (src/server/sora.ts), por eso va antes del permiso de abajo.
 app.use('/api/sora', rutasSora(dbFrescura, sesionVigente));
 
 // Solo los administradores cargan o cambian datos; los demás usuarios solo ven y consultan (src/server/permisos.ts).
@@ -334,7 +334,9 @@ app.get('/if', paginaProtegida('if.html'));
 app.get('/forecast', paginaProtegida('forecast.html'));
 app.get('/inventario', paginaProtegida('inventario.html'));
 app.get('/carga-datos', paginaProtegida('carga-datos.html'));
-app.get('/sora', paginaProtegida('sora.html'));
+app.get('/wall-e', paginaProtegida('sora.html'));
+// La dirección de cuando el asistente se llamaba Sora.
+app.get('/sora', (req, res) => { res.redirect('/wall-e' + req.originalUrl.slice(req.path.length)); });
 
 export default app;
 

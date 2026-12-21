@@ -1,6 +1,6 @@
-// Sora: la asistente de la operación. Hecha desde cero, sin servicios de afuera: entiende preguntas en español sobre los
+// WALL-E: el asistente de la operación. Hecha desde cero, sin servicios de afuera: entiende preguntas en español sobre los
 // datos de la app (Inventario, Estibas, Bajas, WIP, OFE…), las calcula con las mismas fórmulas de cada módulo y responde
-// con la cifra exacta, la fecha y de dónde sale. Aprende sola el vocabulario de los datos (CD, SKU, categorías, plantas,
+// con la cifra exacta, la fecha y de dónde sale. Aprende por su cuenta el vocabulario de los datos (CD, SKU, categorías, plantas,
 // motivos…) y lo que le enseñan los usuarios (datos, sinónimos y respuestas), que se guarda en el servidor.
 // Cada módulo se describe como una «vista» (src/shared/sora-modulos.ts); aquí está el motor, que no depende del navegador.
 import { MESES, diaDeIso, fechaDeDia, isoDeDia } from './t1.ts';
@@ -15,6 +15,8 @@ export function normalizar(texto: string): string {
     .replace(/\bd\s*\+\s*1\b/g, 'd1')
     .replace(/(\d)\s*[-.]\s*(\d)/g, '$1/$2')
     .replace(/%/g, ' porciento ')
+    // Su nombre, escrito o dictado: «WALL-E», «wall e», «Wally», «Guali»…
+    .replace(/\b(?:wall[^a-z0-9]*e|wally|wallie|wali|guali|uoli)\b/g, 'walle')
     .replace(/[^a-z0-9/ñ]+/g, ' ')
     .replace(/\s+/g, ' ')
     .trim();
@@ -40,7 +42,7 @@ const tolerancia = (p: string) => (p.length >= 8 ? 2 : p.length >= 5 ? 1 : 0);
 /** Palabras que no dicen qué dato se pide. */
 export const VACIAS = new Set(palabras(`de del la las el los en y o a al que cual cuales cuanto cuanta cuantos cuantas como es son hay tiene tienen tenemos
   tengo esta estan estamos estaba fue fueron hubo va van para por con sin me mi dime dame decime muestrame muestra ensename quiero saber
-  sobre un una unos unas lo le les se su sus todo toda todos todas favor porfa porfavor sora oye hola buenas buenos dias tardes noches
+  sobre un una unos unas lo le les se su sus todo toda todos todas favor porfa porfavor walle sora oye hola buenas buenos dias tardes noches
   regional norte dato datos cifra numero cantidad cuanto cual hoy ahora actual actualmente total general hay tenia teniamos tuvo tuvimos
   ver puedes podrias puede necesito quisiera saberlo informacion info reporte valor nivel este esta ese esa eso esto ya bien mas menos
   mayor menor top primeros primeras ultimos ultimas dia fecha semana mes ano entre desde hasta cada respecto segun donde cuando quien
@@ -208,7 +210,7 @@ export interface Dimension<T> {
 /** Una línea del seguimiento. «principal»: va también en el resumen general (además de las alertas). */
 export interface Linea { texto: string; nivel?: 'alerta' | 'bien' | 'info'; principal?: boolean }
 /**
- * Lo que se sabe de un módulo cuyos datos Sora no estudia completos (T1, IF, Forecast, Preventas…): sus líneas para el
+ * Lo que se sabe de un módulo cuyos datos WALL-E no estudia completos (T1, IF, Forecast, Preventas…): sus líneas para el
  * resumen general, armadas en el navegador con lo liviano de cada módulo. Sin líneas: el módulo aún no tiene datos.
  */
 export interface ResumenModulo { modulo: string; ruta: string; claves: string[]; lineas: Linea[] }
@@ -234,15 +236,15 @@ export interface Vista<T> {
   estados?: EstadoVista[];
   materialesEnEstado?: (filasDelDia: readonly T[], dia: number, filtraCd: boolean) => MaterialEstado[];
   columnasEstado?: { titulo: string; formato: Formato }[];
-  /** Lo que Sora ve sola en el seguimiento diario. */
+  /** Lo que WALL-E ve por su cuenta en el seguimiento diario. */
   seguimiento?: () => Linea[];
-  /** Medidas que Sora estudia sola día a día (por CD y en total) para aprender qué es lo normal. */
+  /** Medidas que WALL-E estudia por su cuenta día a día (por CD y en total) para aprender qué es lo normal. */
   vigilar?: string[];
 }
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 export type VistaCualquiera = Vista<any>;
 
-// ---------- Lo que Sora aprende sola (lo calcula src/shared/sora-autoestudio.ts) ----------
+// ---------- Lo que WALL-E aprende por su cuenta (lo calcula src/shared/sora-autoestudio.ts) ----------
 
 /** Lo normal de una medida en un CD (o en total), aprendido de su serie diaria. */
 export interface Patron {
@@ -784,7 +786,7 @@ export interface Respuesta {
   tabla?: Tabla;
   enlace?: { texto: string; ruta: string };
   sugerencias?: string[];
-  /** Lo que la página debe guardar en la memoria de Sora. */
+  /** Lo que la página debe guardar en la memoria de WALL-E. */
   ensenanza?: Omit<Ensenanza, 'id' | 'usuario' | 'fecha'>;
   /** Ir a otra página de la app («abre inventario»). */
   ir?: { ruta: string; nombre: string; esperar?: boolean };
@@ -821,7 +823,7 @@ const COMO: Record<ReturnType<typeof comparar>, string> = { dentro: 'Normal', en
 /** «Lo normal: de X a Y (aprendido de N días). Está dentro de lo normal.» */
 function lineaNormal(p: Patron, valor: number): string {
   const como = comparar(p, valor);
-  return `Lo normal${p.tiempo === 'flujo' ? ' en un día' : ''}: de ${formatear(p.bajo, p.formato)} a ${formatear(p.alto, p.formato)} (lo aprendí sola de ${p.dias} días). ${como === 'dentro' ? 'Está dentro de lo normal.' : como === 'encima' ? 'Está por encima de lo normal.' : 'Está por debajo de lo normal.'}`;
+  return `Lo normal${p.tiempo === 'flujo' ? ' en un día' : ''}: de ${formatear(p.bajo, p.formato)} a ${formatear(p.alto, p.formato)} (lo aprendí por mi cuenta de ${p.dias} días). ${como === 'dentro' ? 'Está dentro de lo normal.' : como === 'encima' ? 'Está por encima de lo normal.' : 'Está por debajo de lo normal.'}`;
 }
 
 function redactarDato(c: Consulta, r: Resultado, estudio?: Aprendizaje | null): Respuesta {
@@ -829,7 +831,7 @@ function redactarDato(c: Consulta, r: Resultado, estudio?: Aprendizaje | null): 
   const ctx = contexto(c);
   const titulo = [m.nombre, ...ctx, textoPeriodo(r)].filter(Boolean).join(' · ');
   const texto: string[] = [...r.notas];
-  // Lo normal de esa cifra (de un día), según lo que Sora aprendió sola.
+  // Lo normal de esa cifra (de un día), según lo que WALL-E aprendió por su cuenta.
   const unDia = r.desde !== null && r.desde === r.hasta;
   const ambito = ambitoDe(c);
   const patron = unDia && ambito !== undefined && !r.grupos && r.valor !== null ? patronDe(estudio, v.id, m.clave, ambito) : null;
@@ -852,7 +854,7 @@ function redactarDato(c: Consulta, r: Resultado, estudio?: Aprendizaje | null): 
     return { titulo: `${titulo} · por ${enMinuscula(nombreDim)}`, valor: `${g[0].etiqueta}: ${corto(g[0].valor, m.formato)}`, texto, enlace: { texto: `Abrir ${v.nombre}`, ruta: v.ruta }, consulta: c, desconocidas };
   }
   const conDia = g.some(x => x.dia !== undefined && x.dia !== r.hasta);
-  // Por CD en un día: al lado de cada uno, si está dentro de lo normal que Sora aprendió.
+  // Por CD en un día: al lado de cada uno, si está dentro de lo normal que WALL-E aprendió.
   const normales = unDia && c.agrupar === 'cd' && !c.filtros.some(f => f.dim !== 'cd')
     ? g.map(x => { const p = patronDe(estudio, v.id, m.clave, x.etiqueta); return p && p.dias >= 10 && x.valor !== null ? COMO[comparar(p, x.valor)] : ''; })
     : null;
@@ -936,7 +938,7 @@ function parecido(a: string, b: string): number {
 /** Lee una frase de enseñanza («aprende que…», «cuando diga X me refiero a Y», «si te preguntan X responde Y», «olvida X»). */
 export function leerEnsenanza(original: string): { tipo: TipoEnsenanza; tema: string; texto: string } | { olvidar: string } | null {
   const pregunta = /[?¿]/.test(original);
-  const limpio = original.trim().replace(/^sora[\s,:]+/i, '').replace(/[.!¡\s]+$/, '');
+  const limpio = original.trim().replace(/^(?:sora|walle|wally|wall[\s·.-]*e)[\s,:]+/i, '').replace(/[.!¡\s]+$/, '');
   const sinComillas = (t: string) => t.trim().replace(/^[«"'“]+|[»"'”]+$/g, '').trim();
   let m = /^(?:olvida|olvídate de|olvidate de|borra|elimina)\s+(?:lo de\s+|lo que (?:te )?(?:enseñ|ensen)\w+ (?:de|sobre)\s+|que\s+)?(.+)$/i.exec(limpio);
   if (m && !pregunta) return { olvidar: sinComillas(m[1]) };
@@ -978,7 +980,7 @@ export interface Contexto {
   memoria: Memoria;
   hoy: number;
   previa: Consulta | null;
-  /** Lo que Sora aprendió sola de los datos (src/shared/sora-autoestudio.ts). */
+  /** Lo que WALL-E aprendió por su cuenta de los datos (src/shared/sora-autoestudio.ts). */
   estudio?: Aprendizaje | null;
   /** Las páginas de la app a las que puede llevar, si el usuario es administrador y en qué página está. */
   paginas?: readonly Pagina[];
@@ -987,10 +989,10 @@ export interface Contexto {
   /** Los demás módulos de la app, para el resumen general (ResumenModulo). */
   resumenes?: readonly ResumenModulo[];
 }
-/** Una página de la app a la que Sora puede llevar («abre inventario», «llévame a bajas»). */
+/** Una página de la app a la que WALL-E puede llevar («abre inventario», «llévame a bajas»). */
 export interface Pagina {
   nombre: string; ruta: string; claves: string[]; soloAdmin?: boolean;
-  /** Pestañas que Sora puede abrir adentro («abre la pestaña Seg Día»). */
+  /** Pestañas que WALL-E puede abrir adentro («abre la pestaña Seg Día»). */
   pestanas?: string[];
   /** Filtros que la página pone al abrir (dimensiones de su vista: cd, gerencia, motivo…) y si se le puede pedir fechas. */
   filtros?: string[];
@@ -998,12 +1000,12 @@ export interface Pagina {
 }
 
 // Navegar: «abre…», «llévame a…», «ve al…», con pestaña, filtros y fechas («abre inventario de Corozal en la pestaña
-// Seg Día»): van en la dirección (?sora=1&cd=…) y la página los pone al abrir (src/client/pedido-sora.ts).
+// Seg Día»): van en la dirección (?walle=1&cd=…) y la página los pone al abrir (src/client/pedido-sora.ts).
 // Con verbos de mostrar («muéstrame…») solo si se nombra la página y nada más (o una pestaña),
 // porque «muéstrame el inventario de Corozal» es una pregunta de datos.
-const RE_IR = /^(?:sora )?(?:por favor )?(abre|abreme|abrir|abrime|abra|ve a|ve al|vete a|vete al|vamos a|vamos al|ir a|ir al|llevame a|llevame al|lleveme a|lleveme al|llevanos a|entra a|entra al|entrar a|entrar al|ingresa a|ingresa al|navega a|navega al|pasa a|pasa al|pasame a|pasame al|regresa a|regresa al|devuelveme a|devuelveme al|vuelve a|vuelve al|volver a|volver al|cambia a|cambia al|dirigeme a|dirigeme al|muestrame|mostrame|ensename|quiero ver|quiero ir a|quiero ir al|quiero entrar a|quiero entrar al|necesito ir a|necesito ir al)\b ?(.*)$/;
+const RE_IR = /^(?:(?:walle|sora) )?(?:por favor )?(abre|abreme|abrir|abrime|abra|ve a|ve al|vete a|vete al|vamos a|vamos al|ir a|ir al|llevame a|llevame al|lleveme a|lleveme al|llevanos a|entra a|entra al|entrar a|entrar al|ingresa a|ingresa al|navega a|navega al|pasa a|pasa al|pasame a|pasame al|regresa a|regresa al|devuelveme a|devuelveme al|vuelve a|vuelve al|volver a|volver al|cambia a|cambia al|dirigeme a|dirigeme al|muestrame|mostrame|ensename|quiero ver|quiero ir a|quiero ir al|quiero entrar a|quiero entrar al|necesito ir a|necesito ir al)\b ?(.*)$/;
 const DEBILES = new Set(['muestrame', 'mostrame', 'ensename', 'quiero ver']);
-const RELLENO = new Set(['el', 'la', 'los', 'las', 'lo', 'al', 'a', 'de', 'del', 'en', 'modulo', 'modulos', 'pagina', 'seccion', 'tablero', 'pantalla', 'por', 'favor', 'sora', 'porfa', 'porfavor', 'me', 'mi', 'ahi', 'alla', 'ya', 'rapido', 'un', 'una']);
+const RELLENO = new Set(['el', 'la', 'los', 'las', 'lo', 'al', 'a', 'de', 'del', 'en', 'modulo', 'modulos', 'pagina', 'seccion', 'tablero', 'pantalla', 'por', 'favor', 'walle', 'sora', 'porfa', 'porfavor', 'me', 'mi', 'ahi', 'alla', 'ya', 'rapido', 'un', 'una']);
 
 /** Palabras que acompañan un pedido de pestaña o filtro sin decir cuál («en la pestaña…», «filtrado por…»). */
 const RELLENO_FILTRO = new Set(['pestana', 'pestanita', 'hoja', 'tab', 'filtro', 'filtrado', 'filtrada', 'filtrar', 'filtra', 'filtrando', 'con', 'solo', 'solamente', 'nada', 'mas', 'para', 'y', 'e', 'o', 'que', 'sea', 'muestre', 'salga', 'aparezca', 'puesto', 'puesta']);
@@ -1143,17 +1145,17 @@ function pedidoDe(crudas: readonly string[], libres: readonly boolean[], pagina:
   return r;
 }
 
-/** Ruta con lo pedido (?sora=1&cd=…&desde=…&pestana=…). Si no se pide pestaña y ya está en la página, conserva la suya. */
+/** Ruta con lo pedido (?walle=1&cd=…&desde=…&pestana=…). Si no se pide pestaña y ya está en la página, conserva la suya. */
 function rutaConPedido(pagina: Pagina, p: PedidoPagina, aqui: string | undefined): string {
   const [camino, hash] = pagina.ruta.split('#');
   if (!p.algo) return pagina.ruta;
-  const q = new URLSearchParams([['sora', '1'], ...p.params]);
+  const q = new URLSearchParams([['walle', '1'], ...p.params]);
   const enLaMisma = aqui && aqui.split('#')[0] === camino;
   const marca = hash ? `#${hash}` : !p.pestana && enLaMisma && aqui!.includes('#') ? `#${aqui!.split('#')[1]}` : '';
   return `${camino}?${q.toString()}${marca}`;
 }
 
-const RE_FILTRAR = /^(?:sora )?(?:por favor )?(?:filtra|filtrame|filtrar|filtralo|filtrala|pon|ponme|ponle|coloca|colocame|selecciona|seleccioname|elige|escoge|aplica|deja|dejame|cambia a|cambiame a)\b ?(.*)$/;
+const RE_FILTRAR = /^(?:(?:walle|sora) )?(?:por favor )?(?:filtra|filtrame|filtrar|filtralo|filtrala|pon|ponme|ponle|coloca|colocame|selecciona|seleccioname|elige|escoge|aplica|deja|dejame|cambia a|cambiame a)\b ?(.*)$/;
 
 function navegar(n: string, ctx: Contexto): Respuesta | null {
   const paginas = ctx.paginas ?? [];
@@ -1209,7 +1211,7 @@ function irCon(pagina: Pagina, p: PedidoPagina | null, ctx: Contexto): Respuesta
 }
 // «Sube los archivos del ZEXI», «sube el Tran de ayer», «sube los archivos de hoy»: los toma de la carpeta Descargas
 // (la página los busca y los lleva a Carga de datos, src/client/subida-sora.ts).
-const RE_SUBIR = /^(?:sora )?(?:por favor )?(?:me )?(sube|subeme|subir|subelos|subelo|subemelos|subemelo|carga|cargame|cargar|cargalos|cargalo|monta|montame|montar|montalos|montalo)\b ?(.*)$/;
+const RE_SUBIR = /^(?:(?:walle|sora) )?(?:por favor )?(?:me )?(sube|subeme|subir|subelos|subelo|subemelos|subemelo|carga|cargame|cargar|cargalos|cargalo|monta|montame|montar|montalos|montalo)\b ?(.*)$/;
 function subirDeDescargas(n: string, ctx: Contexto): Respuesta | null {
   const m = RE_SUBIR.exec(n);
   if (!m) return null;
@@ -1274,7 +1276,7 @@ function seguimiento(ctx: Contexto, soloVista: VistaCualquiera | null): Respuest
 const estadoLineas = (l: readonly Linea[]) => (l.some(x => x.nivel === 'alerta') ? 'Revisar' : l.some(x => x.nivel === 'bien') ? 'Bien' : '');
 const sinPunto = (t: string) => t.replace(/[.\s]+$/, '');
 
-/** El seguimiento de un módulo que Sora no estudia completo (ResumenModulo), con todas sus líneas. */
+/** El seguimiento de un módulo que WALL-E no estudia completo (ResumenModulo), con todas sus líneas. */
 function resumenDeModulo(r: ResumenModulo): Respuesta {
   if (!r.lineas.length) return { titulo: r.modulo, texto: [`${r.modulo} todavía no tiene datos cargados.`], enlace: { texto: `Abrir ${r.modulo}`, ruta: r.ruta } };
   return {
@@ -1285,7 +1287,7 @@ function resumenDeModulo(r: ResumenModulo): Respuesta {
 
 /**
  * Resumen general de toda la app: una fila por módulo con lo principal de sus últimos datos y lo que hay que revisar
- * (las alertas del seguimiento de cada módulo y lo que Sora notó fuera de lo normal), y primero lo más urgente.
+ * (las alertas del seguimiento de cada módulo y lo que WALL-E notó fuera de lo normal), y primero lo más urgente.
  */
 function resumenGeneral(ctx: Contexto): Respuesta {
   const modulos: { modulo: string; ruta: string; lineas: Linea[] }[] = [];
@@ -1320,25 +1322,25 @@ function resumenGeneral(ctx: Contexto): Respuesta {
 }
 
 const ESTADO_HALLAZGO = { alerta: 'Revisar', bien: 'Bien', info: '' } as const;
-/** Lo que Sora aprendió sola estudiando los datos (soloRaro: solo lo que está fuera de lo normal). */
+/** Lo que WALL-E aprendió por su cuenta estudiando los datos (soloRaro: solo lo que está fuera de lo normal). */
 function aprendido(ctx: Contexto, soloVista: VistaCualquiera | null, soloRaro: boolean): Respuesta {
   const a = ctx.estudio;
   if (!a) return { titulo: 'Sigo estudiando', texto: ['Todavía no termino de estudiar los datos. Pregúntame en un momento.'] };
   let lista = a.hallazgos.filter(h => !soloVista || h.vista === soloVista.id);
   if (soloRaro) lista = lista.filter(h => h.tipo === 'fuera' || h.tipo === 'racha' || h.tipo === 'sin-datos');
   const modulos = new Set(a.patrones.map(p => p.vista)).size;
-  const base = `Estudié sola ${a.cifras.toLocaleString('es-CO')} cifras, día por día y CD por CD, de ${modulos === 1 ? '1 módulo' : `${modulos} módulos`}, y aprendí qué es lo normal en ${a.patrones.length.toLocaleString('es-CO')} de ellas.`;
-  if (!lista.length) return { titulo: soloRaro ? 'Nada fuera de lo normal' : 'Lo que aprendí sola', texto: [soloRaro ? 'Con los últimos datos no veo nada fuera de lo normal.' : 'Todavía no tengo suficientes días de datos para aprender patrones.', base] };
+  const base = `Estudié por mi cuenta ${a.cifras.toLocaleString('es-CO')} cifras, día por día y CD por CD, de ${modulos === 1 ? '1 módulo' : `${modulos} módulos`}, y aprendí qué es lo normal en ${a.patrones.length.toLocaleString('es-CO')} de ellas.`;
+  if (!lista.length) return { titulo: soloRaro ? 'Nada fuera de lo normal' : 'Lo que aprendí por mi cuenta', texto: [soloRaro ? 'Con los últimos datos no veo nada fuera de lo normal.' : 'Todavía no tengo suficientes días de datos para aprender patrones.', base] };
   const alertas = lista.filter(h => h.nivel === 'alerta').length;
   return {
-    titulo: soloRaro ? 'Lo que está fuera de lo normal' : `Lo que aprendí sola${soloVista ? ` de ${soloVista.nombre}` : ''}`,
+    titulo: soloRaro ? 'Lo que está fuera de lo normal' : `Lo que aprendí por mi cuenta${soloVista ? ` de ${soloVista.nombre}` : ''}`,
     texto: [base, alertas ? `Hay ${alertas === 1 ? '1 cosa' : `${alertas} cosas`} para revisar; van primero las más importantes.` : 'No hay nada urgente para revisar.'],
     tabla: { columnas: ['Módulo', 'Lo que aprendí', 'Estado'], numericas: [false, false, false], filas: lista.map(h => [h.modulo, h.texto, ESTADO_HALLAZGO[h.nivel]]) },
     sugerencias: soloRaro ? ['¿Qué aprendiste?', '¿Cómo vamos?'] : ['¿Algo raro?', '¿Cómo viene el inventario?', '¿Es normal la ocupación de Corozal?'],
   };
 }
 
-/** «¿Es normal?»: la cifra frente a lo que Sora aprendió que es normal. */
+/** «¿Es normal?»: la cifra frente a lo que WALL-E aprendió que es normal. */
 function esNormal(c: Consulta, ctx: Contexto): Respuesta {
   const v = c.vista, m = c.medida;
   if (!ctx.estudio) return { titulo: 'Sigo estudiando', texto: ['Todavía no termino de estudiar los datos. Pregúntame en un momento.'], consulta: c };
@@ -1353,14 +1355,14 @@ function esNormal(c: Consulta, ctx: Contexto): Respuesta {
     return {
       titulo: `¿Es normal? · ${m.nombre} por CD`,
       valor: fuera ? `${fuera} de ${filas.length} CD fuera de lo normal` : 'Todos dentro de lo normal',
-      texto: ['Comparo el último día de cada CD con lo que aprendí sola de sus días anteriores.', `Fuente: ${v.fuente}.`],
+      texto: ['Comparo el último día de cada CD con lo que aprendí por mi cuenta de sus días anteriores.', `Fuente: ${v.fuente}.`],
       tabla: { columnas: ['CD', 'Último dato', 'Día', 'Lo normal', 'Frente a lo normal'], numericas: [false, true, false, false, false],
         filas: filas.map(({ p, como }) => [p.ambito!, formatear(p.ultimo.valor, p.formato), textoDia(p.ultimo.dia), `${formatear(p.bajo, p.formato)} a ${formatear(p.alto, p.formato)}`, COMO[como]]) },
       enlace: { texto: `Abrir ${v.nombre}`, ruta: v.ruta }, consulta: { ...c, agrupar: 'cd' },
     };
   }
   const p = ambito !== undefined ? patronDe(ctx.estudio, v.id, m.clave, ambito) : null;
-  if (!p || p.dias < 10) return { titulo: `¿Es normal? · ${m.nombre}`, texto: ['Todavía no tengo suficientes días de esa cifra para saber qué es lo normal. Lo aprendo sola de la medida en total o por CD.'], consulta: c };
+  if (!p || p.dias < 10) return { titulo: `¿Es normal? · ${m.nombre}`, texto: ['Todavía no tengo suficientes días de esa cifra para saber qué es lo normal. Lo aprendo por mi cuenta de la medida en total o por CD.'], consulta: c };
   const r = calcular(c, ctx.hoy);
   const dia = r.desde !== null && r.desde === r.hasta && r.valor !== null ? { d: r.desde, x: r.valor } : { d: p.ultimo.dia, x: p.ultimo.valor };
   const como = comparar(p, dia.x);
@@ -1370,7 +1372,7 @@ function esNormal(c: Consulta, ctx: Contexto): Respuesta {
     titulo: `¿Es normal? · ${m.nombre} · ${ambito ?? (v.base ? 'Regional (sin plantas)' : 'Total')} · ${textoDia(dia.d)}`,
     valor: como === 'dentro' ? 'Sí, es normal' : como === 'encima' ? 'Está por encima de lo normal' : 'Está por debajo de lo normal',
     texto: [
-      `${m.nombre} en ${lugar} el ${textoDia(dia.d)}: ${formatear(dia.x, p.formato)}. Lo normal${p.tiempo === 'flujo' ? ' en un día' : ''} es de ${formatear(p.bajo, p.formato)} a ${formatear(p.alto, p.formato)} (lo típico, ${formatear(p.medio, p.formato)}), según ${p.dias} días que estudié sola.`,
+      `${m.nombre} en ${lugar} el ${textoDia(dia.d)}: ${formatear(dia.x, p.formato)}. Lo normal${p.tiempo === 'flujo' ? ' en un día' : ''} es de ${formatear(p.bajo, p.formato)} a ${formatear(p.alto, p.formato)} (lo típico, ${formatear(p.medio, p.formato)}), según ${p.dias} días que estudié por mi cuenta.`,
       ...notas,
       `Fuente: ${v.fuente}.`,
     ],
@@ -1413,10 +1415,10 @@ function tendencia(c: Consulta, ctx: Contexto): Respuesta {
 function quienSoy(ctx: Contexto): Respuesta {
   const modulos = ctx.vistas.map(v => v.nombre).join(', ');
   return {
-    titulo: 'Hola, soy Sora',
+    titulo: 'Hola, soy WALL-E',
     texto: [
-      'Hola, soy Sora, tu asistente más insano.',
-      `Me sé la operación de memoria: estudio sola los datos de la app${modulos ? ` (${modulos})` : ''} día por día y CD por CD, sé qué es lo normal y te aviso lo que se sale. Pregúntame lo que quieras, escribiendo o por voz.`,
+      'Hola, soy WALL-E, tu asistente más insano.',
+      `Me sé la operación de memoria: estudio por mi cuenta los datos de la app${modulos ? ` (${modulos})` : ''} día por día y CD por CD, sé qué es lo normal y te aviso lo que se sale. Pregúntame lo que quieras, escribiendo o por voz.`,
     ],
     sugerencias: ['¿Cómo vamos?', '¿Algo raro?', '¿Qué aprendiste?'],
   };
@@ -1425,12 +1427,12 @@ function quienSoy(ctx: Contexto): Respuesta {
 function ayuda(ctx: Contexto): Respuesta {
   const modulos = ctx.vistas.map(v => v.nombre).join(', ');
   return {
-    titulo: 'Soy Sora',
+    titulo: 'Soy WALL-E',
     texto: [
       `Respondo con los datos que ya están en la app (${modulos || 'aún los estoy estudiando'}), con las mismas fórmulas de cada módulo. Siempre te digo el día y de dónde sale la cifra.`,
       'Pregúntame por un dato (inventario, piso, tránsitos, FRC, TMS, DC, ocupación, SKU en quiebre, estibas, bajas, usabilidad WIP, OFE…) de un CD, SKU, categoría o planta, de un día, una semana o un mes. También «por CD», «por día», «top 5» o «el más bajo».',
       'Te doy un resumen general de toda la operación («dame un resumen»): cada módulo con lo principal de sus últimos datos y lo que hay que revisar, también T1, IF, Forecast, Preventas, Solicitudes y Control de inventarios.',
-      'Aprendo sola: estudio cada cifra día por día y CD por CD para saber qué es lo normal, y te aviso lo que se sale («¿algo raro?», «¿es normal?», «¿cómo viene…?»). Si no entiendo una palabra y me la dices de otra forma, aprendo qué significa.',
+      'Aprendo por mi cuenta: estudio cada cifra día por día y CD por CD para saber qué es lo normal, y te aviso lo que se sale («¿algo raro?», «¿es normal?», «¿cómo viene…?»). Si no entiendo una palabra y me la dices de otra forma, aprendo qué significa.',
       'Te llevo a cualquier módulo de la app y lo dejo con la pestaña y los filtros que pidas: «abre inventario de Corozal en la pestaña Seg Día», «abre bajas de noviembre en Santa Marta». Si ya estás en el módulo, dime «filtra por Corozal» o «pon la pestaña OS».',
       'Subo los archivos que te llegan a Descargas: «sube los archivos del ZEXI» (el ZEXI y el ZEXI Plantas), «sube el Tran de ayer», «sube los archivos de hoy». Los llevo a Carga de datos y tú confirmas lo que se guarda.',
       'También me pueden enseñar: «aprende que…», «cuando diga X me refiero a Y», «si te preguntan X responde Y» y «olvida X». Lo que aprendo lo sabemos todos.',
@@ -1464,7 +1466,7 @@ function buscarConocimiento(pregunta: string, ctx: Contexto, tema: string | null
   return { titulo: glosario[0]?.terminos[0] ?? tema.charAt(0).toUpperCase() + tema.slice(1), texto, enlace: ruta ? { texto: 'Ver en la app', ruta } : undefined };
 }
 
-/** La respuesta de Sora a un mensaje. */
+/** La respuesta de WALL-E a un mensaje. */
 export function responder(mensaje: string, ctx: Contexto): Respuesta {
   const original = mensaje.trim();
   if (!original) return { texto: ['Escríbeme una pregunta.'] };
@@ -1480,7 +1482,7 @@ export function responder(mensaje: string, ctx: Contexto): Respuesta {
   }
   const n = aplicarSinonimos(normalizar(original), ctx.memoria.ensenanzas);
   const corta = palabras(n).length <= 6;
-  if (/^(hola|buenas|buenos dias|buenas tardes|buenas noches|hey|ola|hi|que mas|quiubo)( sora)?$/.test(n)) return { titulo: 'Hola', texto: ['Hola, soy Sora, tu asistente más insano. Pregúntame lo que quieras de la operación, escribiendo o por voz.'], sugerencias: EJEMPLOS.slice(0, 4) };
+  if (/^(hola|buenas|buenos dias|buenas tardes|buenas noches|hey|ola|hi|que mas|quiubo)( walle| sora)?$/.test(n)) return { titulo: 'Hola', texto: ['Hola, soy WALL-E, tu asistente más insano. Pregúntame lo que quieras de la operación, escribiendo o por voz.'], sugerencias: EJEMPLOS.slice(0, 4) };
   // Subir archivos de Descargas.
   const sube = subirDeDescargas(n, ctx);
   if (sube) return sube;
@@ -1488,8 +1490,8 @@ export function responder(mensaje: string, ctx: Contexto): Respuesta {
   const ir = navegar(n, ctx);
   if (ir) return ir;
   if ((ctx.paginas ?? []).length && /\b(que modulos hay|que modulos tiene|que modulos tienes|cuales son los modulos|a donde me puedes llevar|a donde me llevas|que paginas hay|lista de modulos|todos los modulos)\b/.test(n)) return listarPaginas(ctx);
-  if (corta && /\b(quien eres|quien sos|quien es sora|como te llamas|cual es tu nombre|tu nombre|que eres|presentate|de donde saliste)\b/.test(n)) return quienSoy(ctx);
-  if (/^(gracias|muchas gracias|mil gracias|listo|ok|okey|perfecto|vale|excelente|genial)( sora)?$/.test(n)) return { texto: ['Con gusto. Aquí estoy para lo que necesites.'] };
+  if (corta && /\b(quien eres|quien sos|quien es (?:walle|sora)|como te llamas|cual es tu nombre|tu nombre|que eres|presentate|de donde saliste)\b/.test(n)) return quienSoy(ctx);
+  if (/^(gracias|muchas gracias|mil gracias|listo|ok|okey|perfecto|vale|excelente|genial)( walle| sora)?$/.test(n)) return { texto: ['Con gusto. Aquí estoy para lo que necesites.'] };
   const vistaNombrada = () => ctx.vistas.find(v => v.claves.some(k => ` ${n} `.includes(` ${normalizar(k)} `))) ?? null;
   if (/\b(que aprendiste|que has aprendido|que aprendio|lo que aprendiste|que sabes de la operacion|que descubriste|que notaste|que has notado|que patrones|patrones|que has visto|que viste)\b/.test(n)) return aprendido(ctx, vistaNombrada(), false);
   if (/\b(algo raro|que esta raro|que hay raro|cosas raras|anomalia|anomalias|fuera de lo normal|que ves raro|inusual|atipico|atipicos|algo fuera de lo comun)\b/.test(n)) return aprendido(ctx, vistaNombrada(), true);
@@ -1557,7 +1559,7 @@ export function aprenderDeReformulacion(antes: { pregunta: string; desconocidas:
   const tema = desc.join(' '), texto = nuevas.map(({ x }) => x).join(' ');
   if (tema === texto) return null;
   // Prueba: con el sinónimo nuevo, ¿la pregunta de antes queda entendida?
-  const prueba: Ensenanza = { id: 'prueba', tipo: 'sinonimo', tema, texto, usuario: 'Sora', fecha: '' };
+  const prueba: Ensenanza = { id: 'prueba', tipo: 'sinonimo', tema, texto, usuario: 'WALL-E', fecha: '' };
   const otra = responder(antes.pregunta, { ...ctx, previa: null, memoria: { ...ctx.memoria, ensenanzas: [prueba, ...ctx.memoria.ensenanzas] } });
   return otra.noEntendida || otra.desconocidas?.length || !otra.consulta ? null : { tema, texto };
 }
@@ -1574,7 +1576,7 @@ function noEntendi(original: string, ctx: Contexto, desconocidas: string[]): Res
   return {
     titulo: 'No entendí la pregunta',
     texto: [
-      'Todavía no sé responder eso. Si me lo preguntas con otras palabras, aprendo sola qué querías decir.',
+      'Todavía no sé responder eso. Si me lo preguntas con otras palabras, aprendo por mi cuenta qué querías decir.',
       'Prueba con un dato y un lugar o una fecha, por ejemplo:',
     ],
     sugerencias: EJEMPLOS.slice(0, 5),

@@ -4,10 +4,10 @@ import { homedir } from 'node:os';
 import { basename, join, resolve, sep } from 'node:path';
 import type { Request, Router } from 'express';
 
-// La carpeta Descargas del computador donde corre la app, para que Sora suba los archivos que llegan allí («sube los
+// La carpeta Descargas del computador donde corre la app, para que WALL-E suba los archivos que llegan allí («sube los
 // archivos del ZEXI»): solo la lista de las hojas de cálculo de esa carpeta (sin subcarpetas) y el archivo que se pida
 // de esa lista. Solo con la app corriendo en el computador (npm start), nunca publicada (Vercel), y solo para pedidos
-// del mismo computador con sesión iniciada (las rutas de Sora ya piden sesión).
+// del mismo computador con sesión iniciada (las rutas de WALL-E ya piden sesión).
 const EXTENSIONES = /\.(xlsx|xlsm|xlsb|xls|csv)$/i;
 const MAX_ARCHIVOS = 300;
 

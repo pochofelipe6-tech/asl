@@ -2168,11 +2168,11 @@ entradaArchivo.addEventListener('change', () => void subirArchivos([...(entradaA
 // Si se abre el selector y se cierra sin elegir archivo, el próximo archivo no queda atado a ese botón.
 entradaArchivo.addEventListener('cancel', () => { pedido = null; });
 
-/** Lo que Sora trajo de Descargas («sube el ZEXI»): se sube con el botón de su tarjeta y la revisión de siempre. */
+/** Lo que WALL-E trajo de Descargas («sube el ZEXI»): se sube con el botón de su tarjeta y la revisión de siempre. */
 async function subirLoDeSora() {
   if (!tomarPedidoSora()?.valores.subir) return;
   const grupos = await tomarSubida();
-  if (!grupos?.length) { avance('Sora no alcanzó a dejar los archivos de Descargas: pídeselo otra vez.', 'aviso'); return; }
+  if (!grupos?.length) { avance('WALL-E no alcanzó a dejar los archivos de Descargas: pídeselo otra vez.', 'aviso'); return; }
   for (const g of grupos) {
     const formato = FORMATOS.find(f => f.formato === g.formato)?.formato;
     if (!formato) continue;

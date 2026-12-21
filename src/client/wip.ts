@@ -1282,7 +1282,7 @@ function cargar(): Promise<void> {
       filtro.cds = filtro.cds.filter(v => opciones!.cds.includes(v));
       if (rangoPorDefecto || !filtro.desde) rangoInicial();
       else ponerDentro();
-      // Lo que pidió Sora al abrir («abre WIP de Corozal de esta semana»).
+      // Lo que pidió WALL-E al abrir («abre WIP de Corozal de esta semana»).
       const pedido = tomarPedidoSora();
       if (pedido) {
         const rango = rangoPedido(pedido, opciones.desde, opciones.hasta);

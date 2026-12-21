@@ -1,5 +1,5 @@
-// Lo que Sora pide al abrir un módulo («abre inventario de Corozal», «abre bajas de noviembre en la pestaña…»): llega en
-// la dirección (?sora=1&cd=Corozal&desde=2026-11-01&hasta=2026-11-30&pestana=Seg Día) y la página lo aplica una sola vez,
+// Lo que WALL-E pide al abrir un módulo («abre inventario de Corozal», «abre bajas de noviembre en la pestaña…»): llega en
+// la dirección (?walle=1&cd=Corozal&desde=2026-11-01&hasta=2026-11-30&pestana=Seg Día) y la página lo aplica una sola vez,
 // cuando ya tiene sus listas. Enseguida se quita de la dirección: al recargar o cambiar un filtro ya no se vuelve a poner.
 import { diaDeIso } from '../shared/t1';
 
@@ -11,10 +11,10 @@ export interface PedidoSora {
   pestana: string | null;
 }
 
-const NO_VALORES = new Set(['sora', 'desde', 'hasta', 'pestana']);
+const NO_VALORES = new Set(['walle', 'desde', 'hasta', 'pestana']);
 function leer(): PedidoSora | null {
   const p = new URLSearchParams(location.search);
-  if (p.get('sora') !== '1') return null;
+  if (p.get('walle') !== '1') return null;
   const valores: Record<string, string[]> = {};
   for (const [k, v] of p) if (!NO_VALORES.has(k) && v.trim()) (valores[k] ??= []).push(v.trim());
   const dia = (k: string) => { const v = p.get(k) ?? ''; return /^\d{4}-\d{2}-\d{2}$/.test(v) ? diaDeIso(v) : null; };
@@ -24,7 +24,7 @@ function leer(): PedidoSora | null {
 }
 let pendiente = leer();
 
-/** Lo que pidió Sora (solo la primera vez: después da null). */
+/** Lo que pidió WALL-E (solo la primera vez: después da null). */
 export function tomarPedidoSora(): PedidoSora | null {
   const p = pendiente;
   pendiente = null;

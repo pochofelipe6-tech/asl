@@ -1,4 +1,4 @@
-// Los módulos de la app vistos por Sora (src/shared/sora.ts): qué datos tiene cada uno, cómo se llaman (con sus
+// Los módulos de la app vistos por WALL-E (src/shared/sora.ts): qué datos tiene cada uno, cómo se llaman (con sus
 // sinónimos) y cómo se calculan, con las mismas fórmulas de cada página. Las filas son las mismas que arma cada módulo.
 import { CDS_PLANTA, GERENCIA_DE_CD, LIMITES_OCUPACION, calcularInventario } from './inventario.ts';
 import type { FilaInventario } from './inventario.ts';
@@ -360,7 +360,7 @@ export function vistaOfe(filas: readonly FilaFms[]): Vista<FilaFms> {
   };
 }
 
-// ---------- Lo que Sora sabe de la operación (glosario) ----------
+// ---------- Lo que WALL-E sabe de la operación (glosario) ----------
 
 const cdsDeGerencia = Object.entries(GERENCIA_DE_CD).reduce<Record<string, string[]>>((r, [cd, g]) => { (r[g] ??= []).push(cd); return r; }, {});
 export const GLOSARIO: readonly EntradaGlosario[] = [
@@ -392,12 +392,12 @@ export const GLOSARIO: readonly EntradaGlosario[] = [
   { terminos: ['ralentí'], ruta: '/ofe', texto: 'Ralentí: horas que el montacargas estuvo encendido sin movimiento ni carga.' },
   { terminos: ['carga de datos', 'que archivos subo', 'archivos'], ruta: '/carga-datos',
     texto: 'En Carga de datos se suben los archivos del día: el ZEXI de SAP (y el de plantas), el Tran de SAP (tarjeta Tránsito), el plan TMS del correo y el forecast. Con eso la app arma el inventario igual que el Excel 3.1.' },
-  { terminos: ['Sora'], texto: 'Soy Sora, la asistente de la operación: respondo con los datos de la app y aprendo de lo que me enseñan.' },
+  { terminos: ['WALL-E'], texto: 'Soy WALL-E, el asistente de la operación: respondo con los datos de la app y aprendo de lo que me enseñan.' },
 ];
 
 // ---------- Las páginas de la app (para «abre…», «llévame a…») ----------
 
-/** Todas las páginas a las que Sora puede llevar, con las formas de nombrarlas. Usuarios es solo para administradores. */
+/** Todas las páginas a las que WALL-E puede llevar, con las formas de nombrarlas. Usuarios es solo para administradores. */
 export const PAGINAS: Pagina[] = [
   { nombre: 'Inicio', ruta: '/modulos', claves: ['inicio', 'menu', 'menu principal', 'pagina principal', 'principal', 'home', 'comando central', 'torre control', 'torre de control', 'menu de modulos', 'lista de modulos'] },
   { nombre: 'Seguimiento T1', ruta: '/t1', claves: ['t1', 'seguimiento t1', 'atct', 'seguimiento atct', 'tiempos de atencion', 'atencion de vehiculos'] },
@@ -419,5 +419,5 @@ export const PAGINAS: Pagina[] = [
   { nombre: 'Forecast', ruta: '/forecast', claves: ['forecast', 'pronostico', 'frc'] },
   { nombre: 'Control de inventarios', ruta: '/formularios', claves: ['formularios', 'formulario', 'control de inventarios', 'formulario de inventario', 'llenar formulario', 'conteos'] },
   { nombre: 'Usuarios', ruta: '/usuarios', claves: ['usuarios', 'administrar usuarios', 'gestion de usuarios', 'aprobar usuarios'], soloAdmin: true },
-  { nombre: 'Sora en pantalla completa', ruta: '/sora', claves: ['sora', 'sora en grande', 'pantalla completa', 'chat en grande'] },
+  { nombre: 'WALL-E en pantalla completa', ruta: '/wall-e', claves: ['walle', 'walle en grande', 'sora', 'pantalla completa', 'chat en grande'] },
 ];

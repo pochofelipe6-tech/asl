@@ -635,7 +635,7 @@ function cargar(): Promise<void> {
         filtro.desde = Math.min(opciones.hasta, Math.max(opciones.desde, filtro.desde));
         filtro.hasta = Math.min(opciones.hasta, Math.max(filtro.desde, filtro.hasta));
       }
-      // Lo que pidió Sora al abrir («abre bajas de Corozal en noviembre»).
+      // Lo que pidió WALL-E al abrir («abre bajas de Corozal en noviembre»).
       const pedido = tomarPedidoSora();
       if (pedido) {
         const rango = rangoPedido(pedido, opciones.desde, opciones.hasta);

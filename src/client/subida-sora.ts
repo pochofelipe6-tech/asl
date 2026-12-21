@@ -1,4 +1,4 @@
-// Subir archivos de la carpeta Descargas cuando se lo piden a Sora («sube los archivos del ZEXI»). Sora (sora.ts) los
+// Subir archivos de la carpeta Descargas cuando se lo piden a WALL-E («sube los archivos del ZEXI»). WALL-E (sora.ts) los
 // busca en Descargas por medio del servidor (solo con la app en el computador: src/server/sora-descargas.ts), los trae
 // y los deja en este navegador (IndexedDB); Carga de datos los toma al abrir y los sube con el botón de su tarjeta, con
 // la revisión de siempre.
@@ -36,7 +36,7 @@ async function usar<T>(modo: IDBTransactionMode, hacer: (s: IDBObjectStore) => I
 
 export const guardarSubida = (grupos: GrupoSubida[]) => usar('readwrite', s => s.put({ creado: Date.now(), grupos } satisfies Guardado, CLAVE));
 
-/** Lo que dejó Sora para subir (una sola vez: se borra al tomarlo). */
+/** Lo que dejó WALL-E para subir (una sola vez: se borra al tomarlo). */
 export async function tomarSubida(): Promise<GrupoSubida[] | null> {
   try {
     const g = await usar<Guardado | undefined>('readonly', s => s.get(CLAVE));
@@ -95,6 +95,6 @@ export async function prepararSubida(claves: readonly string[], diaDelMes: numbe
       ...(noEstan.length ? [`No encontré ${enLista(noEstan.map(e => e.tipo.nombre))}${delDia}.`] : []),
       'Te llevo a Carga de datos y los subo: revisa lo que se guarda y confirma.',
     ],
-    ir: { ruta: '/carga-datos?sora=1&subir=1', nombre: 'Carga de datos' },
+    ir: { ruta: '/carga-datos?walle=1&subir=1', nombre: 'Carga de datos' },
   };
 }

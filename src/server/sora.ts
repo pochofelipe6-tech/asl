@@ -6,7 +6,7 @@ import { esDeTema, normalizar } from '../shared/sora.ts';
 import type { Ensenanza, Memoria, TipoEnsenanza } from '../shared/sora.ts';
 import { rutasDescargas } from './sora-descargas.ts';
 
-// La memoria de Sora (src/shared/sora.ts): lo que le enseñan los usuarios y las preguntas que no supo responder.
+// La memoria de WALL-E (src/shared/sora.ts): lo que le enseñan los usuarios y las preguntas que no supo responder.
 // Se guarda como una fila de public.t1_hojas_manuales (id «sora:memoria»), la misma tabla de las hojas que se editan a
 // mano. Cualquier usuario con sesión puede enseñarle (lo pidió la operación), por eso estas rutas van antes del permiso
 // «solo administradores escriben». Cada cambio se hace sobre lo último guardado (con la fila bloqueada), así dos
@@ -16,7 +16,7 @@ const MAX_ENSENANZAS = 2000;
 const MAX_PENDIENTES = 100;
 const MAX_TEXTO = 600;
 const TIPOS: readonly TipoEnsenanza[] = ['dato', 'sinonimo', 'respuesta'];
-export const SORA_SOLA = 'Sora (aprendió sola)';
+export const POR_SU_CUENTA = 'WALL-E (aprendió por su cuenta)';
 
 type Sesion = { sub: string; nombre: string; rol: string } | null;
 const vacia = (): Memoria => ({ ensenanzas: [], pendientes: [] });
@@ -37,8 +37,8 @@ export function cambiarMemoria(m: Memoria, cuerpo: Record<string, unknown>, usua
       if (!TIPOS.includes(tipo) || !valido(tema) || !valido(dicho)) return 'La enseñanza no es válida.';
       // Lo mismo enseñado otra vez reemplaza lo anterior.
       const igual = m.ensenanzas.findIndex(e => e.tipo === tipo && normalizar(e.tema) === normalizar(tema));
-      // Lo que Sora aprende sola (de una pregunta reformulada) queda a su nombre.
-      const nueva: Ensenanza = { id: randomUUID(), tipo, tema, texto: dicho, usuario: cuerpo.sola === true ? SORA_SOLA : usuario, fecha };
+      // Lo que WALL-E aprende por su cuenta (de una pregunta reformulada) queda a su nombre.
+      const nueva: Ensenanza = { id: randomUUID(), tipo, tema, texto: dicho, usuario: cuerpo.sola === true ? POR_SU_CUENTA : usuario, fecha };
       if (igual >= 0) m.ensenanzas.splice(igual, 1);
       m.ensenanzas.unshift(nueva);
       m.ensenanzas.length = Math.min(m.ensenanzas.length, MAX_ENSENANZAS);
@@ -78,14 +78,14 @@ export function rutasSora(pool: pg.Pool | null, sesion: (req: Request, res: Resp
   const router = express.Router();
   router.use(async (req, res, next) => {
     const s = await sesion(req, res);
-    if (!s) { res.status(401).json({ error: 'Inicia sesión para hablar con Sora.' }); return; }
+    if (!s) { res.status(401).json({ error: 'Inicia sesión para hablar con WALL-E.' }); return; }
     res.locals.sesion = s;
     next();
   });
   // La carpeta Descargas (solo con la app en el computador): para «sube los archivos del ZEXI».
   rutasDescargas(router);
   const fallo = (res: Response, error: unknown) => {
-    console.error('Sora:', (error as Error).message);
+    console.error('WALL-E:', (error as Error).message);
     res.status(503).json({ error: 'No pude guardar en mi memoria. Reintenta en un momento.' });
   };
 
@@ -106,7 +106,7 @@ export function rutasSora(pool: pg.Pool | null, sesion: (req: Request, res: Resp
   });
 
   router.post('/memoria', async (req, res) => {
-    if (!pool) { res.status(503).json({ error: 'Configura la conexión de Supabase para que Sora recuerde.' }); return; }
+    if (!pool) { res.status(503).json({ error: 'Configura la conexión de Supabase para que WALL-E recuerde.' }); return; }
     const s = res.locals.sesion as NonNullable<Sesion>;
     const cuerpo = (req.body ?? {}) as Record<string, unknown>;
     try {

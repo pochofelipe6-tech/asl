@@ -1,4 +1,4 @@
-// Lo principal de los módulos que Sora no estudia completos, para su resumen general («dame un resumen»): Seguimiento
+// Lo principal de los módulos que WALL-E no estudia completos, para su resumen general («dame un resumen»): Seguimiento
 // T1, IF, Forecast, Preventas, Solicitudes de material, Control de inventarios (y activos) e Índice de frescura. Cada
 // función recibe lo que devuelve la API del módulo y saca las mismas cifras que muestra la página arriba; el navegador
 // (src/client/sora-resumenes.ts) las trae solo cuando se pide el resumen.

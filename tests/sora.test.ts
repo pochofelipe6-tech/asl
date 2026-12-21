@@ -132,7 +132,7 @@ test('estibas y bajas', () => {
 });
 
 test('aprende datos, sinónimos y respuestas, y los olvida', () => {
-  const l = leerEnsenanza('Sora, aprende que AV03 es el CD de Sabanalarga');
+  const l = leerEnsenanza('WALL-E, aprende que AV03 es el CD de Sabanalarga');
   assert.deepEqual(l, { tipo: 'dato', tema: 'AV03', texto: 'AV03 es el CD de Sabanalarga' });
   assert.deepEqual(leerEnsenanza('cuando diga la costa me refiero a Santa Marta'), { tipo: 'sinonimo', tema: 'la costa', texto: 'Santa Marta' });
   assert.deepEqual(leerEnsenanza('si te preguntan cuál es la meta de ocupación responde 85 %'), { tipo: 'respuesta', tema: 'cuál es la meta de ocupación', texto: '85 %' });
@@ -218,7 +218,7 @@ test('una palabra conocida no se lee como otra parecida («planta» no es «plat
   assert.ok(r.tabla?.filas.length);
 });
 
-// ---------- Lo que Sora aprende sola ----------
+// ---------- Lo que WALL-E aprende por su cuenta ----------
 
 /** 30 días de inventario normal (Corozal ~100 HL, Santa Marta ~200 HL, tránsitos todos los días) y un último día raro. */
 function operacion(): VistaCualquiera[] {
@@ -231,7 +231,7 @@ function operacion(): VistaCualquiera[] {
   return [vistaInventario(filas)];
 }
 
-test('estudia sola: aprende lo normal y nota lo que se sale', () => {
+test('estudia por su cuenta: aprende lo normal y nota lo que se sale', () => {
   const vistas = operacion();
   const a = estudiarOperacion(vistas, HOY);
   const p = patronDe(a, 'inventario', 'inventario', 'Corozal')!;
@@ -261,7 +261,7 @@ test('responde con lo aprendido: lo normal, «¿es normal?», «¿algo raro?» y
   assert.ok(porCd.tabla!.columnas.includes('Frente a lo normal'));
 });
 
-test('aprende sola un sinónimo cuando le reformulan la pregunta, y solo si así entiende la de antes', () => {
+test('aprende por su cuenta un sinónimo cuando le reformulan la pregunta, y solo si así entiende la de antes', () => {
   const r1 = preguntar('cuanto zumbido hay en corozal');
   assert.deepEqual(r1.desconocidas, ['zumbido']);
   const pregunta2 = 'cuanto transito hay en corozal';
@@ -274,25 +274,32 @@ test('aprende sola un sinónimo cuando le reformulan la pregunta, y solo si así
   assert.equal(aprenderDeReformulacion({ pregunta: 'cuanto zumbido hay', desconocidas: ['zumbido'] }, 'inventario de corozal', r4, ctx()), null);
 });
 
-test('lo que aprende sola queda a su nombre en la memoria', async () => {
-  const { cambiarMemoria, SORA_SOLA } = await import('../src/server/sora.ts');
+test('lo que aprende por su cuenta queda a su nombre en la memoria', async () => {
+  const { cambiarMemoria, POR_SU_CUENTA } = await import('../src/server/sora.ts');
   const m = memoria();
   m.pendientes.push({ pregunta: 'cuanto zumbido hay en corozal', usuario: 'Ana', fecha: '' });
   assert.equal(cambiarMemoria(m, { accion: 'ensenar', tipo: 'sinonimo', tema: 'zumbido', texto: 'transito', sola: true, resuelve: 'cuanto zumbido hay en corozal' }, 'Ana'), null);
-  assert.equal(m.ensenanzas[0].usuario, SORA_SOLA);
+  assert.equal(m.ensenanzas[0].usuario, POR_SU_CUENTA);
   assert.equal(m.pendientes.length, 0);
 });
 
 test('sabe quién es', () => {
-  assert.equal(preguntar('¿Quién eres?').texto[0], 'Hola, soy Sora, tu asistente más insano.');
-  assert.equal(preguntar('¿cómo te llamas?').titulo, 'Hola, soy Sora');
-  assert.ok(preguntar('hola').texto[0].startsWith('Hola, soy Sora, tu asistente más insano.'));
+  assert.equal(preguntar('¿Quién eres?').texto[0], 'Hola, soy WALL-E, tu asistente más insano.');
+  assert.equal(preguntar('¿cómo te llamas?').titulo, 'Hola, soy WALL-E');
+  assert.ok(preguntar('hola').texto[0].startsWith('Hola, soy WALL-E, tu asistente más insano.'));
+  // Su nombre, escrito o dictado de varias formas (y el de antes) no estorba la pregunta.
+  const inventario = preguntar('cuanto inventario hay en corozal').valor;
+  assert.ok(inventario);
+  for (const n of ['WALL-E', 'wall e', 'Wally', 'WALL·E', 'guali', 'Sora']) {
+    assert.ok(preguntar('Hola ' + n).texto[0].startsWith('Hola, soy WALL-E'), n);
+    assert.equal(preguntar(n + ', ¿cuánto inventario hay en Corozal?').valor, inventario, n);
+  }
 });
 
 test('navega por la app: abre módulos, respeta permisos y no confunde preguntas de datos', () => {
   const ir = (t: string, extra: Partial<Contexto> = {}) => responder(t, { ...ctx(), paginas: PAGINAS, aqui: '/inventario', ...extra });
   assert.equal(ir('abre el módulo de bajas').ir?.ruta, '/bajas');
-  assert.equal(ir('Sora, llévame a control de estibas por favor').ir?.ruta, '/estibas');
+  assert.equal(ir('WALL-E, llévame a control de estibas por favor').ir?.ruta, '/estibas');
   assert.equal(ir('ve al inicio').ir?.ruta, '/modulos');
   assert.equal(ir('abre la carga de datos').ir?.ruta, '/carga-datos');
   assert.equal(ir('abre el inventatio').ir, undefined); // ya está en Inventario
@@ -319,26 +326,26 @@ test('abre pestañas y pone filtros dentro de los módulos', () => {
   const pedido = (r: Respuesta) => { const u = new URL(r.ir!.ruta, 'http://x'); return { camino: u.pathname, hash: u.hash, q: [...u.searchParams] }; };
   // «Abre inventario de Corozal»: con el CD, también por su código y con errores al escribir.
   for (const t of ['abre inventario de Corozal', 'abre inventario de AV13', 'abre el inventario de corosal']) {
-    assert.deepEqual(pedido(ir(t)), { camino: '/inventario', hash: '', q: [['sora', '1'], ['cd', 'Corozal']] }, t);
+    assert.deepEqual(pedido(ir(t)), { camino: '/inventario', hash: '', q: [['walle', '1'], ['cd', 'Corozal']] }, t);
   }
   assert.match(ir('abre inventario de Corozal').texto[0], /filtrado por CD Corozal/);
   // Pestaña + CD + fecha.
   assert.deepEqual(pedido(ir('abre inventario de santa marta en la pestaña seg día de ayer')).q,
-    [['sora', '1'], ['pestana', 'Seg Día'], ['desde', '2026-12-17'], ['hasta', '2026-12-17'], ['cd', 'Santa Marta']]);
-  assert.deepEqual(pedido(ir('abre ocupación cds')).q, [['sora', '1'], ['pestana', 'Ocupación CDs']]);
-  assert.deepEqual(pedido(ir('abre la pestaña OS')).q, [['sora', '1'], ['pestana', 'OS']]);
-  assert.deepEqual(pedido(ir('abre inventario en la pestaña inventarios')).q, [['sora', '1'], ['pestana', 'Inventarios']]);
+    [['walle', '1'], ['pestana', 'Seg Día'], ['desde', '2026-12-17'], ['hasta', '2026-12-17'], ['cd', 'Santa Marta']]);
+  assert.deepEqual(pedido(ir('abre ocupación cds')).q, [['walle', '1'], ['pestana', 'Ocupación CDs']]);
+  assert.deepEqual(pedido(ir('abre la pestaña OS')).q, [['walle', '1'], ['pestana', 'OS']]);
+  assert.deepEqual(pedido(ir('abre inventario en la pestaña inventarios')).q, [['walle', '1'], ['pestana', 'Inventarios']]);
   // El nombre de la página no es una pestaña.
   assert.equal(ir('abre inventario regional norte').ir?.ruta, '/inventario');
   // Bajas: mes y CD; la gerencia se vuelve sus CD (Bajas no filtra por gerencia).
-  assert.deepEqual(pedido(ir('abre bajas de diciembre en santa marta')).q, [['sora', '1'], ['desde', '2026-12-01'], ['hasta', '2026-12-31'], ['cd', 'Santa Marta']]);
+  assert.deepEqual(pedido(ir('abre bajas de diciembre en santa marta')).q, [['walle', '1'], ['desde', '2026-12-01'], ['hasta', '2026-12-31'], ['cd', 'Santa Marta']]);
   // Un mes sin datos no se pone: lo avisa.
   const sinDatos = ir('abre bajas de noviembre en santa marta');
-  assert.deepEqual(pedido(sinDatos).q, [['sora', '1'], ['cd', 'Santa Marta']]);
+  assert.deepEqual(pedido(sinDatos).q, [['walle', '1'], ['cd', 'Santa Marta']]);
   assert.match(sinDatos.texto[1], /Bajas tiene datos del 17\/12\/2026 al 17\/12\/2026: de noviembre 2026 no hay/);
-  assert.deepEqual(pedido(ir('abre bajas del motivo vencido')).q, [['sora', '1'], ['motivo', 'Vencido']]);
+  assert.deepEqual(pedido(ir('abre bajas del motivo vencido')).q, [['walle', '1'], ['motivo', 'Vencido']]);
   const gerencia = ir('abre bajas de la gerencia sincelejo');
-  assert.deepEqual(pedido(gerencia).q, [['sora', '1'], ['cd', 'Corozal'], ['cd', 'Santa Marta']]); // en los datos de prueba, los dos son de Sincelejo
+  assert.deepEqual(pedido(gerencia).q, [['walle', '1'], ['cd', 'Corozal'], ['cd', 'Santa Marta']]); // en los datos de prueba, los dos son de Sincelejo
   assert.match(gerencia.texto[1], /no filtra por gerencia/);
   // Lo que no entiende lo dice y abre sin ese filtro.
   const raro = ir('abre bajas de marcianos');
@@ -347,17 +354,17 @@ test('abre pestañas y pone filtros dentro de los módulos', () => {
   assert.match(ir('abre t1 de corozal').texto[1], /todavía no sé poner filtros/);
   // Desde el módulo donde está: «filtra por…», «pon la pestaña…», conservando la pestaña abierta.
   const aqui = ir('filtra por corozal', '/inventario#seg-dia');
-  assert.deepEqual(pedido(aqui), { camino: '/inventario', hash: '#seg-dia', q: [['sora', '1'], ['cd', 'Corozal']] });
+  assert.deepEqual(pedido(aqui), { camino: '/inventario', hash: '#seg-dia', q: [['walle', '1'], ['cd', 'Corozal']] });
   assert.equal(aqui.texto[0], 'Listo, filtrado por CD Corozal.');
-  assert.deepEqual(pedido(ir('pon la pestaña OS', '/inventario')).q, [['sora', '1'], ['pestana', 'OS']]);
-  assert.deepEqual(pedido(ir('pon diciembre', '/bajas')).q, [['sora', '1'], ['desde', '2026-12-01'], ['hasta', '2026-12-31']]);
+  assert.deepEqual(pedido(ir('pon la pestaña OS', '/inventario')).q, [['walle', '1'], ['pestana', 'OS']]);
+  assert.deepEqual(pedido(ir('pon diciembre', '/bajas')).q, [['walle', '1'], ['desde', '2026-12-01'], ['hasta', '2026-12-31']]);
   assert.equal(ir('filtra por corozal', '/modulos').ir, undefined); // en el inicio no hay filtros: es una pregunta
   // Sin los datos del módulo, espera a tenerlos para entender «Corozal» (la burbuja responde «abre bajas» enseguida).
   assert.equal(ir('abre bajas de corozal', '/modulos', { vistas: [] }).ir?.esperar, true);
   assert.equal(ir('abre bajas', '/modulos', { vistas: [] }).ir?.esperar, undefined);
 });
 
-test('las pestañas que Sora abre en Inventario son las del módulo', async () => {
+test('las pestañas que WALL-E abre en Inventario son las del módulo', async () => {
   const { HOJAS } = await import('../src/shared/hojas-inventario-definiciones.ts');
   const inventario = PAGINAS.find(p => p.ruta === '/inventario')!;
   assert.deepEqual(inventario.pestanas, ['Ocupación', ...HOJAS.map(h => h.nombre)]);

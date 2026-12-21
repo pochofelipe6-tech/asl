@@ -1,4 +1,4 @@
-// Lo principal de los módulos que Sora no estudia completos (T1, IF, Forecast, Preventas, Solicitudes, Control de
+// Lo principal de los módulos que WALL-E no estudia completos (T1, IF, Forecast, Preventas, Solicitudes, Control de
 // inventarios y activos, Índice de frescura), para su resumen general. Se trae solo cuando se pide el resumen (y se
 // guarda unos minutos): los cálculos son los de src/shared/sora-resumenes.ts.
 import { consultarEstados, pedirBaseDatos } from './inventario-comun';
@@ -65,7 +65,7 @@ const LECTORES: Record<IdResumen, (hoy: number) => Promise<Linea[]>> = {
 };
 
 let guardado: { momento: number; hoy: number; resumenes: Promise<ResumenModulo[]> } | null = null;
-/** Vale 10 minutos (lo mismo que tarda Sora en revisar si hay datos nuevos). */
+/** Vale 10 minutos (lo mismo que tarda WALL-E en revisar si hay datos nuevos). */
 const VIGENCIA = 10 * 60_000;
 
 /** Los resúmenes de todos los módulos (el que falla queda sin datos y no tumba a los demás). */

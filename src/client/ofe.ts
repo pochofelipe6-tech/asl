@@ -1420,7 +1420,7 @@ function cargar(): Promise<void> {
       armarFilas();
       if (rangoPorDefecto || !filtro.desde) rangoInicial();
       else ponerDentro();
-      // Lo que pidió Sora al abrir («abre OFE de Corozal de ayer»).
+      // Lo que pidió WALL-E al abrir («abre OFE de Corozal de ayer»).
       const pedido = tomarPedidoSora();
       if (pedido && opciones) {
         const rango = rangoPedido(pedido, opciones.desde, opciones.hasta);
