@@ -34,6 +34,7 @@ function baseFalsa() {
       return { rows: filas.filter(f => f.usuario.toLowerCase() === String(params[0]).toLowerCase()) };
     }
     if (s.startsWith('select id, usuario, clave, estado, intentos_fallidos, bloqueado_hasta from public.usuarios_acceso where id = $1')) return { rows: filas.filter(f => f.id === params[0]) };
+    if (s.startsWith('select clave_inicial from public.usuarios_acceso where id = $1')) return { rows: filas.filter(f => f.id === params[0]) };
     if (s.startsWith('select clave_visible from public.usuarios_acceso where id = $1')) return { rows: filas.filter(f => f.id === params[0]) };
     if (s.startsWith('select usuario, nombre, rol, estado from public.usuarios_acceso where id = $1')) return { rows: filas.filter(f => f.id === params[0]) };
     if (s.startsWith('insert into public.usuarios_acceso')) {
@@ -179,22 +180,22 @@ test('registro, aprobación, bloqueo por intentos, restablecer contraseña y pan
     assert.equal(bloqueada.status, 429);
     assert.match((await bloqueada.json()).error, /Espera \d+ minutos/);
 
-    // Restablecer: contraseña temporal (desbloquea); al entrar con ella hay que crear una nueva.
+    // Restablecer: contraseña temporal (desbloquea); se entra con ella y adentro se pide cambiarla.
     const { temporal } = await (await enviar(`/usuarios/${ana.id}`, { accion: 'restablecer' }, comoAdmin)).json();
     assert.deepEqual(await (await ver(ana.id)).json(), { clave: temporal });
-    const debe = await enviar('/login', { usuario: 'ana.AV10', password: temporal });
-    assert.deepEqual([debe.status, (await debe.json()).code], [409, 'DEBE_CAMBIAR']);
-    assert.equal((await enviar('/login', { usuario: 'ana.AV10', password: temporal, nueva: 'corta' })).status, 400);
-    assert.equal((await enviar('/login', { usuario: 'ana.AV10', password: temporal, nueva: 'Nueva2026x' })).status, 200);
+    for (let i = 0; i < 2; i++) assert.deepEqual(await (await enviar('/login', { usuario: 'ana.AV10', password: temporal })).json(), { nombre: 'Ana Pérez', claveInicial: true }, 'entra, y adentro se le pide mientras no la cambie');
+    assert.equal((await enviar('/clave', { actual: temporal, nueva: 'Nueva2026x' }, comoAna)).status, 200);
     assert.equal((await enviar('/login', { usuario: 'ana.AV10', password: temporal })).status, 401, 'la temporal ya no sirve');
-    assert.equal((await enviar('/login', { usuario: 'ana.AV10', password: 'Nueva2026x' })).status, 200);
+    assert.deepEqual(await (await enviar('/login', { usuario: 'ana.AV10', password: 'Nueva2026x' })).json(), { nombre: 'Ana Pérez', claveInicial: false }, 'ya la cambió: no se le pide más');
 
-    // Un administrador con la contraseña que se le asignó debe crear la suya antes de entrar (ve las de todos).
+    // Un administrador entra igual con la asignada, pero no ve las contraseñas de los demás hasta que cambie la suya.
     Object.assign(ana, { clave: await cifrarClave('asignada'), clave_inicial: true });
     assert.equal((await enviar(`/usuarios/${ana.id}`, { accion: 'rol', rol: 'administrador' }, comoAdmin)).status, 200);
-    assert.equal((await enviar('/login', { usuario: 'ana.av10', password: 'asignada' })).status, 409);
-    const creo = await enviar('/login', { usuario: 'ana.av10', password: 'asignada', nueva: 'Nueva2026x' });
-    assert.deepEqual([creo.status, (await creo.json()).claveInicial], [200, false], 'ya creó la suya: adentro no se le pide otra vez');
+    assert.deepEqual(await (await enviar('/login', { usuario: 'ana.av10', password: 'asignada' })).json(), { nombre: 'Ana Pérez', claveInicial: true });
+    const sinCambiar = await ver(ana.id, comoAna);
+    assert.deepEqual([sinCambiar.status, (await sinCambiar.json()).error], [409, 'Para ver contraseñas, primero cambia la tuya: toca tu nombre.']);
+    assert.equal((await enviar('/clave', { actual: 'asignada', nueva: 'Nueva2026x' }, comoAna)).status, 200);
+    assert.deepEqual(await (await ver(ana.id, comoAna)).json(), { clave: 'Nueva2026x' });
     assert.deepEqual([ana.clave_inicial, ana.debe_cambiar], [false, false]);
     assert.equal((await enviar(`/usuarios/${ana.id}`, { accion: 'rol', rol: 'usuario' }, comoAdmin)).status, 200);
 

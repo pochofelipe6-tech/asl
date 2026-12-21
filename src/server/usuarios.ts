@@ -173,7 +173,6 @@ export function crearAcceso(pool: pg.Pool | null, abrirSesion: (res: Response, s
     if (!pool) { res.status(503).json({ error: 'El inicio de sesión no está disponible: falta la conexión con la base de datos.' }); return; }
     const usuario = normalizarUsuario(req.body?.usuario);
     const clave = String(req.body?.password ?? '');
-    const nueva = req.body?.nueva === undefined || req.body?.nueva === null ? null : String(req.body.nueva);
     if (!usuario || !clave) { res.status(400).json({ error: 'Escribe tu usuario y tu contraseña.' }); return; }
     try {
       const fila = (await conTabla(pool, () => pool.query(
@@ -191,19 +190,11 @@ export function crearAcceso(pool: pg.Pool | null, abrirSesion: (res: Response, s
       if (estado === 'pendiente') { res.status(403).json({ error: 'Tu registro está pendiente: un administrador debe aprobarlo antes de que puedas entrar.' }); return; }
       if (estado === 'rechazado') { res.status(403).json({ error: 'Tu registro no fue aprobado. Contacta con el administrador.' }); return; }
       if (estado === 'inactivo') { res.status(403).json({ error: 'Tu usuario está desactivado. Contacta con el administrador.' }); return; }
-      if (fila.debe_cambiar) {
-        // Contraseña temporal (o administrador con la que se le asignó): para entrar hay que crear una nueva.
-        if (nueva === null) { res.status(409).json({ code: 'DEBE_CAMBIAR', error: fila.clave_inicial ? 'Entraste con la contraseña que te asignaron. Crea la tuya para continuar.' : 'Tu contraseña fue restablecida. Crea una nueva para continuar.' }); return; }
-        const problema = errorClave(nueva, String(fila.usuario)) ?? (nueva === clave ? 'La nueva contraseña debe ser distinta a la temporal.' : null);
-        if (problema) { res.status(400).json({ code: 'DEBE_CAMBIAR', error: problema }); return; }
-        await guardarClave(pool, fila.id, nueva);
-      }
       await pool.query('update public.usuarios_acceso set intentos_fallidos = 0, bloqueado_hasta = null, ultimo_ingreso = now() where id = $1', [fila.id]);
       vigentes.set(String(fila.id), { hasta: Date.now() + VIGENCIA_MS, usuario: { usuario: String(fila.usuario), nombre: String(fila.nombre), rol: fila.rol as Rol } });
       abrirSesion(res, { sub: String(fila.id), usuario: String(fila.usuario), nombre: String(fila.nombre), rol: String(fila.rol) });
-      // Con la contraseña que se le asignó al crear la cuenta se entra normal, y al entrar se le ofrece cambiarla.
-      // (Si acaba de crear la suya aquí mismo, ya no se le vuelve a pedir adentro.)
-      res.json({ nombre: fila.nombre, claveInicial: fila.clave_inicial === true && !fila.debe_cambiar });
+      // Con la contraseña asignada o la temporal se entra normal, y ya adentro se le pide cambiarla (hasta que la cambie).
+      res.json({ nombre: fila.nombre, claveInicial: fila.clave_inicial === true || fila.debe_cambiar === true });
     } catch (error) {
       fallo(res, error, 'No se pudo iniciar sesión. Inténtalo más tarde.');
     }
@@ -286,6 +277,9 @@ export function crearAcceso(pool: pg.Pool | null, abrirSesion: (res: Response, s
     const id = String(req.params.id);
     if (!/^[0-9a-f-]{36}$/i.test(id)) { res.status(404).json({ error: 'Ese usuario no existe.' }); return; }
     try {
+      // Las contraseñas de los demás solo las ve un administrador que ya puso la suya: la asignada es fácil de adivinar.
+      const yo = (await pool!.query('select clave_inicial from public.usuarios_acceso where id = $1', [(res.locals.admin as SesionUsuario).sub])).rows[0];
+      if (yo?.clave_inicial) { res.status(409).json({ error: 'Para ver contraseñas, primero cambia la tuya: toca tu nombre.' }); return; }
       const fila = (await pool!.query('select clave_visible from public.usuarios_acceso where id = $1', [id])).rows[0];
       if (!fila) { res.status(404).json({ error: 'Ese usuario no existe.' }); return; }
       const clave = cofre.descifrar(fila.clave_visible);
@@ -349,8 +343,7 @@ export function crearAcceso(pool: pg.Pool | null, abrirSesion: (res: Response, s
         if (esYo) return no('No puedes cambiar tu propio rol.');
         if (u.estado !== 'activo' && u.estado !== 'inactivo') return no('Primero aprueba el registro.');
         if (rol !== 'administrador' && (await dejaSinAdmins())) return no('Es el único administrador activo: nombra otro antes de quitarle el rol.');
-        // Un administrador ve las contraseñas de todos: si sigue con la que se le asignó, al entrar debe crear la suya.
-        return { usuario: await guardar(rol === 'administrador' && u.clave_inicial ? 'rol = $2, debe_cambiar = true' : 'rol = $2', [rol]) };
+        return { usuario: await guardar('rol = $2', [rol]) };
       case 'restablecer': {
         if (u.estado === 'pendiente' || u.estado === 'rechazado') return no('Primero aprueba el registro.');
         const temporal = claveTemporal();

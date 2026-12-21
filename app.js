@@ -2607,7 +2607,6 @@ function crearAcceso(pool, abrirSesion2, sesion, cofre) {
     }
     const usuario = normalizarUsuario(req.body?.usuario);
     const clave4 = String(req.body?.password ?? "");
-    const nueva = req.body?.nueva === void 0 || req.body?.nueva === null ? null : String(req.body.nueva);
     if (!usuario || !clave4) {
       res.status(400).json({ error: "Escribe tu usuario y tu contrase\xF1a." });
       return;
@@ -2645,22 +2644,10 @@ function crearAcceso(pool, abrirSesion2, sesion, cofre) {
         res.status(403).json({ error: "Tu usuario est\xE1 desactivado. Contacta con el administrador." });
         return;
       }
-      if (fila.debe_cambiar) {
-        if (nueva === null) {
-          res.status(409).json({ code: "DEBE_CAMBIAR", error: fila.clave_inicial ? "Entraste con la contrase\xF1a que te asignaron. Crea la tuya para continuar." : "Tu contrase\xF1a fue restablecida. Crea una nueva para continuar." });
-          return;
-        }
-        const problema = errorClave(nueva, String(fila.usuario)) ?? (nueva === clave4 ? "La nueva contrase\xF1a debe ser distinta a la temporal." : null);
-        if (problema) {
-          res.status(400).json({ code: "DEBE_CAMBIAR", error: problema });
-          return;
-        }
-        await guardarClave(pool, fila.id, nueva);
-      }
       await pool.query("update public.usuarios_acceso set intentos_fallidos = 0, bloqueado_hasta = null, ultimo_ingreso = now() where id = $1", [fila.id]);
       vigentes.set(String(fila.id), { hasta: Date.now() + VIGENCIA_MS, usuario: { usuario: String(fila.usuario), nombre: String(fila.nombre), rol: fila.rol } });
       abrirSesion2(res, { sub: String(fila.id), usuario: String(fila.usuario), nombre: String(fila.nombre), rol: String(fila.rol) });
-      res.json({ nombre: fila.nombre, claveInicial: fila.clave_inicial === true && !fila.debe_cambiar });
+      res.json({ nombre: fila.nombre, claveInicial: fila.clave_inicial === true || fila.debe_cambiar === true });
     } catch (error) {
       fallo(res, error, "No se pudo iniciar sesi\xF3n. Int\xE9ntalo m\xE1s tarde.");
     }
@@ -2788,6 +2775,11 @@ function crearAcceso(pool, abrirSesion2, sesion, cofre) {
       return;
     }
     try {
+      const yo = (await pool.query("select clave_inicial from public.usuarios_acceso where id = $1", [res.locals.admin.sub])).rows[0];
+      if (yo?.clave_inicial) {
+        res.status(409).json({ error: "Para ver contrase\xF1as, primero cambia la tuya: toca tu nombre." });
+        return;
+      }
       const fila = (await pool.query("select clave_visible from public.usuarios_acceso where id = $1", [id])).rows[0];
       if (!fila) {
         res.status(404).json({ error: "Ese usuario no existe." });
@@ -2868,7 +2860,7 @@ function crearAcceso(pool, abrirSesion2, sesion, cofre) {
         if (esYo) return no("No puedes cambiar tu propio rol.");
         if (u.estado !== "activo" && u.estado !== "inactivo") return no("Primero aprueba el registro.");
         if (rol !== "administrador" && await dejaSinAdmins()) return no("Es el \xFAnico administrador activo: nombra otro antes de quitarle el rol.");
-        return { usuario: await guardar(rol === "administrador" && u.clave_inicial ? "rol = $2, debe_cambiar = true" : "rol = $2", [rol]) };
+        return { usuario: await guardar("rol = $2", [rol]) };
       case "restablecer": {
         if (u.estado === "pendiente" || u.estado === "rechazado") return no("Primero aprueba el registro.");
         const temporal = claveTemporal();

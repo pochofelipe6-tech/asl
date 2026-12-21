@@ -1,5 +1,5 @@
 // Mi cuenta: al tocar tu nombre en el encabezado (en cualquier página) se abre la ventana para cambiar tu contraseña.
-// Quien entra con la contraseña que se le asignó la ve abierta una vez; puede dejarlo para después.
+// Quien entra con la contraseña asignada o una temporal la ve abierta al entrar, hasta que la cambie; puede dejarla para después.
 import { AVISO_CLAVE, errorClave } from '../shared/usuarios';
 
 const ESTILO = `.mc-usuario{border-radius:999px;cursor:pointer;transition:background .16s ease,box-shadow .16s ease}

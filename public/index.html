@@ -111,7 +111,7 @@
       <div class="alert" id="alert" role="alert"></div>
 
       <noscript><p class="alert show">Activa JavaScript para iniciar sesión.</p></noscript>
-      <!-- Ingreso con usuario y contraseña. Si el administrador restableció la contraseña, se pide crear una nueva. -->
+      <!-- Ingreso con usuario y contraseña. Quien entra con una asignada o temporal la cambia ya adentro. -->
       <form id="form" method="post" action="/api/login" novalidate>
         <div class="field">
           <label class="sr-only" for="usuario">Usuario</label>
@@ -140,31 +140,6 @@
             <!-- Mismo efecto que el ojo; el ojo es el control accesible -->
             <button type="button" class="toggle-text" id="togglePassText" tabindex="-1" aria-hidden="true">Mostrar contraseña</button>
           </div>
-        </div>
-
-        <!-- Solo con contraseña temporal: la persona crea la suya. -->
-        <div id="bloqueNueva" hidden>
-          <div class="field">
-            <label class="sr-only" for="nueva">Nueva contraseña</label>
-            <div class="input-wrap">
-              <svg class="ico input-icon" aria-hidden="true"><use href="#i-lock"/></svg>
-              <input id="nueva" class="con-ojo" type="password" autocomplete="new-password" placeholder="Nueva contraseña">
-              <button type="button" class="eye" data-para="nueva" aria-label="Mostrar contraseña">
-                <svg class="ico eye-on" aria-hidden="true"><use href="#i-eye"/></svg>
-                <svg class="ico eye-off" aria-hidden="true"><use href="#i-eye-off"/></svg>
-              </button>
-            </div>
-            <div class="error" id="nueva-error"></div>
-          </div>
-          <div class="field">
-            <label class="sr-only" for="nuevaConfirmar">Repite la nueva contraseña</label>
-            <div class="input-wrap">
-              <svg class="ico input-icon" aria-hidden="true"><use href="#i-lock"/></svg>
-              <input id="nuevaConfirmar" type="password" autocomplete="new-password" placeholder="Repite la nueva contraseña">
-            </div>
-            <div class="error" id="nuevaConfirmar-error"></div>
-          </div>
-          <p class="reglas">Mínimo 8 caracteres, con letras y números.</p>
         </div>
 
         <button type="submit" class="btn-primary" id="submitBtn">

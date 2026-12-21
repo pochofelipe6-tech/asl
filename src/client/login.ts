@@ -3,19 +3,15 @@ import { salidaFormulario } from './salida';
 import { AVISO_CLAVE, errorClave, errorNombre, errorUsuario, normalizarNombre, normalizarUsuario } from '../shared/usuarios';
 import './snow';
 
-// Ingreso con usuario y contraseña. Tres momentos en la misma tarjeta:
+// Ingreso con usuario y contraseña. Dos momentos en la misma tarjeta:
 // - "ingreso": usuario y contraseña.
-// - "cambio": el administrador restableció la contraseña (temporal): además se pide crear una nueva.
 // - "registro": usuario, nombre y contraseña; la cuenta queda pendiente hasta que un administrador la apruebe.
-type Modo = 'ingreso' | 'cambio' | 'registro';
+type Modo = 'ingreso' | 'registro';
 
 const form = porId<HTMLFormElement>('form');
 const formRegistro = porId<HTMLFormElement>('formRegistro');
 const usuario = porId<HTMLInputElement>('usuario');
 const pass = porId<HTMLInputElement>('password');
-const bloqueNueva = porId('bloqueNueva');
-const nueva = porId<HTMLInputElement>('nueva');
-const nuevaConfirmar = porId<HTMLInputElement>('nuevaConfirmar');
 const regUsuario = porId<HTMLInputElement>('regUsuario');
 const regNombre = porId<HTMLInputElement>('regNombre');
 const regClave = porId<HTMLInputElement>('regClave');
@@ -28,8 +24,6 @@ const registroLabel = porId('registroLabel');
 const titulo = porId('titulo');
 const subtitulo = porId('subtitulo');
 
-let modo: Modo = 'ingreso';
-
 /** Qué falta o está mal en cada campo (vacío si está bien). */
 function problemaDe(el: HTMLInputElement): string {
   const v = el.value;
@@ -40,8 +34,6 @@ function problemaDe(el: HTMLInputElement): string {
     case 'regNombre': return errorNombre(normalizarNombre(v)) ?? '';
     case 'regClave': return errorClave(v, normalizarUsuario(regUsuario.value)) ?? '';
     case 'regConfirmar': return v === regClave.value ? '' : 'Las contraseñas no coinciden.';
-    case 'nueva': return errorClave(v, normalizarUsuario(usuario.value)) ?? (v && v === pass.value ? 'Debe ser distinta a la contraseña temporal.' : '');
-    case 'nuevaConfirmar': return v === nueva.value ? '' : 'Las contraseñas no coinciden.';
     default: return '';
   }
 }
@@ -62,24 +54,18 @@ function showAlert(message: string, ok = false) {
 }
 const ocultarAlerta = () => alertBox.classList.remove('show', 'ok');
 
-function ponerModo(nuevo: Modo) {
-  modo = nuevo;
+function ponerModo(modo: Modo) {
   const registro = modo === 'registro';
   form.hidden = registro;
   formRegistro.hidden = !registro;
-  bloqueNueva.hidden = modo !== 'cambio';
-  nueva.required = nuevaConfirmar.required = modo === 'cambio';
   const [t, resalte, sub] = registro
     ? ['Crear ', 'cuenta', 'Elige tu usuario y tu contraseña. Un administrador aprobará tu cuenta antes de que puedas entrar.']
-    : modo === 'cambio'
-      ? ['Nueva ', 'contraseña', 'Crea tu propia contraseña para entrar.']
-      : ['Iniciar ', 'sesión', 'Ingresa con tu usuario y tu contraseña.'];
+    : ['Iniciar ', 'sesión', 'Ingresa con tu usuario y tu contraseña.'];
   const span = document.createElement('span');
   span.className = 'resalte';
   span.textContent = resalte;
   titulo.replaceChildren(t, span);
   subtitulo.textContent = sub;
-  submitLabel.textContent = modo === 'cambio' ? 'Guardar y entrar' : 'Entrar';
   for (const el of [...form.querySelectorAll('input'), ...formRegistro.querySelectorAll('input')]) {
     el.closest('.field')?.classList.remove('invalid');
     el.setAttribute('aria-invalid', 'false');
@@ -87,7 +73,7 @@ function ponerModo(nuevo: Modo) {
 }
 
 // Quitar el error en cuanto el usuario empieza a corregir.
-for (const el of [usuario, pass, nueva, nuevaConfirmar, regUsuario, regNombre, regClave, regConfirmar]) {
+for (const el of [usuario, pass, regUsuario, regNombre, regClave, regConfirmar]) {
   el.addEventListener('input', () => {
     if (el.closest('.field')?.classList.contains('invalid')) validate(el);
     ocultarAlerta();
@@ -118,12 +104,12 @@ function togglePassword() {
   pass.focus();
 }
 [eyeBtn, toggleText].forEach(btn => btn.addEventListener('click', togglePassword));
-// Los demás ojos (nueva contraseña y registro): muestran su campo y el de "repite".
+// El ojo del registro: muestra su campo y el de "repite".
 for (const ojo of document.querySelectorAll<HTMLButtonElement>('.eye[data-para]')) {
   ojo.addEventListener('click', () => {
     const campo = porId<HTMLInputElement>(ojo.dataset.para!);
     const show = campo.type === 'password';
-    const pareja = campo === nueva ? nuevaConfirmar : campo === regClave ? regConfirmar : null;
+    const pareja = campo === regClave ? regConfirmar : null;
     for (const el of [campo, pareja]) if (el) el.type = show ? 'text' : 'password';
     ojo.classList.toggle('is-visible', show);
     ojo.setAttribute('aria-label', show ? 'Ocultar contraseña' : 'Mostrar contraseña');
@@ -158,19 +144,18 @@ const primeroInvalido = (f: HTMLFormElement) => f.querySelector<HTMLInputElement
 form.addEventListener('submit', async e => {
   e.preventDefault();
   ocultarAlerta();
-  const campos = modo === 'cambio' ? [usuario, pass, nueva, nuevaConfirmar] : [usuario, pass];
-  if (!campos.map(validate).every(Boolean)) { primeroInvalido(form); return; }
+  if (![usuario, pass].map(validate).every(Boolean)) { primeroInvalido(form); return; }
 
   submitBtn.disabled = true;
-  submitLabel.textContent = modo === 'cambio' ? 'Guardando…' : 'Entrando…';
+  submitLabel.textContent = 'Entrando…';
   try {
     const res = await fetch('/api/login', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ usuario: normalizarUsuario(usuario.value), password: pass.value, ...(modo === 'cambio' ? { nueva: nueva.value } : {}) }),
+      body: JSON.stringify({ usuario: normalizarUsuario(usuario.value), password: pass.value }),
     });
     if (res.ok) {
-      // Entró con la contraseña que se le asignó: en la página de inicio se le ofrece cambiarla (src/client/mi-cuenta.ts).
+      // Entró con la contraseña asignada o una temporal: ya adentro se le pide cambiarla (src/client/mi-cuenta.ts).
       const entro: { claveInicial?: boolean } = await res.json().catch(() => ({}));
       try { if (entro.claveInicial) sessionStorage.setItem('cambiar-clave', '1'); else sessionStorage.removeItem('cambiar-clave'); } catch { /* Sin almacenamiento: la cambia desde su nombre. */ }
       const card = form.closest<HTMLElement>('.card');
@@ -178,22 +163,15 @@ form.addEventListener('submit', async e => {
       location.href = '/modulos';
       return;
     }
-    const data: { error?: string; code?: string } = await res.json().catch(() => ({}));
-    if (data.code === 'DEBE_CAMBIAR') {
-      // Contraseña temporal correcta: ahora se pide la nueva (la temporal se queda escrita).
-      if (modo !== 'cambio') { ponerModo('cambio'); showAlert(data.error || 'Crea una nueva contraseña para continuar.', true); nueva.focus(); }
-      else { showAlert(data.error || 'Revisa la nueva contraseña.'); nueva.focus(); }
-    } else {
-      showAlert(data.error || 'No se pudo iniciar sesión. Inténtalo de nuevo.');
-      if (modo === 'cambio') ponerModo('ingreso');
-      pass.value = '';
-      pass.focus();
-    }
+    const data: { error?: string } = await res.json().catch(() => ({}));
+    showAlert(data.error || 'No se pudo iniciar sesión. Inténtalo de nuevo.');
+    pass.value = '';
+    pass.focus();
   } catch {
     showAlert(SIN_CONEXION);
   }
   submitBtn.disabled = false;
-  submitLabel.textContent = modo === 'cambio' ? 'Guardar y entrar' : 'Entrar';
+  submitLabel.textContent = 'Entrar';
 });
 
 formRegistro.addEventListener('submit', async e => {
