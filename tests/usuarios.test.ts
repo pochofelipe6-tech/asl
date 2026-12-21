@@ -193,7 +193,8 @@ test('registro, aprobación, bloqueo por intentos, restablecer contraseña y pan
     Object.assign(ana, { clave: await cifrarClave('asignada'), clave_inicial: true });
     assert.equal((await enviar(`/usuarios/${ana.id}`, { accion: 'rol', rol: 'administrador' }, comoAdmin)).status, 200);
     assert.equal((await enviar('/login', { usuario: 'ana.av10', password: 'asignada' })).status, 409);
-    assert.equal((await enviar('/login', { usuario: 'ana.av10', password: 'asignada', nueva: 'Nueva2026x' })).status, 200);
+    const creo = await enviar('/login', { usuario: 'ana.av10', password: 'asignada', nueva: 'Nueva2026x' });
+    assert.deepEqual([creo.status, (await creo.json()).claveInicial], [200, false], 'ya creó la suya: adentro no se le pide otra vez');
     assert.deepEqual([ana.clave_inicial, ana.debe_cambiar], [false, false]);
     assert.equal((await enviar(`/usuarios/${ana.id}`, { accion: 'rol', rol: 'usuario' }, comoAdmin)).status, 200);
 

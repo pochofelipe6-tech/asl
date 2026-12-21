@@ -202,7 +202,8 @@ export function crearAcceso(pool: pg.Pool | null, abrirSesion: (res: Response, s
       vigentes.set(String(fila.id), { hasta: Date.now() + VIGENCIA_MS, usuario: { usuario: String(fila.usuario), nombre: String(fila.nombre), rol: fila.rol as Rol } });
       abrirSesion(res, { sub: String(fila.id), usuario: String(fila.usuario), nombre: String(fila.nombre), rol: String(fila.rol) });
       // Con la contraseña que se le asignó al crear la cuenta se entra normal, y al entrar se le ofrece cambiarla.
-      res.json({ nombre: fila.nombre, claveInicial: fila.clave_inicial === true });
+      // (Si acaba de crear la suya aquí mismo, ya no se le vuelve a pedir adentro.)
+      res.json({ nombre: fila.nombre, claveInicial: fila.clave_inicial === true && !fila.debe_cambiar });
     } catch (error) {
       fallo(res, error, 'No se pudo iniciar sesión. Inténtalo más tarde.');
     }
