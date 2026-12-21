@@ -2660,7 +2660,7 @@ function crearAcceso(pool, abrirSesion2, sesion, cofre) {
       await pool.query("update public.usuarios_acceso set intentos_fallidos = 0, bloqueado_hasta = null, ultimo_ingreso = now() where id = $1", [fila.id]);
       vigentes.set(String(fila.id), { hasta: Date.now() + VIGENCIA_MS, usuario: { usuario: String(fila.usuario), nombre: String(fila.nombre), rol: fila.rol } });
       abrirSesion2(res, { sub: String(fila.id), usuario: String(fila.usuario), nombre: String(fila.nombre), rol: String(fila.rol) });
-      res.json({ nombre: fila.nombre, claveInicial: fila.clave_inicial === true });
+      res.json({ nombre: fila.nombre, claveInicial: fila.clave_inicial === true && !fila.debe_cambiar });
     } catch (error) {
       fallo(res, error, "No se pudo iniciar sesi\xF3n. Int\xE9ntalo m\xE1s tarde.");
     }
