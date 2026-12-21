@@ -7,9 +7,16 @@ export type Rol = (typeof ROLES)[number];
 export const NOMBRE_ROL: Record<Rol, string> = { administrador: 'Administrador', usuario: 'Usuario' };
 /** Qué puede hacer cada rol (se muestra en el panel al elegirlo). */
 export const DETALLE_ROL: Record<Rol, string> = {
-  administrador: 'Ve todos los módulos y administra usuarios (aprueba, desactiva, cambia roles y ve o restablece contraseñas).',
+  administrador: 'Carga y cambia datos en todos los módulos, y consulta los usuarios y sus contraseñas.',
   usuario: 'Ve todos los módulos.',
 };
+
+/**
+ * El administrador principal: el único que cambia cuentas (aprobar, rol, restablecer, desactivar, borrar). Los demás
+ * administradores solo consultan el panel. Nadie más ve su contraseña: con ella podrían entrar como él y saltarse esto.
+ */
+export const ADMIN_PRINCIPAL = 'Andres.admin';
+export const esPrincipal = (usuario: string | null | undefined) => (usuario ?? '').toLowerCase() === ADMIN_PRINCIPAL.toLowerCase();
 
 export const ESTADOS = ['pendiente', 'activo', 'inactivo', 'rechazado'] as const;
 export type Estado = (typeof ESTADOS)[number];
@@ -60,4 +67,22 @@ export interface UsuarioPanel {
   id: string; usuario: string | null; nombre: string; rol: Rol; estado: Estado; debe_cambiar: boolean;
   clave_inicial: boolean; con_clave: boolean;
   creado_en: string; ultimo_ingreso: string | null; aprobado_por: string | null; aprobado_en: string | null;
+  /** Versión de su foto de perfil (solo viene en la lista; vacío si no tiene). */
+  foto?: string | null;
+}
+
+/** Lo que cada persona ve de su propia cuenta al tocar su nombre. "foto" es la versión de su foto, o null. */
+export interface Perfil { id: string; usuario: string | null; nombre: string; rol: Rol; creado_en: string; ultimo_ingreso: string | null; foto: string | null }
+
+/** La foto se guarda cuadrada y pequeña: el navegador la recorta a este lado (en puntos) antes de enviarla. */
+export const FOTO_LADO = 320;
+export const FOTO_MAX = 300 * 1024;
+export const urlFoto = (id: string, version: string) => `/api/perfil/foto/${encodeURIComponent(id)}?v=${encodeURIComponent(version)}`;
+/** Qué imagen es según sus primeros bytes (no por lo que diga el archivo); null si no es una de las que se aceptan. */
+export function tipoFoto(b: Uint8Array): 'image/jpeg' | 'image/png' | 'image/webp' | null {
+  const empieza = (desde: number, ...bytes: number[]) => bytes.every((v, i) => b[desde + i] === v);
+  if (empieza(0, 0xff, 0xd8, 0xff)) return 'image/jpeg';
+  if (empieza(0, 0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a)) return 'image/png';
+  if (empieza(0, 0x52, 0x49, 0x46, 0x46) && empieza(8, 0x57, 0x45, 0x42, 0x50)) return 'image/webp';
+  return null;
 }

@@ -3,7 +3,7 @@
 // server.ts
 import path from "node:path";
 import { readFile as readFile2 } from "node:fs/promises";
-import express10 from "express";
+import express11 from "express";
 import cookieParser from "cookie-parser";
 import rateLimit from "express-rate-limit";
 import jwt from "jsonwebtoken";
@@ -2433,13 +2433,13 @@ var rutasInventario = (pool, sesion) => {
   return router;
 };
 
-// src/server/usuarios.ts
+// src/server/perfil.ts
 import express9 from "express";
-import { createCipheriv, createDecipheriv, hkdfSync, randomBytes, randomInt, scrypt as scryptConCallback, timingSafeEqual } from "node:crypto";
-import { promisify } from "node:util";
 
 // src/shared/usuarios.ts
 var ROLES = ["administrador", "usuario"];
+var ADMIN_PRINCIPAL = "Andres.admin";
+var esPrincipal = (usuario) => (usuario ?? "").toLowerCase() === ADMIN_PRINCIPAL.toLowerCase();
 var CLAVE_MIN = 8;
 var CLAVE_MAX = 72;
 var normalizarUsuario = (valor) => String(valor ?? "").normalize("NFD").replace(new RegExp("\\p{M}", "gu"), "").replace(/\s/g, "");
@@ -2465,8 +2465,180 @@ function errorClave(clave4, usuario = "") {
   return null;
 }
 var esRol = (v) => typeof v === "string" && ROLES.includes(v);
+var FOTO_MAX = 300 * 1024;
+function tipoFoto(b) {
+  const empieza = (desde, ...bytes) => bytes.every((v, i) => b[desde + i] === v);
+  if (empieza(0, 255, 216, 255)) return "image/jpeg";
+  if (empieza(0, 137, 80, 78, 71, 13, 10, 26, 10)) return "image/png";
+  if (empieza(0, 82, 73, 70, 70) && empieza(8, 87, 69, 66, 80)) return "image/webp";
+  return null;
+}
+
+// src/server/perfil.ts
+var TABLA_FOTOS = `create table if not exists public.usuarios_fotos (
+  usuario_id uuid primary key references public.usuarios_acceso (id) on delete cascade,
+  foto bytea not null,
+  tipo text not null check (tipo in ('image/jpeg', 'image/png', 'image/webp')),
+  actualizado_en timestamptz not null default now()
+)`;
+var VERSION = "(extract(epoch from actualizado_en) * 1000)::bigint::text as version";
+var SIN_TABLA = "Las fotos de perfil todav\xEDa no est\xE1n disponibles. Av\xEDsale al administrador.";
+var faltaTabla = (error) => {
+  const e = error;
+  return e.code === "42P01" && String(e.message).includes("usuarios_fotos");
+};
+async function versionesFotos(pool) {
+  try {
+    const { rows } = await pool.query(`select usuario_id, ${VERSION} from public.usuarios_fotos`);
+    return new Map(rows.map((r) => [String(r.usuario_id), String(r.version)]));
+  } catch (error) {
+    if (!faltaTabla(error)) console.error("Fotos de perfil:", error.message);
+    return /* @__PURE__ */ new Map();
+  }
+}
+function crearPerfil(pool, abrirSesion2, sesion, acceso2) {
+  async function versionFoto(id) {
+    if (!pool) return null;
+    try {
+      return (await pool.query(`select ${VERSION} from public.usuarios_fotos where usuario_id = $1`, [id])).rows[0]?.version ?? null;
+    } catch (error) {
+      if (!faltaTabla(error)) console.error("Foto de perfil:", error.message);
+      return null;
+    }
+  }
+  const rutas = express9.Router();
+  rutas.use(async (req, res, next) => {
+    const s = sesion(req);
+    if (!s) {
+      res.status(401).json({ error: "Inicia sesi\xF3n para ver tu perfil." });
+      return;
+    }
+    if (req.method !== "GET" && req.get("sec-fetch-site") === "cross-site") {
+      res.status(403).json({ error: "Abre la aplicaci\xF3n para hacer cambios." });
+      return;
+    }
+    if (!pool) {
+      res.status(503).json({ error: "Falta la conexi\xF3n con la base de datos." });
+      return;
+    }
+    try {
+      const yo = await acceso2.vigente(s.sub);
+      if (!yo) {
+        res.status(401).json({ error: "Tu sesi\xF3n ya no est\xE1 activa. Vuelve a entrar." });
+        return;
+      }
+      res.locals.yo = { id: s.sub, ...yo };
+      next();
+    } catch (error) {
+      fallo(res, error, "No se pudo comprobar tu sesi\xF3n.");
+    }
+  });
+  const fallo = (res, error, mensaje) => {
+    console.error("Perfil:", error.message);
+    if (faltaTabla(error)) res.status(503).json({ error: SIN_TABLA });
+    else res.status(503).json({ error: mensaje });
+  };
+  const miId = (res) => res.locals.yo.id;
+  rutas.get("/", async (_req, res) => {
+    res.setHeader("Cache-Control", "no-store");
+    try {
+      const [fila, foto] = await Promise.all([
+        pool.query("select id, usuario, nombre, rol, creado_en, ultimo_ingreso from public.usuarios_acceso where id = $1", [miId(res)]),
+        versionFoto(miId(res))
+      ]);
+      res.json({ ...fila.rows[0], foto });
+    } catch (error) {
+      fallo(res, error, "No se pudo consultar tu perfil.");
+    }
+  });
+  rutas.post("/", async (req, res) => {
+    const nombre = normalizarNombre(req.body?.nombre);
+    const problema = errorNombre(nombre);
+    if (problema) {
+      res.status(400).json({ error: problema });
+      return;
+    }
+    try {
+      const fila = (await pool.query(
+        "update public.usuarios_acceso set nombre = $2, actualizado_en = now() where id = $1 and estado = 'activo' returning usuario, nombre, rol",
+        [miId(res), nombre]
+      )).rows[0];
+      if (!fila) {
+        res.status(401).json({ error: "Tu sesi\xF3n ya no est\xE1 activa. Vuelve a entrar." });
+        return;
+      }
+      acceso2.olvidar(miId(res));
+      abrirSesion2(res, { sub: miId(res), usuario: String(fila.usuario ?? ""), nombre: String(fila.nombre), rol: String(fila.rol) });
+      res.json({ nombre: fila.nombre });
+    } catch (error) {
+      fallo(res, error, "No se pudo guardar tu nombre. Int\xE9ntalo de nuevo.");
+    }
+  });
+  rutas.post("/foto", async (req, res) => {
+    const foto = req.body?.foto;
+    try {
+      if (foto === null) {
+        await pool.query("delete from public.usuarios_fotos where usuario_id = $1", [miId(res)]);
+        res.json({ foto: null });
+        return;
+      }
+      const base64 = typeof foto === "string" ? /^data:image\/[a-z]+;base64,([A-Za-z0-9+/]+={0,2})$/.exec(foto)?.[1] : void 0;
+      const bytes = Buffer.from(base64 ?? "", "base64");
+      const tipo = tipoFoto(bytes);
+      if (!tipo) {
+        res.status(400).json({ error: "Esa foto no se puede usar. Prueba con una imagen JPG o PNG." });
+        return;
+      }
+      if (bytes.length > FOTO_MAX) {
+        res.status(413).json({ error: "La foto pesa demasiado. Prueba con otra." });
+        return;
+      }
+      const { rows } = await pool.query(
+        `insert into public.usuarios_fotos (usuario_id, foto, tipo) values ($1, $2, $3)
+         on conflict (usuario_id) do update set foto = excluded.foto, tipo = excluded.tipo, actualizado_en = now() returning ${VERSION}`,
+        [miId(res), bytes, tipo]
+      );
+      res.json({ foto: rows[0].version });
+    } catch (error) {
+      fallo(res, error, "No se pudo guardar la foto. Int\xE9ntalo de nuevo.");
+    }
+  });
+  rutas.get("/foto/:id", async (req, res) => {
+    const id = String(req.params.id);
+    const yo = res.locals.yo;
+    if (!/^[0-9a-f-]{36}$/i.test(id)) {
+      res.sendStatus(404);
+      return;
+    }
+    if (id !== yo.id && yo.rol !== "administrador") {
+      res.sendStatus(403);
+      return;
+    }
+    try {
+      const fila = (await pool.query("select foto, tipo from public.usuarios_fotos where usuario_id = $1", [id])).rows[0];
+      if (!fila) {
+        res.sendStatus(404);
+        return;
+      }
+      res.setHeader("Content-Type", String(fila.tipo));
+      res.setHeader("X-Content-Type-Options", "nosniff");
+      res.setHeader("Cache-Control", "private, max-age=604800, immutable");
+      res.end(Buffer.from(fila.foto));
+    } catch (error) {
+      if (faltaTabla(error)) {
+        res.sendStatus(404);
+        return;
+      }
+      fallo(res, error, "No se pudo consultar la foto.");
+    }
+  });
+  return { rutas, versionFoto };
+}
 
 // src/server/usuarios.ts
+import express10 from "express";
+import { createCipheriv, createDecipheriv, hkdfSync, randomBytes, randomInt, scrypt as scryptConCallback, timingSafeEqual } from "node:crypto";
+import { promisify } from "node:util";
 var scrypt = promisify(scryptConCallback);
 var SCRYPT = { N: 16384, r: 8, p: 1, maxmem: 64 * 1024 * 1024 };
 async function cifrarClave(clave4) {
@@ -2546,8 +2718,11 @@ function crearAcceso(pool, abrirSesion2, sesion, cofre) {
       await client.query("select pg_advisory_xact_lock(hashtext($1))", ["usuarios_acceso:crear"]);
       await client.query(TABLA);
       await client.query(INDICE);
-      await client.query("alter table public.usuarios_acceso enable row level security");
-      await client.query("revoke all on public.usuarios_acceso from anon, authenticated");
+      await client.query(TABLA_FOTOS);
+      for (const tabla of ["usuarios_acceso", "usuarios_fotos"]) {
+        await client.query(`alter table public.${tabla} enable row level security`);
+        await client.query(`revoke all on public.${tabla} from anon, authenticated`);
+      }
       await client.query("commit");
     } catch (error) {
       await client.query("rollback").catch(() => void 0);
@@ -2730,7 +2905,7 @@ function crearAcceso(pool, abrirSesion2, sesion, cofre) {
       fallo(res, error, "No se pudo registrar. Int\xE9ntalo m\xE1s tarde.");
     }
   };
-  const admin = express9.Router();
+  const admin = express10.Router();
   admin.use(async (req, res, next) => {
     const s = sesion(req);
     if (!s) {
@@ -2760,10 +2935,11 @@ function crearAcceso(pool, abrirSesion2, sesion, cofre) {
   });
   admin.get("/", async (_req, res) => {
     try {
-      const { rows } = await conTabla(pool, () => pool.query(
-        `select ${COLUMNAS_PANEL} from public.usuarios_acceso order by (estado = 'pendiente') desc, creado_en desc, nombre`
-      ));
-      res.json({ usuarios: rows });
+      const [{ rows }, fotos] = await Promise.all([
+        conTabla(pool, () => pool.query(`select ${COLUMNAS_PANEL} from public.usuarios_acceso order by (estado = 'pendiente') desc, creado_en desc, nombre`)),
+        versionesFotos(pool)
+      ]);
+      res.json({ usuarios: rows.map((u) => ({ ...u, foto: fotos.get(u.id) ?? null })), puedeCambiar: esPrincipal(res.locals.admin.usuario) });
     } catch (error) {
       fallo(res, error, "No se pudieron consultar los usuarios.");
     }
@@ -2775,14 +2951,19 @@ function crearAcceso(pool, abrirSesion2, sesion, cofre) {
       return;
     }
     try {
-      const yo = (await pool.query("select clave_inicial from public.usuarios_acceso where id = $1", [res.locals.admin.sub])).rows[0];
+      const sesionAdmin = res.locals.admin;
+      const yo = (await pool.query("select clave_inicial from public.usuarios_acceso where id = $1", [sesionAdmin.sub])).rows[0];
       if (yo?.clave_inicial) {
         res.status(409).json({ error: "Para ver contrase\xF1as, primero cambia la tuya: toca tu nombre." });
         return;
       }
-      const fila = (await pool.query("select clave_visible from public.usuarios_acceso where id = $1", [id])).rows[0];
+      const fila = (await pool.query("select usuario, clave_visible from public.usuarios_acceso where id = $1", [id])).rows[0];
       if (!fila) {
         res.status(404).json({ error: "Ese usuario no existe." });
+        return;
+      }
+      if (esPrincipal(fila.usuario) && !esPrincipal(sesionAdmin.usuario)) {
+        res.status(403).json({ error: "La contrase\xF1a del administrador principal es privada." });
         return;
       }
       const clave4 = cofre.descifrar(fila.clave_visible);
@@ -2798,8 +2979,11 @@ function crearAcceso(pool, abrirSesion2, sesion, cofre) {
   admin.post("/:id", async (req, res) => {
     const id = String(req.params.id);
     const accion = String(req.body?.accion ?? "");
-    const rol = req.body?.rol;
     const yo = res.locals.admin;
+    if (!esPrincipal(yo.usuario)) {
+      res.status(403).json({ error: "Solo el administrador principal puede hacer cambios en los usuarios." });
+      return;
+    }
     if (!/^[0-9a-f-]{36}$/i.test(id)) {
       res.status(404).json({ error: "Ese usuario no existe." });
       return;
@@ -2814,7 +2998,7 @@ function crearAcceso(pool, abrirSesion2, sesion, cofre) {
         res.status(404).json({ error: "Ese usuario no existe." });
         return;
       }
-      const resultado = await aplicar(client, fila, accion, rol, yo);
+      const resultado = await aplicar(client, fila, accion, req.body ?? {}, yo);
       if ("error" in resultado) {
         await client.query("rollback");
         res.status(resultado.estado).json({ error: resultado.error });
@@ -2830,7 +3014,8 @@ function crearAcceso(pool, abrirSesion2, sesion, cofre) {
       client.release();
     }
   });
-  async function aplicar(db, u, accion, rol, yo) {
+  async function aplicar(db, u, accion, cuerpo, yo) {
+    const rol = cuerpo.rol;
     const esYo = u.id === yo.sub;
     const otrosAdmins = async () => Number((await db.query(
       "select count(*)::int as n from public.usuarios_acceso where rol = 'administrador' and estado = 'activo' and id <> $1",
@@ -2861,6 +3046,16 @@ function crearAcceso(pool, abrirSesion2, sesion, cofre) {
         if (u.estado !== "activo" && u.estado !== "inactivo") return no("Primero aprueba el registro.");
         if (rol !== "administrador" && await dejaSinAdmins()) return no("Es el \xFAnico administrador activo: nombra otro antes de quitarle el rol.");
         return { usuario: await guardar("rol = $2", [rol]) };
+      case "editar": {
+        if (esYo) return no("Tus datos se cambian en tu perfil: toca tu nombre.");
+        if (u.estado !== "activo" && u.estado !== "inactivo") return no("Primero aprueba el registro.");
+        const nombre = normalizarNombre(cuerpo.nombre), usuario = normalizarUsuario(cuerpo.usuario), estado = cuerpo.estado;
+        const problema = errorNombre(nombre) ?? errorUsuario(usuario) ?? (esRol(rol) ? null : "Elige un rol v\xE1lido.") ?? (estado === "activo" || estado === "inactivo" ? null : "Elige si la cuenta queda activa o inactiva.");
+        if (problema) return no(problema, 400);
+        if ((rol !== "administrador" || estado !== "activo") && await dejaSinAdmins()) return no("Es el \xFAnico administrador activo: nombra otro antes de quitarle el acceso.");
+        if ((await db.query("select id from public.usuarios_acceso where lower(usuario) = lower($2) and id <> $1", [u.id, usuario])).rows[0]) return no("Ese usuario ya lo tiene otra persona: elige otro.");
+        return { usuario: await guardar("nombre = $2, usuario = $3, rol = $4, estado = $5", [nombre, usuario, rol, estado]) };
+      }
       case "restablecer": {
         if (u.estado === "pendiente" || u.estado === "rechazado") return no("Primero aprueba el registro.");
         const temporal = claveTemporal();
@@ -2868,14 +3063,17 @@ function crearAcceso(pool, abrirSesion2, sesion, cofre) {
         return { usuario, temporal };
       }
       case "eliminar":
-        if (u.estado !== "pendiente" && u.estado !== "rechazado") return no("Solo se borran registros pendientes o rechazados; a un usuario aprobado se le desactiva.");
+        if (esYo) return no("No puedes eliminar tu propia cuenta.");
+        if (await dejaSinAdmins()) return no("Es el \xFAnico administrador activo: nombra otro antes de eliminarlo.");
         await db.query("delete from public.usuarios_acceso where id = $1", [u.id]);
         return { usuario: null };
       default:
         return no("Acci\xF3n desconocida.", 400);
     }
   }
-  return { login, registro, cambiarClave, admin, vigente };
+  return { login, registro, cambiarClave, admin, vigente, olvidar: (id) => {
+    vigentes.delete(id);
+  } };
 }
 
 // server.ts
@@ -2887,12 +3085,13 @@ if (variablesFaltantes.length) {
 var COOKIE = "sesion";
 var DURACION_SESION = 8 * 60 * 60 * 1e3;
 var isProd = process.env.NODE_ENV === "production";
-var app = express10();
-app.use("/api/excel", express10.json({ limit: "2mb" }));
-app.use("/api/preventas", express10.json({ limit: "20mb" }));
-app.use("/api/formularios/respuestas/reemplazar", express10.json({ limit: "5mb" }));
-app.use("/api/inventario/hojas", express10.json({ limit: "40mb" }));
-app.use(express10.json());
+var app = express11();
+app.use("/api/excel", express11.json({ limit: "2mb" }));
+app.use("/api/preventas", express11.json({ limit: "20mb" }));
+app.use("/api/formularios/respuestas/reemplazar", express11.json({ limit: "5mb" }));
+app.use("/api/inventario/hojas", express11.json({ limit: "40mb" }));
+app.use("/api/perfil/foto", express11.json({ limit: "600kb" }));
+app.use(express11.json());
 app.use(cookieParser());
 app.use("/api", (_req, res, next) => {
   if (variablesFaltantes.length) {
@@ -2925,7 +3124,7 @@ app.get("/", (req, res) => {
   }
   res.sendFile(path.join(import.meta.dirname, "public", "index.html"));
 });
-app.use(express10.static(path.join(import.meta.dirname, "public")));
+app.use(express11.static(path.join(import.meta.dirname, "public")));
 var limiteLogin = rateLimit({
   windowMs: 15 * 60 * 1e3,
   limit: 10,
@@ -2954,8 +3153,10 @@ var abrirSesion = (res, sesion) => {
   });
 };
 var acceso = crearAcceso(dbFrescura, abrirSesion, leerSesion, crearCofre(JWT_SECRET));
+var perfil = crearPerfil(dbFrescura, abrirSesion, leerSesion, acceso);
 app.post("/api/login", limiteLogin, acceso.login);
 app.post("/api/clave", acceso.cambiarClave);
+app.use("/api/perfil", perfil.rutas);
 app.post("/api/registro", limiteRegistro, acceso.registro);
 app.use("/api/usuarios", acceso.admin);
 app.post("/api/logout", (req, res) => {
@@ -2980,12 +3181,13 @@ async function sesionVigente(req, res) {
   }
 }
 app.get("/api/me", async (req, res) => {
-  const sesion = await sesionVigente(req, res);
+  const id = leerSesion(req)?.sub;
+  const [sesion, foto] = await Promise.all([sesionVigente(req, res), id ? perfil.versionFoto(id) : null]);
   if (!sesion) {
     res.status(401).json({ error: "No has iniciado sesi\xF3n." });
     return;
   }
-  res.json({ id: sesion.sub, usuario: sesion.usuario, nombre: sesion.nombre, rol: sesion.rol });
+  res.json({ id: sesion.sub, usuario: sesion.usuario, nombre: sesion.nombre, rol: sesion.rol, foto });
 });
 app.use("/api/preventas", rutasPreventas(dbFrescura, leerSesion));
 app.use("/api/formularios", rutasFormularios(dbFrescura, leerSesion));

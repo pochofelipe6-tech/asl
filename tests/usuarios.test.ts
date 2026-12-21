@@ -35,7 +35,7 @@ function baseFalsa() {
     }
     if (s.startsWith('select id, usuario, clave, estado, intentos_fallidos, bloqueado_hasta from public.usuarios_acceso where id = $1')) return { rows: filas.filter(f => f.id === params[0]) };
     if (s.startsWith('select clave_inicial from public.usuarios_acceso where id = $1')) return { rows: filas.filter(f => f.id === params[0]) };
-    if (s.startsWith('select clave_visible from public.usuarios_acceso where id = $1')) return { rows: filas.filter(f => f.id === params[0]) };
+    if (s.startsWith('select usuario, clave_visible from public.usuarios_acceso where id = $1')) return { rows: filas.filter(f => f.id === params[0]) };
     if (s.startsWith('select usuario, nombre, rol, estado from public.usuarios_acceso where id = $1')) return { rows: filas.filter(f => f.id === params[0]) };
     if (s.startsWith('insert into public.usuarios_acceso')) {
       if (filas.some(f => f.usuario.toLowerCase() === String(params[0]).toLowerCase())) return { rows: [] };
@@ -48,6 +48,9 @@ function baseFalsa() {
     if (s.startsWith("select count(*)::int as n from public.usuarios_acceso where rol = 'administrador' and estado = 'activo' and id <> $1")) {
       return { rows: [{ n: filas.filter(f => f.rol === 'administrador' && f.estado === 'activo' && f.id !== params[0]).length }] };
     }
+    if (s.startsWith('select id from public.usuarios_acceso where lower(usuario) = lower($2) and id <> $1')) return { rows: filas.filter(f => f.id !== params[0] && f.usuario.toLowerCase() === String(params[1]).toLowerCase()) };
+    // Todavía sin la tabla de fotos: el panel sigue funcionando.
+    if (s.includes('public.usuarios_fotos')) throw Object.assign(new Error('relation "public.usuarios_fotos" does not exist'), { code: '42P01' });
     if (s.startsWith('delete from public.usuarios_acceso where id = $1')) { const i = filas.findIndex(f => f.id === params[0]); if (i >= 0) filas.splice(i, 1); return { rows: [] }; }
     const actualizar = /^update public\.usuarios_acceso set (.+?) where id = \$1( returning .*)?$/.exec(s);
     if (actualizar) {
@@ -199,6 +202,21 @@ test('registro, aprobación, bloqueo por intentos, restablecer contraseña y pan
     assert.deepEqual([ana.clave_inicial, ana.debe_cambiar], [false, false]);
     assert.equal((await enviar(`/usuarios/${ana.id}`, { accion: 'rol', rol: 'usuario' }, comoAdmin)).status, 200);
 
+    // Solo el administrador principal cambia cuentas: otro administrador consulta la lista y las contraseñas, nada más.
+    const idOtro = nuevoId();
+    filas.push({ ...filas.find(f => f.id === idAdmin)!, id: idOtro, usuario: 'Otro.reg', nombre: 'Otro' });
+    const comoOtro = { 'x-sesion': JSON.stringify({ sub: idOtro, usuario: 'Andres.admin', nombre: 'Otro', rol: 'administrador' }) }; // el usuario sale de la base, no de la cookie
+    const deOtro = await (await fetch(`${base}/usuarios`, { headers: comoOtro })).json();
+    assert.deepEqual([deOtro.puedeCambiar, deOtro.usuarios.length], [false, 3]);
+    assert.equal((await (await fetch(`${base}/usuarios`, { headers: comoAdmin })).json()).puedeCambiar, true);
+    for (const accion of ['aprobar', 'rechazar', 'rol', 'restablecer', 'editar', 'desactivar', 'activar', 'eliminar']) {
+      for (const id of [ana.id, idAdmin]) assert.equal((await enviar(`/usuarios/${id}`, { accion, rol: 'usuario' }, comoOtro)).status, 403, accion);
+    }
+    assert.equal(ana.estado, 'activo');
+    assert.equal((await ver(ana.id, comoOtro)).status, 200);
+    assert.equal((await ver(idAdmin, comoOtro)).status, 403, 'la del principal es privada');
+    filas.splice(filas.findIndex(f => f.id === idOtro), 1);
+
     // Desactivar: ya no entra y su sesión deja de valer.
     assert.equal((await enviar(`/usuarios/${idAdmin}`, { accion: 'desactivar' }, comoAdmin)).status, 409, 'no a sí mismo');
     assert.equal((await enviar(`/usuarios/${idAdmin}`, { accion: 'rol', rol: 'usuario' }, comoAdmin)).status, 409, 'no se quita su propio rol');
@@ -206,7 +224,25 @@ test('registro, aprobación, bloqueo por intentos, restablecer contraseña y pan
     assert.equal(await acceso.vigente(ana.id), null, 'la sesión de Ana deja de valer');
     const inactiva = await enviar('/login', { usuario: 'ana.AV10', password: 'Nueva2026x' });
     assert.deepEqual([inactiva.status, (await inactiva.json()).error], [403, 'Tu usuario está desactivado. Contacta con el administrador.']);
-    assert.equal((await enviar(`/usuarios/${ana.id}`, { accion: 'eliminar' }, comoAdmin)).status, 409, 'a un usuario aprobado se le desactiva, no se borra');
+
+    // Editar (el lápiz): nombre, usuario, rol y estado de una vez, con las mismas reglas del registro.
+    const datosAna = { accion: 'editar', nombre: ' Ana  María Pérez ', usuario: 'Ana.av12', rol: 'usuario', estado: 'activo' };
+    const editar = async (id: string, cambio: object = {}) => { const r = await enviar(`/usuarios/${id}`, { ...datosAna, ...cambio }, comoAdmin); return [r.status, await r.json()] as const; };
+    assert.equal((await editar(ana.id, { nombre: 'x' }))[0], 400);
+    assert.equal((await editar(ana.id, { usuario: '1a' }))[0], 400);
+    assert.equal((await editar(ana.id, { rol: 'jefe' }))[0], 400);
+    assert.equal((await editar(ana.id, { estado: 'pendiente' }))[0], 400);
+    assert.deepEqual([(await editar(ana.id, { usuario: 'andres.ADMIN' }))[0], ana.usuario], [409, 'Ana.av10'], 'el usuario de otra persona no');
+    assert.equal((await editar(idAdmin))[0], 409, 'los propios se cambian en el perfil');
+    assert.equal((await editar(ana.id))[0], 200);
+    assert.deepEqual([ana.nombre, ana.usuario, ana.rol, ana.estado], ['Ana María Pérez', 'Ana.av12', 'usuario', 'activo']);
+    assert.equal((await enviar('/login', { usuario: 'ana.av12', password: 'Nueva2026x' })).status, 200, 'activa otra vez, entra con el usuario nuevo');
+
+    // Eliminar: cualquier cuenta menos la propia.
+    assert.equal((await enviar(`/usuarios/${idAdmin}`, { accion: 'eliminar' }, comoAdmin)).status, 409, 'no a sí mismo');
+    assert.equal((await enviar(`/usuarios/${ana.id}`, { accion: 'eliminar' }, comoAdmin)).status, 200);
+    assert.equal(await acceso.vigente(ana.id), null, 'su sesión deja de valer');
+    assert.equal((await enviar('/login', { usuario: 'ana.av12', password: 'Nueva2026x' })).status, 401);
 
     // Un registro rechazado se puede borrar (libera el usuario).
     await enviar('/registro', { usuario: 'Error.av10', nombre: 'Error Tipeo', password: 'Camion2026' });

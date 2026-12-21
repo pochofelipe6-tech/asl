@@ -14,9 +14,10 @@ import { rutasFormularios } from './src/server/formularios.ts';
 import { rutasSolicitudes } from './src/server/solicitudes.ts';
 import { rutasSora } from './src/server/sora.ts';
 import { rutasBajas, rutasEstibas, rutasForecast, rutasIf, rutasInventario, rutasOfe, rutasT1, rutasWip } from './src/server/t1.ts';
+import { crearPerfil } from './src/server/perfil.ts';
 import { crearAcceso, crearCofre, type SesionUsuario } from './src/server/usuarios.ts';
 
-// Se entra con cédula y contraseña (src/server/usuarios.ts); los usuarios viven en la base (SUPABASE_DB_URL).
+// Se entra con usuario y contraseña (src/server/usuarios.ts); los usuarios viven en la base (SUPABASE_DB_URL).
 const { JWT_SECRET = '', PORT = '3001' } = process.env;
 const variablesFaltantes = Object.entries({ JWT_SECRET })
   .filter(([, valor]) => !valor.trim())
@@ -40,6 +41,8 @@ app.use('/api/preventas', express.json({ limit: '20mb' }));
 app.use('/api/formularios/respuestas/reemplazar', express.json({ limit: '5mb' }));
 // Las hojas del «4. Tránsitos» de la jefa (la plantilla de una hoja grande pesa unos MB).
 app.use('/api/inventario/hojas', express.json({ limit: '40mb' }));
+// La foto de perfil llega ya recortada (unas decenas de KB).
+app.use('/api/perfil/foto', express.json({ limit: '600kb' }));
 app.use(express.json());
 app.use(cookieParser());
 app.use('/api', (_req, res, next) => {
@@ -115,11 +118,14 @@ const abrirSesion = (res: Response, sesion: Sesion) => {
   });
 };
 const acceso = crearAcceso(dbFrescura, abrirSesion, leerSesion, crearCofre(JWT_SECRET));
+const perfil = crearPerfil(dbFrescura, abrirSesion, leerSesion, acceso);
 
 // Ingreso con usuario y contraseña; registro (queda pendiente hasta que un administrador lo apruebe).
 app.post('/api/login', limiteLogin, acceso.login);
 // Cada quien cambia su contraseña, sea cual sea su rol (por eso va antes del permiso de solo administradores).
 app.post('/api/clave', acceso.cambiarClave);
+// Su perfil: ver sus datos, cambiar su nombre y poner su foto (también cualquier rol).
+app.use('/api/perfil', perfil.rutas);
 app.post('/api/registro', limiteRegistro, acceso.registro);
 // Panel de usuarios: solo administradores (el rol se confirma en la base en cada petición).
 app.use('/api/usuarios', acceso.admin);
@@ -152,12 +158,13 @@ async function sesionVigente(req: Request, res: Response): Promise<(Sesion & { r
 }
 
 app.get('/api/me', async (req, res) => {
-  const sesion = await sesionVigente(req, res);
+  const id = leerSesion(req)?.sub;
+  const [sesion, foto] = await Promise.all([sesionVigente(req, res), id ? perfil.versionFoto(id) : null]);
   if (!sesion) {
     res.status(401).json({ error: 'No has iniciado sesión.' });
     return;
   }
-  res.json({ id: sesion.sub, usuario: sesion.usuario, nombre: sesion.nombre, rol: sesion.rol });
+  res.json({ id: sesion.sub, usuario: sesion.usuario, nombre: sesion.nombre, rol: sesion.rol, foto });
 });
 app.use('/api/preventas', rutasPreventas(dbFrescura, leerSesion));
 app.use('/api/formularios', rutasFormularios(dbFrescura, leerSesion));

@@ -4,14 +4,17 @@ import type pg from 'pg';
 import { createCipheriv, createDecipheriv, hkdfSync, randomBytes, randomInt, scrypt as scryptConCallback, timingSafeEqual } from 'node:crypto';
 import { promisify } from 'node:util';
 import {
-  errorClave, errorNombre, errorUsuario, esRol, normalizarNombre, normalizarUsuario,
+  errorClave, errorNombre, errorUsuario, esPrincipal, esRol, normalizarNombre, normalizarUsuario,
   type Estado, type Rol, type UsuarioPanel,
 } from '../shared/usuarios.ts';
+import { TABLA_FOTOS, versionesFotos } from './perfil.ts';
 
 // Acceso con usuario y contraseña (hasta diciembre de 2026 se entraba con la cédula).
 // - Cada persona se registra con su usuario, su nombre y la contraseña que elija: queda "pendiente".
-// - Un administrador la aprueba (y le da un rol), la rechaza, la desactiva o le restablece la contraseña.
-// - Ya adentro, cada quien cambia su contraseña tocando su nombre (POST /api/clave).
+// - El administrador principal la aprueba (y le da un rol) o la rechaza; después puede editarla (nombre, usuario, rol,
+//   activa o inactiva), restablecerle la contraseña o eliminarla.
+// - Ya adentro, cada quien toca su nombre para ver su perfil, cambiar su nombre y su foto (src/server/perfil.ts) y
+//   cambiar su contraseña (POST /api/clave).
 // - Para entrar se compara contra un hash scrypt (sal propia por usuario). Además se guarda una copia que los
 //   administradores pueden consultar en el panel (así lo pidió la operación): va cifrada con AES-256-GCM y una llave que
 //   no está en la base (sale de JWT_SECRET). Quien pone su contraseña ve el aviso (AVISO_CLAVE). Las contraseñas de
@@ -110,8 +113,11 @@ export function crearAcceso(pool: pg.Pool | null, abrirSesion: (res: Response, s
       await client.query('select pg_advisory_xact_lock(hashtext($1))', ['usuarios_acceso:crear']);
       await client.query(TABLA);
       await client.query(INDICE);
-      await client.query('alter table public.usuarios_acceso enable row level security');
-      await client.query('revoke all on public.usuarios_acceso from anon, authenticated');
+      await client.query(TABLA_FOTOS);
+      for (const tabla of ['usuarios_acceso', 'usuarios_fotos']) {
+        await client.query(`alter table public.${tabla} enable row level security`);
+        await client.query(`revoke all on public.${tabla} from anon, authenticated`);
+      }
       await client.query('commit');
     } catch (error) {
       await client.query('rollback').catch(() => undefined);
@@ -248,6 +254,7 @@ export function crearAcceso(pool: pg.Pool | null, abrirSesion: (res: Response, s
   };
 
   // ---------- Panel de administración: /api/usuarios ----------
+  // Cualquier administrador lo consulta; solo el principal (ADMIN_PRINCIPAL) cambia cuentas.
   const admin = express.Router();
   admin.use(async (req, res, next) => {
     const s = sesion(req);
@@ -266,9 +273,11 @@ export function crearAcceso(pool: pg.Pool | null, abrirSesion: (res: Response, s
 
   admin.get('/', async (_req, res) => {
     try {
-      const { rows } = await conTabla(pool!, () => pool!.query(
-        `select ${COLUMNAS_PANEL} from public.usuarios_acceso order by (estado = 'pendiente') desc, creado_en desc, nombre`));
-      res.json({ usuarios: rows as UsuarioPanel[] });
+      const [{ rows }, fotos] = await Promise.all([
+        conTabla(pool!, () => pool!.query(`select ${COLUMNAS_PANEL} from public.usuarios_acceso order by (estado = 'pendiente') desc, creado_en desc, nombre`)),
+        versionesFotos(pool!),
+      ]);
+      res.json({ usuarios: (rows as UsuarioPanel[]).map(u => ({ ...u, foto: fotos.get(u.id) ?? null })), puedeCambiar: esPrincipal((res.locals.admin as SesionUsuario).usuario) });
     } catch (error) { fallo(res, error, 'No se pudieron consultar los usuarios.'); }
   });
 
@@ -278,10 +287,12 @@ export function crearAcceso(pool: pg.Pool | null, abrirSesion: (res: Response, s
     if (!/^[0-9a-f-]{36}$/i.test(id)) { res.status(404).json({ error: 'Ese usuario no existe.' }); return; }
     try {
       // Las contraseñas de los demás solo las ve un administrador que ya puso la suya: la asignada es fácil de adivinar.
-      const yo = (await pool!.query('select clave_inicial from public.usuarios_acceso where id = $1', [(res.locals.admin as SesionUsuario).sub])).rows[0];
+      const sesionAdmin = res.locals.admin as SesionUsuario;
+      const yo = (await pool!.query('select clave_inicial from public.usuarios_acceso where id = $1', [sesionAdmin.sub])).rows[0];
       if (yo?.clave_inicial) { res.status(409).json({ error: 'Para ver contraseñas, primero cambia la tuya: toca tu nombre.' }); return; }
-      const fila = (await pool!.query('select clave_visible from public.usuarios_acceso where id = $1', [id])).rows[0];
+      const fila = (await pool!.query('select usuario, clave_visible from public.usuarios_acceso where id = $1', [id])).rows[0];
       if (!fila) { res.status(404).json({ error: 'Ese usuario no existe.' }); return; }
+      if (esPrincipal(fila.usuario) && !esPrincipal(sesionAdmin.usuario)) { res.status(403).json({ error: 'La contraseña del administrador principal es privada.' }); return; }
       const clave = cofre.descifrar(fila.clave_visible);
       if (clave === null) { res.status(409).json({ error: 'Esta contraseña no se puede mostrar. Restablécela para darle una nueva.' }); return; }
       res.json({ clave });
@@ -291,8 +302,8 @@ export function crearAcceso(pool: pg.Pool | null, abrirSesion: (res: Response, s
   admin.post('/:id', async (req, res) => {
     const id = String(req.params.id);
     const accion = String(req.body?.accion ?? '');
-    const rol = req.body?.rol;
     const yo = res.locals.admin as SesionUsuario;
+    if (!esPrincipal(yo.usuario)) { res.status(403).json({ error: 'Solo el administrador principal puede hacer cambios en los usuarios.' }); return; }
     if (!/^[0-9a-f-]{36}$/i.test(id)) { res.status(404).json({ error: 'Ese usuario no existe.' }); return; }
     const client = await pool!.connect();
     try {
@@ -301,7 +312,7 @@ export function crearAcceso(pool: pg.Pool | null, abrirSesion: (res: Response, s
       await client.query('select pg_advisory_xact_lock(hashtext($1))', ['usuarios_acceso:cambios']);
       const fila = (await client.query(`select ${COLUMNAS_PANEL} from public.usuarios_acceso where id = $1 for update`, [id])).rows[0] as UsuarioPanel | undefined;
       if (!fila) { await client.query('rollback'); res.status(404).json({ error: 'Ese usuario no existe.' }); return; }
-      const resultado = await aplicar(client, fila, accion, rol, yo);
+      const resultado = await aplicar(client, fila, accion, req.body ?? {}, yo);
       if ('error' in resultado) { await client.query('rollback'); res.status(resultado.estado).json({ error: resultado.error }); return; }
       await client.query('commit');
       vigentes.delete(id);
@@ -313,7 +324,8 @@ export function crearAcceso(pool: pg.Pool | null, abrirSesion: (res: Response, s
   });
 
   type Resultado = { usuario: UsuarioPanel | null; temporal?: string } | { error: string; estado: number };
-  async function aplicar(db: Consulta, u: UsuarioPanel, accion: string, rol: unknown, yo: SesionUsuario): Promise<Resultado> {
+  async function aplicar(db: Consulta, u: UsuarioPanel, accion: string, cuerpo: Record<string, unknown>, yo: SesionUsuario): Promise<Resultado> {
+    const rol = cuerpo.rol;
     const esYo = u.id === yo.sub;
     const otrosAdmins = async () => Number((await db.query(
       "select count(*)::int as n from public.usuarios_acceso where rol = 'administrador' and estado = 'activo' and id <> $1", [u.id])).rows[0].n);
@@ -344,6 +356,17 @@ export function crearAcceso(pool: pg.Pool | null, abrirSesion: (res: Response, s
         if (u.estado !== 'activo' && u.estado !== 'inactivo') return no('Primero aprueba el registro.');
         if (rol !== 'administrador' && (await dejaSinAdmins())) return no('Es el único administrador activo: nombra otro antes de quitarle el rol.');
         return { usuario: await guardar('rol = $2', [rol]) };
+      case 'editar': {
+        if (esYo) return no('Tus datos se cambian en tu perfil: toca tu nombre.');
+        if (u.estado !== 'activo' && u.estado !== 'inactivo') return no('Primero aprueba el registro.');
+        const nombre = normalizarNombre(cuerpo.nombre), usuario = normalizarUsuario(cuerpo.usuario), estado = cuerpo.estado;
+        const problema = errorNombre(nombre) ?? errorUsuario(usuario) ?? (esRol(rol) ? null : 'Elige un rol válido.')
+          ?? (estado === 'activo' || estado === 'inactivo' ? null : 'Elige si la cuenta queda activa o inactiva.');
+        if (problema) return no(problema, 400);
+        if ((rol !== 'administrador' || estado !== 'activo') && (await dejaSinAdmins())) return no('Es el único administrador activo: nombra otro antes de quitarle el acceso.');
+        if ((await db.query('select id from public.usuarios_acceso where lower(usuario) = lower($2) and id <> $1', [u.id, usuario])).rows[0]) return no('Ese usuario ya lo tiene otra persona: elige otro.');
+        return { usuario: await guardar('nombre = $2, usuario = $3, rol = $4, estado = $5', [nombre, usuario, rol, estado]) };
+      }
       case 'restablecer': {
         if (u.estado === 'pendiente' || u.estado === 'rechazado') return no('Primero aprueba el registro.');
         const temporal = claveTemporal();
@@ -351,7 +374,8 @@ export function crearAcceso(pool: pg.Pool | null, abrirSesion: (res: Response, s
         return { usuario, temporal };
       }
       case 'eliminar':
-        if (u.estado !== 'pendiente' && u.estado !== 'rechazado') return no('Solo se borran registros pendientes o rechazados; a un usuario aprobado se le desactiva.');
+        if (esYo) return no('No puedes eliminar tu propia cuenta.');
+        if (await dejaSinAdmins()) return no('Es el único administrador activo: nombra otro antes de eliminarlo.');
         await db.query('delete from public.usuarios_acceso where id = $1', [u.id]);
         return { usuario: null };
       default:
@@ -359,5 +383,5 @@ export function crearAcceso(pool: pg.Pool | null, abrirSesion: (res: Response, s
     }
   }
 
-  return { login, registro, cambiarClave, admin, vigente };
+  return { login, registro, cambiarClave, admin, vigente, olvidar: (id: string) => { vigentes.delete(id); } };
 }
