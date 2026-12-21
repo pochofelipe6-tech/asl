@@ -194,7 +194,7 @@ html:not([data-tema="claro"]) .cd-pen-estado[data-tipo="aviso"]{color:#ffd100}
 .lb-caja{display:grid;gap:14px}
 .lb-sub{margin:2px 0 0;color:var(--t1-suave);font-size:13px;font-weight:600}
 .lb-barra{display:flex;flex-wrap:wrap;align-items:center;gap:10px}
-.lb-barra:empty{display:none}
+.lb-barra:empty,.lb-pestanas:empty{display:none!important}
 .lb-agregar{display:inline-flex;flex-wrap:wrap;align-items:center;gap:8px}
 .lb-agregar input,.lb-ocultas{height:44px;padding:0 18px;border:1px solid var(--cd-pildora-borde);border-radius:999px;background:var(--cd-pildora);color:var(--cd-pildora-texto);font:inherit;font-size:14px;font-weight:600;box-shadow:var(--cd-sombra-suave)}
 .lb-agregar input{width:140px}

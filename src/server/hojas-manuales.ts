@@ -13,6 +13,10 @@ const HISTORIAL = 30;
 
 interface UsuarioSesion { sub: string; nombre: string }
 
+/** Una hoja guardada como JSON. Los datos ya son JSON: se pegan sin volver a leerlos. */
+const hojaJson = (r: { id: string; version: number | string; usuario_nombre: string; actualizado_en: Date; datos: string }) =>
+  `{"id":${JSON.stringify(r.id)},"version":${Number(r.version)},"usuario_nombre":${JSON.stringify(r.usuario_nombre)},"actualizado_en":${JSON.stringify(r.actualizado_en)},"datos":${r.datos}}`;
+
 /** Rutas bajo /api/inventario/hojas. La sesión y el control de origen ya los revisa el router de Inventario. */
 export function rutasHojasManuales(pool: pg.Pool | null, sesion: (req: Request) => UsuarioSesion | null) {
   const router = express.Router();
@@ -49,20 +53,41 @@ export function rutasHojasManuales(pool: pg.Pool | null, sesion: (req: Request) 
     } finally { client.release(); }
   })());
 
-  /** Varias hojas de una vez (las que empiezan por «prefijo»), con sus datos tal cual están guardados. */
+  /**
+   * Varias hojas de una vez (las que empiezan por «prefijo»), con sus datos tal cual están guardados. Con «lista=1», solo
+   * cuáles hay y su versión: el libro completo pesa unos 7 MB y la página trae una por una las que no tenga.
+   */
   router.get('/', async (req, res) => {
     if (!pool) { sinBase(res); return; }
     const prefijo = typeof req.query.prefijo === 'string' ? req.query.prefijo : '';
     if (!ID.test(prefijo)) { res.status(400).json({ error: 'Falta el prefijo de las hojas.' }); return; }
     try {
       await crear(pool);
+      if (req.query.lista === '1') {
+        const { rows } = await pool.query(
+          `select id, version, usuario_nombre, actualizado_en from public.t1_hojas_manuales where starts_with(id, $1) order by id`, [prefijo]);
+        res.json({ hojas: rows.map(r => ({ ...r, version: Number(r.version) })) });
+        return;
+      }
       const { rows } = await pool.query(
         `select id, version, usuario_nombre, actualizado_en, datos::text as datos from public.t1_hojas_manuales
           where starts_with(id, $1) order by id`, [prefijo]);
-      // Los datos ya son JSON: se pegan sin volver a leerlos.
-      const partes = rows.map(r => `{"id":${JSON.stringify(r.id)},"version":${Number(r.version)},"usuario_nombre":${JSON.stringify(r.usuario_nombre)},"actualizado_en":${JSON.stringify(r.actualizado_en)},"datos":${r.datos}}`);
-      res.type('application/json').send(`{"hojas":[${partes.join(',')}]}`);
+      res.type('application/json').send(`{"hojas":[${rows.map(hojaJson).join(',')}]}`);
     } catch (error) { fallo(res, error, 'No se pudieron consultar las hojas. Reintenta en un momento.'); }
+  });
+
+  /** Una hoja con sus datos tal cual están guardados. */
+  router.get('/:id', async (req, res) => {
+    if (!pool) { sinBase(res); return; }
+    const id = String(req.params.id);
+    if (!ID.test(id)) { res.status(400).json({ error: 'El nombre de la hoja no es válido.' }); return; }
+    try {
+      await crear(pool);
+      const { rows } = await pool.query(
+        `select id, version, usuario_nombre, actualizado_en, datos::text as datos from public.t1_hojas_manuales where id = $1`, [id]);
+      if (!rows[0]) { res.status(404).json({ error: 'Esa hoja no está guardada.' }); return; }
+      res.type('application/json').send(hojaJson(rows[0]));
+    } catch (error) { fallo(res, error, 'No se pudo consultar la hoja. Reintenta en un momento.'); }
   });
 
   /** Guarda una hoja. Cuerpo: { version: la que se editó (0 si es nueva), datos }. */

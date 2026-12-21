@@ -27,7 +27,7 @@ import { letraColumna } from './hoja-excel';
 import { hojasBaseDatos } from '../shared/base-datos';
 import type { FilaBaseDatos, TablaBaseDatos } from '../shared/base-datos';
 import { formatoExcel } from '../shared/formato-excel';
-import { alCambiarViajes, asegurarViajes, pintarViajes } from './carga-viajes';
+import { alCambiarViajes, asegurarViajes, cargandoLibro, pintarViajes } from './carga-viajes';
 import { alCambiarPendientes, asegurarPendientes, pedirPendientes, pendientesConocidos, pintarPendientes } from './sku-pendientes';
 
 type Vista = 'zexi' | 'transitos' | 'unidades' | 'base' | 'viajes' | 'pendientes';
@@ -170,6 +170,7 @@ async function mostrar(v: Datos) {
   document.body.classList.add('t1-cargando');
   resumen.dataset.tipo = '';
   resumen.textContent = 'Cargando…';
+  if (v === 'viajes') cargandoLibro('Cargando…');
   try {
     const hay = await asegurar(v);
     if (vista !== v) return;
@@ -195,6 +196,7 @@ async function mostrar(v: Datos) {
     resumen.dataset.tipo = 'error';
     resumen.textContent = error instanceof TypeError ? SIN_CONEXION : (error as Error).message;
     filtrosPanel.hidden = false;
+    if (v === 'viajes') cargandoLibro('');
   } finally {
     document.body.classList.remove('t1-cargando');
   }
@@ -675,7 +677,7 @@ function pintarBase() {
 let esperaBase = 0;
 porId('cdBdBuscar').addEventListener('input', () => { clearTimeout(esperaBase); esperaBase = window.setTimeout(pintar, 180); });
 
-alCambiarViajes(() => { if (vista === 'viajes') pintar(); });
+alCambiarViajes(() => { if (vista === 'viajes') pintar(); }, () => { if (vista === 'viajes') void mostrar('viajes'); });
 
 // SKU pendientes: la pestaña lleva cuántos hay (se trae al abrir la página y cada vez que cambia la lista).
 const cuentaPendientes = porId('cdPenCuenta');
