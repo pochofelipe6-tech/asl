@@ -146,7 +146,7 @@ export function pintarViajes(resumen: HTMLElement) {
   };
   const compuesta = componerHoja(l.libro.datos, plantilla, datosDia, n => l.hojas.get(n)?.datos);
   resumen.dataset.tipo = '';
-  avisar(dia ? '' : 'Aún no hay ningún Tran guardado viaje por viaje: sube el Tran de SAP con la tarjeta ZLTIC. Se ve el libro tal como lo subió su jefa.');
+  avisar(dia ? '' : 'Aún no hay ningún Tran guardado viaje por viaje: sube el Tran de SAP con la tarjeta Tránsito. Se ve el libro tal como se subió.');
   pintarBarra(l, barra, compuesta, dia);
   const nombreHoja = hojaActiva;
   const registrosDia = datosDia.registros;
@@ -262,7 +262,7 @@ function bloqueo(c: HojaCompuesta, plantilla: HojaLibro, dia: Dia | null, x: Cel
     return 'es una fila del Tran de SAP del día (la app la arma; las columnas Q a AR son sus fórmulas).';
   }
   if (plantilla.formulas[`${x.f},${x.c}`]) return 'es una fórmula con la fecha del día.';
-  if (plantilla.nombre === 'DATA' && x.f >= 1) return 'en DATA se editan los viajes que ella mantiene (arriba) o se pegan filas de su DATA.';
+  if (plantilla.nombre === 'DATA' && x.f >= 1) return 'en DATA se editan los viajes mantenidos a mano (arriba) o se pegan filas de la hoja DATA.';
   return null;
 }
 
@@ -384,9 +384,9 @@ async function guardarMantenidos(l: Libro, dia: Dia, lista: Viaje[]) {
     if (dias.length) {
       const ultimo = Math.max(...dias);
       const z = transitosDelDia(ultimo, datos.porDia.get(ultimo) ?? [], lista).zltic;
-      await subirCarga('zltic', `ZLTIC del ${fecha(ultimo)} con los viajes que se mantienen`, columnasTablaJefa({ tipo: 'zltic', dia: z.map(() => ultimo), clave: z.map(x => x.clave), valor: z.map(x => x.valor), repetidas: 0, descartadas: 0, enCero: 0, conTitulos: true }, new Set([ultimo])));
+      await subirCarga('zltic', `Tránsito del ${fecha(ultimo)} con los viajes que se mantienen`, columnasTablaJefa({ tipo: 'zltic', dia: z.map(() => ultimo), clave: z.map(x => x.clave), valor: z.map(x => x.valor), repetidas: 0, descartadas: 0, enCero: 0, conTitulos: true }, new Set([ultimo])));
       const suman = lista.filter(v => entraPorMes(v.salida, ultimo)).length;
-      aviso = `Guardado. ZLTIC del ${fecha(ultimo)}: ${hl(z.reduce((a, x) => a + x.valor, 0))} HL (${plural(suman, 'fila mantenida suma', 'filas mantenidas suman')}).`;
+      aviso = `Guardado. Tránsito del ${fecha(ultimo)}: ${hl(z.reduce((a, x) => a + x.valor, 0))} HL (${plural(suman, 'fila mantenida suma', 'filas mantenidas suman')}).`;
     } else aviso = 'Guardado.';
     datos.version = `${datos.version}*`;
     cacheDia = null;
@@ -475,7 +475,7 @@ function formularioViaje(l: Libro, dia: Dia): HTMLElement {
   const material = crear('input'); material.placeholder = 'Material'; material.required = true; material.inputMode = 'numeric'; material.setAttribute('aria-label', 'Material');
   const boton = botonApp('Agregar viaje', ICO.agregar, true);
   boton.type = 'submit';
-  boton.title = 'Agrega un viaje a los que ella mantiene arriba en DATA; lo demás se escribe en su fila (B a P). También se pueden pegar filas de su DATA (desde la columna A).';
+  boton.title = 'Agrega un viaje a los mantenidos a mano, arriba en DATA; lo demás se escribe en su fila (B a P). También se pueden pegar filas de la hoja DATA (desde la columna A).';
   caja.append(entrega, material, boton);
   caja.addEventListener('submit', ev => {
     ev.preventDefault();

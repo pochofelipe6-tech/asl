@@ -7,9 +7,9 @@ import * as XLSX from 'xlsx';
 import { porId } from './dom';
 import {
   calcularT1, diaDeIso, diaReporteEspera, fechaDeDia, filasAtct, filasEspera, horasATexto, isoDeDia, opcionesT1,
-  DIAS_SEMANA, MESES, UMBRAL_EXCLUSION_ATENCION, UMBRAL_EXCLUSION_ESPERA,
+  CDS_APP, DIAS_SEMANA, MESES, UMBRAL_EXCLUSION_ATENCION, UMBRAL_EXCLUSION_ESPERA,
 } from '../shared/t1';
-import type { ColumnasAtct, ColumnasEspera, DatosT1, FilaAtct, FilaEspera, FiltrosT1, Mapa, OpcionesT1, ResultadoT1, TipoCarga, Turno } from '../shared/t1';
+import type { ColumnasAtct, ColumnasEspera, DatosT1, FilaAtct, FilaEspera, FiltrosT1, Mapa, OpcionesT1, ResultadoT1, TipoCarga, Turno, UbicacionExcluida } from '../shared/t1';
 import type { RespuestaWorkerT1 } from './t1-worker';
 
 const SVG = 'http://www.w3.org/2000/svg';
@@ -1649,10 +1649,13 @@ function leerEnSegundoPlano(file: File): Promise<RespuestaWorkerT1> {
 
 type Leido = { archivo: File; lectura: RespuestaWorkerT1 & { tipo: TipoCarga; gzip: ArrayBuffer } };
 
+/** «24 CD que la app no maneja (6.894 filas)». */
+const textoExcluidas = (x: readonly UbicacionExcluida[]) => `${cifra(x.length)} CD que la app no maneja (${plural(x.reduce((s, u) => s + u.filas, 0), 'fila', 'filas')})`;
+
 /**
- * Ventana antes de guardar: por cada archivo, su rango de fechas y lo que trae por mes, junto a lo que hay guardado
- * hoy en esos meses, con el aviso de que eso se borra (cada reporte reemplaza su mes completo). Resuelve true si se
- * confirma.
+ * Ventana antes de guardar (sale siempre): por cada archivo, su rango de fechas, lo que se guarda de cada CD, los CD
+ * que quedan excluidos por no ser de la app y lo que trae por mes, junto a lo que hay guardado hoy en esos meses, con
+ * el aviso de que eso se borra (cada reporte reemplaza su mes completo). Resuelve true si se confirma.
  */
 function confirmarSubida(leidos: Leido[]): Promise<boolean> {
   const dialogo = porId<HTMLDialogElement>('t1Confirmar');
@@ -1672,11 +1675,31 @@ function confirmarSubida(leidos: Leido[]): Promise<boolean> {
     const rango = crear('p', 't1-confirmar-rango');
     rango.append(crear('strong', undefined, lectura.desde != null && lectura.hasta != null ? `Del ${fecha(lectura.desde)} al ${fecha(lectura.hasta)}` : 'Sin fechas'),
       ` · ${plural(lectura.filas ?? 0, 'fila', 'filas')} · ${plural((lectura.meses ?? []).reduce((s, m) => s + m.dias, 0), 'día con datos', 'días con datos')}`);
+    // Lo que se va a guardar de cada CD y, si el archivo trae otros CD, cuáles quedan por fuera.
+    const cds = lectura.cds ?? [], excluidas = lectura.excluidas ?? [];
+    const tablaCds = crear('table', 't1-confirmar-tabla t1-confirmar-cds');
+    tablaCds.createCaption().textContent = `Lo que se guarda de cada CD (${cds.length} de los ${CDS_APP.length} de la app)`;
+    const cabCds = tablaCds.createTHead().insertRow();
+    for (const [x, num] of [['CD', false], ['Filas', true], ['Placas', true], ['Días', true], ['Fechas', false]] as const) { const th = crear('th', num ? 't1-num' : undefined, x); th.scope = 'col'; cabCds.append(th); }
+    const cuerpoCds = tablaCds.createTBody();
+    for (const x of cds) {
+      const tr = cuerpoCds.insertRow();
+      const th = crear('th', undefined, x.cd);
+      th.scope = 'row';
+      tr.append(th, crear('td', 't1-num', cifra(x.filas)), crear('td', 't1-num', cifra(x.placas)), crear('td', 't1-num', cifra(x.dias)),
+        crear('td', undefined, x.desde === x.hasta ? fecha(x.desde) : `${fecha(x.desde)} al ${fecha(x.hasta)}`));
+    }
+    const sinDatos = CDS_APP.filter(cd => !cds.some(x => x.cd === cd));
+    const fuera = crear('div', 't1-confirmar-fuera');
+    if (excluidas.length) {
+      const lista = crear('ul');
+      lista.append(...excluidas.map(x => { const li = crear('li', undefined, x.ubicacion); li.append(crear('small', undefined, cifra(x.filas))); return li; }));
+      fuera.append(crear('strong', undefined, `${excluidas.length === 1 ? 'Queda excluido' : 'Quedan excluidos'} ${textoExcluidas(excluidas)}`), crear('p', undefined, excluidas.length === 1 ? 'La información de este CD no se guarda:' : 'La información de estos CD no se guarda:'), lista);
+    }
     const tabla = crear('table', 't1-confirmar-tabla');
-    tabla.createCaption().textContent = `Lo que trae ${archivo.name} y lo que hay guardado`;
-    tabla.caption!.className = 'cc-oculto';
+    tabla.createCaption().textContent = 'Por mes: lo que se guarda y lo que se borra';
     const cab = tabla.createTHead().insertRow();
-    for (const x of ['Mes', 'Este archivo trae', 'Hoy hay guardado (se borra)']) { const th = crear('th', undefined, x); th.scope = 'col'; cab.append(th); }
+    for (const x of ['Mes', 'Se guarda', 'Hoy hay guardado (se borra)']) { const th = crear('th', undefined, x); th.scope = 'col'; cab.append(th); }
     const cuerpoTabla = tabla.createTBody();
     for (const m of lectura.meses ?? []) {
       const tr = cuerpoTabla.insertRow();
@@ -1688,7 +1711,9 @@ function confirmarSubida(leidos: Leido[]): Promise<boolean> {
         crear('td', undefined, `del ${fecha(m.desde)} al ${fecha(m.hasta)} · ${plural(m.dias, 'día', 'días')} · ${plural(m.filas, 'fila', 'filas')}`),
         crear('td', ya ? 't1-confirmar-borra' : 't1-confirmar-nada', ya ? `del ${fecha(ya.desde)} al ${fecha(ya.hasta)} · ${plural(ya.dias, 'día', 'días')} · ${plural(ya.filas, 'fila', 'filas')}` : 'Nada guardado'));
     }
-    caja.append(titulo, rango, tabla);
+    caja.append(titulo, rango, ...(excluidas.length ? [fuera] : []), tablaCds);
+    if (sinDatos.length) caja.append(crear('p', 't1-confirmar-nota', `Este archivo no trae información de ${sinDatos.join(', ')}.`));
+    caja.append(tabla);
     const omitidas = lectura.omitidas?.length ?? 0;
     if (omitidas) caja.append(crear('p', 't1-confirmar-nota', `${omitidas >= 50 ? '50 o más filas' : plural(omitidas, 'fila', 'filas')} sin fecha o tiempo válido no se ${omitidas === 1 ? 'guarda' : 'guardan'} (fila ${lectura.omitidas![0].fila}: ${lectura.omitidas![0].motivo.toLowerCase()}).`));
     return caja;
@@ -1699,7 +1724,7 @@ function confirmarSubida(leidos: Leido[]): Promise<boolean> {
   aviso.append(crear('strong', undefined, 'Si subes estos datos, se borran los datos anteriores de esos meses.'),
     crear('span', undefined, ` Cada reporte reemplaza su mes completo: de ${meses.join(', ')} queda solo lo de ${leidos.length === 1 ? 'este archivo' : 'estos archivos'}${seBorra ? ` (se borran ${plural(seBorra, 'fila guardada', 'filas guardadas')})` : ''}. Los demás meses no se tocan.`));
   cuerpo.replaceChildren(aviso, ...bloques);
-  porId('t1ConfirmarDetalle').textContent = leidos.length === 1 ? 'Confirma el archivo antes de guardarlo.' : `Confirma los ${leidos.length} archivos antes de guardarlos.`;
+  porId('t1ConfirmarDetalle').textContent = `Esto es lo que se va a guardar de cada CD${leidos.length === 1 ? '' : ` en los ${leidos.length} archivos`}. Solo se admiten los ${CDS_APP.length} CD de la app.`;
   return new Promise(resolver => {
     const cerrar = (ok: boolean) => { dialogo.close(); resolver(ok); };
     porId('t1ConfirmarGuardar').onclick = () => cerrar(true);
@@ -1707,6 +1732,7 @@ function confirmarSubida(leidos: Leido[]): Promise<boolean> {
     porId('t1ConfirmarX').onclick = () => cerrar(false);
     dialogo.oncancel = e => { e.preventDefault(); cerrar(false); };
     dialogo.showModal();
+    cuerpo.scrollTop = 0;
     porId<HTMLButtonElement>('t1ConfirmarCancelar').focus();
   });
 }
@@ -1741,7 +1767,8 @@ async function subir(archivos: File[]) {
       if (!respuesta.ok) { problema = `${archivo.name}: ${cuerpo.error || 'no se pudo guardar.'}`; break; }
       const omitidas = lectura.omitidas?.length ?? 0;
       listos.push(`${NOMBRE_TIPO[lectura.tipo]} (${archivo.name}): ${plural(lectura.filas ?? 0, 'fila', 'filas')}${lectura.desde != null && lectura.hasta != null ? `, del ${fecha(lectura.desde)} al ${fecha(lectura.hasta)}` : ''}`
-        + (omitidas ? ` · ${omitidas >= 50 ? '50 o más filas' : plural(omitidas, 'fila', 'filas')} sin fecha o tiempo válido se ${omitidas === 1 ? 'omitió' : 'omitieron'} (fila ${lectura.omitidas![0].fila}: ${lectura.omitidas![0].motivo.toLowerCase()})` : ''));
+        + (omitidas ? ` · ${omitidas >= 50 ? '50 o más filas' : plural(omitidas, 'fila', 'filas')} sin fecha o tiempo válido se ${omitidas === 1 ? 'omitió' : 'omitieron'} (fila ${lectura.omitidas![0].fila}: ${lectura.omitidas![0].motivo.toLowerCase()})` : '')
+        + (lectura.excluidas?.length ? ` · se ${lectura.excluidas.length === 1 ? 'excluyó' : 'excluyeron'} ${textoExcluidas(lectura.excluidas)}` : ''));
     }
     if (listos.length) {
       avance('Listo. Actualizando la página con los datos nuevos…');

@@ -506,11 +506,11 @@ dt.t1-tip-total,dt.t1-tip-total+dd{padding-top:5px;border-top:1px solid var(--t1
 
 /* Ventana antes de subir: lo que trae cada archivo por mes, lo guardado que se borra y el aviso. */
 .t1-confirmar{width:min(760px,calc(100vw - 32px))}
-.t1-confirmar-marco{display:grid;max-height:calc(100vh - 48px)}
-.t1-confirmar-cuerpo{display:grid;gap:14px;overflow:auto}
+.t1-confirmar-marco{display:flex;flex-direction:column;max-height:calc(100vh - 40px)}
+.fm-dialogo-cuerpo.t1-confirmar-cuerpo{display:grid;align-content:start;gap:16px;padding:16px 28px 8px}
 .t1-confirmar-aviso{padding:12px 14px;border:1px solid #f3a6a6;border-radius:12px;background:#fdecec;color:#7a1010;font-size:14px;line-height:1.45}
 html:not([data-tema="claro"]) .t1-confirmar-aviso{border-color:#7a2a2a;background:#3a1717;color:#ffd5d5}
-.t1-confirmar-archivo{display:grid;gap:6px}
+.t1-confirmar-archivo{display:grid;gap:8px}
 .t1-confirmar-archivo h3{margin:0;font-size:15px;font-weight:900}
 .t1-confirmar-rango{margin:0;font-size:14px}
 .t1-confirmar-tabla{width:100%;border-collapse:collapse;font-size:13px}
@@ -520,6 +520,27 @@ html:not([data-tema="claro"]) .t1-confirmar-aviso{border-color:#7a2a2a;backgroun
 html:not([data-tema="claro"]) .t1-confirmar-borra{color:#ff9b8f}
 .t1-confirmar-nada{color:var(--t1-suave,#666)}
 .t1-confirmar-nota{margin:0;color:var(--t1-suave,#666);font-size:12.5px}
+.t1-confirmar-tabla caption{padding:6px 0 4px;text-align:left;font-size:13.5px;font-weight:800}
+.t1-confirmar-tabla .t1-num{text-align:right;font-variant-numeric:tabular-nums}
+.t1-confirmar-cds :is(th,td){padding-block:4px}
+/* Los CD que la app no maneja: no se guardan. */
+.t1-confirmar-fuera{padding:10px 12px;border:1px solid #f0c36d;border-radius:12px;background:#fff6e0;color:#6b4400;font-size:13.5px;line-height:1.4}
+.t1-confirmar-fuera p{margin:2px 0 8px}
+.t1-confirmar-fuera ul{display:flex;flex-wrap:wrap;gap:6px;margin:0;padding:0;list-style:none}
+.t1-confirmar-fuera li{display:inline-flex;gap:6px;align-items:baseline;padding:3px 9px;border-radius:999px;background:#ffe3a3;font-size:12px;font-weight:700}
+.t1-confirmar-fuera small{font-size:11px;font-weight:600;opacity:.8}
+html:not([data-tema="claro"]) .t1-confirmar-fuera{border-color:#7a5a1a;background:#33270c;color:#ffe2a0}
+html:not([data-tema="claro"]) .t1-confirmar-fuera li{background:#523f12}
+@media(max-width:640px){
+  .t1-confirmar .fm-dialogo-cabeza{grid-template-columns:minmax(0,1fr) auto;padding:16px 16px 14px}
+  .t1-confirmar .fm-head-icono{display:none}
+  .fm-dialogo-cuerpo.t1-confirmar-cuerpo{padding:14px 16px 8px}
+  .t1-confirmar .fm-dialogo-acciones{flex-wrap:wrap;margin-top:0;padding:12px 16px 16px}
+  .t1-confirmar .fm-dialogo-acciones .pv-btn{flex:1 1 auto}
+  .t1-confirmar-tabla{font-size:12px}
+  .t1-confirmar-tabla :is(th,td){padding-inline:4px}
+  .t1-confirmar-tabla thead th{font-size:10.5px}
+}
 
 /* Junto a «Subir Excel»: cada archivo con un chulito verde si ya está al día o un reloj ámbar si le faltan días. */
 .t1-hero-carga{display:inline-flex;align-items:center;gap:6px;white-space:nowrap}

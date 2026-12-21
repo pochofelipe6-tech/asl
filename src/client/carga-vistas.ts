@@ -47,7 +47,8 @@ let versionTablas = '';
 /** Las tablas que la jefa sube sueltas (ZLTIC, TMS CD, TMS Plantas y FRC Semanal). */
 let jefa: ComplementosGuardados = {};
 let versionJefa = '';
-const ZLTIC = 'ZLTIC';
+/** El bloque ZLTIC del Excel, con el nombre que tiene en la app («Tránsito»). */
+const ZLTIC: string = TABLAS_JEFA.zltic.archivo;
 let grupoElegido = '';
 /** Para el filtro de CD de los bloques: CD y descripción a partir de las llaves (Ce. + material). */
 const centroACd = new Map<string, string>(), materialADesc = new Map<string, string>();
@@ -175,7 +176,7 @@ async function mostrar(v: Datos) {
     const hojaZexi = porId('cdZexiT').closest('article') as HTMLElement;
     if (!hay) {
       resumen.textContent = v === 'viajes'
-        ? 'Aún no hay viajes guardados: sube el Tran de SAP con la tarjeta ZLTIC (la app guarda cada viaje) y, para los viajes que tu jefa mantiene a mano, su «4. Tránsitos».'
+        ? 'Aún no hay viajes guardados: sube el Tran de SAP con la tarjeta Tránsito (la app guarda cada viaje) y, para los viajes mantenidos a mano, el «4. Tránsitos».'
         : v === 'base'
         ? 'Aún no hay Base Datos guardada: súbela con cualquier botón de «Formatos para cargar» (pestaña ZEXI); la app la reconoce.'
         : v === 'transitos'
@@ -344,7 +345,7 @@ porId('cdZexiBuscar').addEventListener('input', () => { clearTimeout(esperaZexi)
 
 /** Los bloques de la hoja Tránsitos de a 2 o 3 por vista, en el orden del Excel (en vez de un botón por bloque). */
 const GRUPOS: readonly { nombre: string; bloques: readonly string[] }[] = [
-  { nombre: 'ZLTIC', bloques: [ZLTIC] },
+  { nombre: ZLTIC, bloques: [ZLTIC] },
   { nombre: 'TMS D+1', bloques: ['TMS D+1'] },
   { nombre: 'Otros datos operativos', bloques: ['FRC Semanal', 'DOI (Min, Máx, TGT)'] },
   // Como en el Excel: las dos tablas de focos una al lado de la otra.
@@ -421,7 +422,7 @@ function decodificador(columnas: readonly string[]) {
 // en amarillo claro, Portafolio en azul claro y Focos sin color. Fechas, Semana y Forecast con fondo crema.
 const SIN_TITULO = new Set(['Focos', 'Focos SAI', 'DOI (Min, Máx, TGT)', 'Portafolio por gerencia', 'Portafolio por CD']);
 const TITULO_DORADO = new Set(['No Show MTD', 'SO MTD', 'Bajas YTD']);
-const HL_OSCURO = new Set(['ZLTIC', 'TMS CD', 'TMS Plantas']);
+const HL_OSCURO = new Set([ZLTIC, 'TMS CD', 'TMS Plantas']);
 const UN_DECIMAL = new Set(['SO', 'SO MTD', 'Bajas YTD']);
 const etiquetaBloque = (nombre: string) => nombre === 'Portafolio por gerencia' ? 'Detalle de portafolio por CD' : nombre === 'Portafolio por CD' ? 'Resumen de portafolio por CD' : nombre;
 function estiloEncabezado(bloque: string, titulo: string): EstiloCelda {

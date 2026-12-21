@@ -1218,7 +1218,7 @@ function subirDeDescargas(n: string, ctx: Contexto): Respuesta | null {
   if (!tipos.length) {
     // «Carga por CD» es una pregunta de datos (la carga de las estibas).
     if (m[1].startsWith('carg')) return null;
-    return { titulo: 'Subir archivos', texto: ['¿Qué archivo de Descargas subo? Sé subir el ZEXI (con el ZEXI Plantas), el Tran, el plan TMS, el VTTP, el Forecast Diario y el 3.1 de la jefa.'], sugerencias: ['Sube el ZEXI', 'Sube el Tran', 'Sube el plan TMS', 'Sube los archivos de hoy'] };
+    return { titulo: 'Subir archivos', texto: ['¿Qué archivo de Descargas subo? Sé subir el ZEXI (con el ZEXI Plantas), el Tran, el plan TMS, el VTTP, el Forecast Diario y el 3.1 del inventario.'], sugerencias: ['Sube el ZEXI', 'Sube el Tran', 'Sube el plan TMS', 'Sube los archivos de hoy'] };
   }
   // «Del 16» (como en el nombre del archivo, «Tran 16»): el día del mes.
   const suelto = /\b(?:del|el|dia|de) (\d{1,2})\b/.exec(m[2]);

@@ -276,7 +276,7 @@ function tablaPiso(r: ResultadoInventario, porCd: readonly OcupacionCd[]): HTMLT
   t.createCaption().textContent = `Ocupación con PT Piso y descargas, ${fecha(r.dia)}`;
   t.caption!.className = 'cc-oculto';
   encabezados(t.createTHead().insertRow(), [
-    'CD', ['PT Piso', '', 'Como en el Excel de tu jefa: el HL total del CD (el de la primera tabla)'], 'Descarga T1', 'Descarga T1 D+1', 'No Show', 'Capacidad',
+    'CD', ['PT Piso', '', 'Como en el Excel: el HL total del CD (el de la primera tabla)'], 'Descarga T1', 'Descarga T1 D+1', 'No Show', 'Capacidad',
     ['% Ocupación', '', 'PT Piso ÷ Capacidad'], ['% Ocupación', '', '(PT Piso + Descarga T1 + Descarga T1 D+1 − No Show) ÷ Capacidad'],
     ['No Show TMS D+1', 'oc-cab-negra'], ['Inventarios', 'oc-cab-gris', 'Fecha del último inventario'],
   ]);

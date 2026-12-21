@@ -37,7 +37,8 @@ export const TIPOS_COMPLEMENTO = Object.keys(COMPLEMENTOS) as TipoComplemento[];
  * fecha puede venir o no: no se usa). «titulo» es el de la columna de la llave, que dice qué tabla es.
  */
 export const TABLAS_JEFA = {
-  zltic: { archivo: 'ZLTIC', titulo: 'llave transitos', columnas: 'Fecha, Llave Tránsitos y Hl', que: 'Tránsitos de cada producto y CD (a diario)', semanal: false },
+  // En la app se llama «Tránsito»; en el Excel, el bloque es «ZLTIC».
+  zltic: { archivo: 'Tránsito', titulo: 'llave transitos', columnas: 'Fecha, Llave Tránsitos y Hl', que: 'Tránsitos de cada producto y CD (a diario)', semanal: false },
   tms_cd: { archivo: 'TMS CD', titulo: 'llave tms', columnas: 'Fecha, Llave TMS y Hl', que: 'TMS de cada producto y CD (a diario). Sale del plan TMS del correo («TMS Shipment Plan T1 dd de <Mes>.xlsb»), que trae también TMS Plantas', semanal: false },
   tms_plantas: { archivo: 'TMS Plantas', titulo: 'llave tms plantas', columnas: 'Fecha, Llave TMS Plantas y Hl', que: 'TMS de cada producto en las plantas (a diario). Sale del mismo plan TMS del correo que TMS CD', semanal: false },
   frc_semanal: { archivo: 'FRC Semanal', titulo: 'llave 3', columnas: 'Semana, Llave 3 y Forecast Semanal', que: 'Forecast de la semana de cada producto y CD (cada lunes)', semanal: true },
@@ -77,8 +78,8 @@ export const ACTUALIZA: Readonly<Record<FormatoPedido | 'reporte', readonly Actu
     { pestana: 'Todas las pestañas menos Plantas (al subir el inventario de SAP)', datos: 'Factor, CC, Canal, Categoría, Empaque y Producción de cada material; CD y Regional de cada centro; Semana de cada día' },
   ],
   zexi: [
-    { pestana: 'Todas las pestañas menos Plantas', datos: 'El inventario del día: HL, PT Piso, Calidad, Bloqueado, Tránsitos (ZLTIC), FRC, TMS, TMS D+1, DC, TSO, Safety Stock, Stock Máx, No Show, SO…' },
-    { pestana: 'Carga de datos', datos: 'Pestañas ZEXI, Tránsitos (ZLTIC, TMS, FRC Semanal, Focos, DOI, Portafolio…) y TD Unidades' },
+    { pestana: 'Todas las pestañas menos Plantas', datos: 'El inventario del día: HL, PT Piso, Calidad, Bloqueado, Tránsitos, FRC, TMS, TMS D+1, DC, TSO, Safety Stock, Stock Máx, No Show, SO…' },
+    { pestana: 'Carga de datos', datos: 'Pestañas ZEXI, Tránsitos (Tránsito, TMS, FRC Semanal, Focos, DOI, Portafolio…) y TD Unidades' },
   ],
   reporte: [
     { pestana: 'Todas las pestañas', datos: 'El inventario de sus días, como lo muestra el Excel' },
@@ -99,7 +100,7 @@ export const ACTUALIZA: Readonly<Record<FormatoPedido | 'reporte', readonly Actu
     { pestana: 'Ocupación', datos: 'Tránsitos y % Ocupación + Tránsitos' },
     { pestana: PESTANAS_ZEXI, datos: 'Tránsitos y DC Piso+Tran+TMS' },
     { pestana: 'Llave TSO', datos: 'Tránsitos de cada llave (los mismos del archivo 4. Tránsitos; algunos vienen redondeados a HL enteros)' },
-    { pestana: 'Carga de datos', datos: 'ZEXI (columna Tránsitos) y Tránsitos (tabla ZLTIC)' },
+    { pestana: 'Carga de datos', datos: 'ZEXI (columna Tránsitos) y Tránsitos (tabla Tránsito)' },
   ],
   tms_cd: [
     { pestana: 'Ocupación', datos: 'TMS' },

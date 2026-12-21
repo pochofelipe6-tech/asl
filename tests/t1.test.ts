@@ -6,7 +6,7 @@ import { baseFalsa } from './base-cargas-falsa.ts';
 import { combinarColumnas } from '../src/server/cargas.ts';
 import {
   calcularT1, cdDeUbicacion, diaDeIso, filasAtct, filasEspera, horasATexto, leerAtct, leerEspera, minutosDelDia, minutosIngreso,
-  opcionesT1, semanaDe, tipoDeEncabezado, turnoDe, validarColumnas, COLUMNAS_ATCT, COLUMNAS_ESPERA,
+  opcionesT1, problemaCds, semanaDe, soloCdsApp, tipoDeEncabezado, turnoDe, validarColumnas, CDS_APP, COLUMNAS_ATCT, COLUMNAS_ESPERA,
 } from '../src/shared/t1.ts';
 import { rutasT1 } from '../src/server/t1.ts';
 
@@ -107,6 +107,40 @@ test('la tendencia mensual no depende del rango de fechas', () => {
   assert.equal(r.mensual[0].mes, '2026-11');
 });
 
+test('los 17 CD de la app se reconocen también con tildes o con otro de sus nombres', () => {
+  assert.equal(CDS_APP.length, 17);
+  for (const cd of CDS_APP) assert.equal(cdDeUbicacion(cd.toUpperCase()), cd);
+  assert.deepEqual(['SAN ANDRÉS', 'Torices', 'udc  torices', 'CÚCUTA'].map(cdDeUbicacion), ['San Andres', 'UDC Torices', 'UDC Torices', 'Cucuta']);
+  assert.deepEqual(['SIBERIA', 'GIRARDOTA', 'Santander', ''].map(cdDeUbicacion), ['', '', '', '']);
+});
+
+test('al subir solo queda lo de los CD de la app; lo de los demás se excluye y se informa', () => {
+  const fila = (iso: string, placa: string, ubicacion: string) => [dia(iso), 'R', placa, ubicacion, 'Zona de atención', '12/1/2026 7:00:00 AM', '12/1/2026 8:00:00 AM', 0, hora(1, 0)];
+  const { columnas } = leerAtct([[...COLUMNAS_ATCT], fila('2026-12-01', 'SIB1', 'SIBERIA'), fila('2026-12-01', 'AAA1', 'GALAPA'), fila('2026-12-03', 'BBB2', 'MONTERIA'),
+    fila('2026-12-02', 'SIB1', 'Siberia'), fila('2026-12-04', 'AAA1', 'GALAPA'), fila('2026-12-20', 'PAS1', 'PASTO'), fila('2026-12-04', 'CCC3', 'GALAPA')]);
+  const r = soloCdsApp(columnas);
+  assert.deepEqual(r.cds, [
+    { cd: 'Galapa', filas: 3, placas: 2, dias: 2, desde: dia('2026-12-01'), hasta: dia('2026-12-04') },
+    { cd: 'Monteria', filas: 1, placas: 1, dias: 1, desde: dia('2026-12-03'), hasta: dia('2026-12-03') },
+  ]);
+  assert.deepEqual(r.excluidas, [{ ubicacion: 'SIBERIA', filas: 2 }, { ubicacion: 'PASTO', filas: 1 }]);
+  assert.equal(validarColumnas(r.columnas, 'atct'), null, 'lo que queda sigue siendo una carga válida');
+  assert.deepEqual([r.columnas.placas, r.columnas.ubicaciones], [['AAA1', 'BBB2', 'CCC3'], ['GALAPA', 'MONTERIA']], 'sin rastro de los otros CD');
+  // Las filas que se guardan quedan iguales a como venían.
+  assert.deepEqual(filasAtct(r.columnas), filasAtct(columnas).filter(f => f.cd));
+  const espera = leerEspera(esperaCruda).columnas, e = soloCdsApp(espera);
+  assert.deepEqual([e.cds.map(x => x.cd), e.excluidas], [['Galapa', 'Monteria'], [{ ubicacion: 'Barranquilla', filas: 1 }]]);
+  assert.equal(validarColumnas(e.columnas, 'espera'), null);
+  assert.deepEqual(filasEspera(e.columnas), filasEspera(espera).filter(f => f.cd));
+  // Si todo es de otros CD no queda nada; si todo es de la app, pasa igual.
+  assert.deepEqual(soloCdsApp(leerAtct([[...COLUMNAS_ATCT], fila('2026-12-01', 'SIB1', 'SIBERIA')]).columnas).cds, []);
+  const limpio = leerAtct(atctCrudo).columnas;
+  assert.equal(soloCdsApp(limpio).columnas, limpio);
+  // El servidor no guarda otros CD aunque lleguen.
+  assert.match(problemaCds(columnas)!, /SIBERIA, Siberia, PASTO/);
+  assert.equal(problemaCds(r.columnas), null);
+});
+
 test('valida lo que llega al servidor', () => {
   const { columnas } = leerAtct(atctCrudo);
   assert.equal(validarColumnas(columnas, 'atct'), null);
@@ -136,6 +170,10 @@ test('la API guarda cargas comprimidas y entrega los datos', async () => {
     const cuerpo = comprimir(atctCrudo);
     assert.equal((await subirA(url, 'espera', cuerpo, 'ATCT nov.xlsx')).status, 400, 'tipo cruzado');
     assert.equal((await subirA(url, 'atct', Buffer.from('no es gzip'), 'ATCT nov.xlsx')).status, 400);
+    const otroCd = await subirA(url, 'atct', comprimir([...atctCrudo, [dia('2026-11-03'), '6', 'SIB111', 'SIBERIA', 'Zona de atención', '', '', 0, hora(1, 0)]]), 'ATCT nov.xlsx');
+    assert.equal(otroCd.status, 400, 'no admite otros CD');
+    assert.match((await otroCd.json()).error, /SIBERIA/);
+    assert.equal(base.cargas.length, 0);
     const ok = await subirA(url, 'atct', cuerpo, 'ATCT nov.xlsx');
     assert.equal(ok.status, 201);
     assert.deepEqual(await ok.json(), {
@@ -223,7 +261,7 @@ test('al juntar no se pierde ninguna columna', () => {
 test('ESPERA también reemplaza el mes completo', async () => {
   const base = baseFalsa();
   const { url, cerrar } = await levantar(base);
-  const gz = (crudo: unknown[][]) => gzipSync(JSON.stringify(leerEspera(crudo).columnas));
+  const gz = (crudo: unknown[][]) => gzipSync(JSON.stringify(soloCdsApp(leerEspera(crudo).columnas).columnas)); // como la página
   try {
     assert.equal((await subirA(url, 'espera', gz(esperaCruda), 'ESPERA.xlsx')).status, 201);
     // El reporte de noviembre de hoy (solo trae el 3): el del 2 que se subió antes ya no queda.
@@ -239,7 +277,7 @@ test('ESPERA también reemplaza el mes completo', async () => {
 test('ESPERA: el mes del reporte es el de la Hora programada (una fila enturnada en octubre no borra octubre)', async () => {
   const base = baseFalsa();
   const { url, cerrar } = await levantar(base);
-  const gz = (crudo: unknown[][]) => gzipSync(JSON.stringify(leerEspera(crudo).columnas));
+  const gz = (crudo: unknown[][]) => gzipSync(JSON.stringify(soloCdsApp(leerEspera(crudo).columnas).columnas)); // como la página
   const fila = (placa: string, prog: string, entur: string) => [placa, dia(prog) + hora(9, 0), dia(entur) + hora(8, 0), dia(entur) + hora(9, 0), dia(entur) + hora(10, 0), '00:30', '01:00', '01:30', 'Galapa'];
   const placas = async () => filasEspera(await (await fetch(`${url}/datos/espera`, { headers: h })).json()).map(f => f.placa).sort();
   try {

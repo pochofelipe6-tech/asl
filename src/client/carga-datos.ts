@@ -97,7 +97,7 @@ const PEDIDOS = FORMATOS.filter(f => f.pedido);
 const SE_MONTA: Partial<Record<FormatoPedido, string>> = {
   sap: 'Hoja ZEXI, Inventario y pestaña Plantas',
   plantas: 'Inventario · pestaña Plantas',
-  zltic: 'Tránsitos · ZLTIC',
+  zltic: 'Pestaña Tránsitos · Tránsito',
   tms_cd: 'Tránsitos · TMS CD',
   tms_plantas: 'Tránsitos · TMS Plantas',
   frc_semanal: 'Tránsitos · FRC Semanal',
@@ -114,11 +114,11 @@ const ARCHIVO_TARJETA: Partial<Record<FormatoPedido, { corto: string; largo: str
   zltic: { corto: 'Tran de SAP', largo: '«Tran dd» de SAP (listado de tránsitos)' },
   tms_cd: { corto: 'Plan TMS del correo · llena también TMS Plantas', largo: `${PLAN_TMS}. El mismo archivo llena TMS CD y TMS Plantas` },
   tms_plantas: { corto: 'Plan TMS del correo · llena también TMS CD', largo: `${PLAN_TMS}. El mismo archivo llena TMS CD y TMS Plantas` },
-  vttp: { corto: 'VTTP de SAP', largo: 'VTTP de SAP con Entrega, Sec. y Transporte (lo que la jefa pega en la hoja VTTP del «4. Tránsitos»). Da el transporte de cada viaje; no cambia los tránsitos' },
+  vttp: { corto: 'VTTP de SAP', largo: 'VTTP de SAP con Entrega, Sec. y Transporte (lo que se pega en la hoja VTTP del «4. Tránsitos»). Da el transporte de cada viaje; no cambia los tránsitos' },
 };
 
 /** El nombre corto de cada tarjeta (los demás, el nombre del archivo). */
-const NOMBRE_TARJETA: Partial<Record<FormatoPedido, string>> = { sap: 'Inventario SAP', plantas: 'Inventario Plantas', zltic: 'ZLTIC', tms_cd: 'TMS CD', tms_plantas: 'TMS Plantas', vttp: 'VTTP' };
+const NOMBRE_TARJETA: Partial<Record<FormatoPedido, string>> = { sap: 'Inventario SAP', plantas: 'Inventario Plantas', zltic: 'Tránsito', tms_cd: 'TMS CD', tms_plantas: 'TMS Plantas', vttp: 'VTTP' };
 
 /** Ícono SVG decorativo. Los trazos son fijos del código, nunca datos de usuarios. */
 function icono(trazos: string, clase: string, caja = '0 0 24 24'): SVGSVGElement {
@@ -153,8 +153,8 @@ const ICONOS_COLOR: Partial<Record<FormatoPedido, string>> = {
     + '<path d="M24 22l18-8v21l-18 8z" fill="url(#§r)" stroke="#c06a0c" stroke-width=".9" stroke-linejoin="round"/>'
     + '<path d="M13.2 10.8 16.8 9.2l18 8-3.6 1.6z" fill="#fde7b4"/><path d="M31.2 18.8l3.6-1.6v6l-3.6 1.6z" fill="#efb35c"/>'
     + '<path d="M28.5 34.9 38 30.7v5.2l-9.5 4.2z" fill="#fff"/><path d="M30 35.1v3.6M31.4 34.5v3.6M33.1 33.7v3.6M34.4 33.2v3.6M36.2 32.4v3.6" stroke="#3a3f4b" stroke-width=".8"/>',
-  // Documento con monedas (ZLTIC).
-  zltic: `<defs>${PAPEL}${NARANJA}</defs>${SOMBRA(13)}${DOC_COLOR}<text x="22.5" y="23.5" text-anchor="middle" font-size="10" font-weight="900" fill="#263043" font-family="inherit">ZLT</text>${LINEAS('M13 29h12')}`
+  // Documento con monedas (Tránsito).
+  zltic: `<defs>${PAPEL}${NARANJA}</defs>${SOMBRA(13)}${DOC_COLOR}<text x="22.5" y="23.5" text-anchor="middle" font-size="8" font-weight="900" fill="#263043" font-family="inherit">TRAN</text>${LINEAS('M13 29h12')}`
     + '<ellipse cx="34" cy="41.3" rx="7.5" ry="2.8" fill="#c9650c"/><path d="M26.5 38.5h15v2.8h-15z" fill="#e98410"/><ellipse cx="34" cy="38.5" rx="7.5" ry="2.8" fill="#ffb547"/>'
     + '<ellipse cx="34" cy="36" rx="7.5" ry="2.8" fill="#c9650c"/><path d="M26.5 33h15v3h-15z" fill="#e98410"/><ellipse cx="34" cy="33" rx="7.5" ry="2.8" fill="url(#§o)"/>',
   // Documento con reloj (TMS CD).
@@ -333,7 +333,7 @@ async function pintarRecordatorio() {
   }
   if (n !== pedidoRecordatorio) return;
   caja.textContent = !falta ? '' : hoy === sabado
-    ? `Hoy es sábado: sube también el plan TMS del domingo ${fecha(domingo)}. Con él se llena el TMS D+1 del sábado, como en el Excel de tu jefa.`
+    ? `Hoy es sábado: sube también el plan TMS del domingo ${fecha(domingo)}. Con él se llena el TMS D+1 del sábado, como en el Excel.`
     : `Falta el plan TMS del domingo ${fecha(domingo)}: súbelo para que se llene el TMS D+1 del sábado ${fecha(sabado)}.`;
   caja.hidden = !falta;
 }
@@ -613,11 +613,11 @@ function revisar(nombre: string, lectura: LecturaExcelInventario, guardadosTodos
     // Lo que hizo la jefa: cómo pegó los Tránsitos y el TMS de los días que se guardan y las capacidades que cambió.
     if (dias.length) {
       const deteccion = crear('p', 'wip-rev-rango cd-rev-jefa');
-      const cuales = dias.slice(0, 5).map(d => { const x = formaDe(d); return `el ${fecha(d)} pegó los Tránsitos ${textoForma(x.transitos)} y el TMS ${textoForma(x.tms)}`; });
+      const cuales = dias.slice(0, 5).map(d => { const x = formaDe(d); return `el ${fecha(d)}, los Tránsitos ${textoForma(x.transitos)} y el TMS ${textoForma(x.tms)}`; });
       const capacidades = cambiosCapacidad.map(c => `${c.cd} (de ${cifra(c.antes)} a ${cifra(c.nueva)})`);
-      deteccion.append(crear('b', undefined, 'Lo que hizo tu jefa en este Excel: '),
-        `${cuales.join('; ')}${dias.length > 5 ? `; y ${plural(dias.length - 5, 'día más', 'días más')}` : ''}. La app guarda sus números tal cual, así quedan iguales a su Excel.`
-        + (capacidades.length ? ` Cambió la capacidad de ${capacidades.join(', ')} (de su archivo Capacidades País): la app toma la nueva, también para los días que se armen después con SAP.` : ''));
+      deteccion.append(crear('b', undefined, 'Lo que trae este Excel: '),
+        `${cuales.join('; ')}${dias.length > 5 ? `; y ${plural(dias.length - 5, 'día más', 'días más')}` : ''}. La app guarda esos números tal cual, así queda igual al Excel.`
+        + (capacidades.length ? ` Cambia la capacidad de ${capacidades.join(', ')} (del archivo Capacidades País): la app toma la nueva, también para los días que se armen después con SAP.` : ''));
       zona.append(deteccion);
     }
     cuerpoDialogo.append(zona);
@@ -643,7 +643,7 @@ function revisar(nombre: string, lectura: LecturaExcelInventario, guardadosTodos
     if (lectura.origen === 'zexi' && !tr) nota('El Excel no trae la hoja «Tránsitos» (bloque ZLTIC): no se guardan tránsitos.');
     if (tr?.otrasRegionales) nota(`Tránsitos: ${plural(tr.otrasRegionales, 'registro es', 'registros son')} de centros de otras regionales (${tr.sinCentro.join(', ')}): se guardan como en el Excel, sin CD.`);
     // Fechas que Excel volteó al pegarlas (día y mes cambiados: 08/12 quedó como 12/08): se guardan corregidas.
-    const volteadas = [...(tr?.corregidas ? [`ZLTIC ${tr.corregidas}`] : []), ...(tb?.tablas ?? []).filter(t => t.corregidas).map(t => `${t.nombre} ${t.corregidas}`)];
+    const volteadas = [...(tr?.corregidas ? [`Tránsito ${tr.corregidas}`] : []), ...(tb?.tablas ?? []).filter(t => t.corregidas).map(t => `${t.nombre} ${t.corregidas}`)];
     if (volteadas.length) nota(`Hoja Tránsitos: se corrigieron fechas con el día y el mes volteados al pegarlas en Excel (por ejemplo, 08/12 había quedado como 12/08): ${volteadas.join(', ')}. Se guardan con su fecha correcta.`);
     if (lectura.vacios || lectura.otrasRegionales) nota(`No se guardan ${[lectura.vacios ? plural(lectura.vacios, 'fila vacía', 'filas vacías') : '', lectura.otrasRegionales ? plural(lectura.otrasRegionales, 'registro de otras regionales', 'registros de otras regionales') : ''].filter(Boolean).join(' ni ')} de la ${lectura.origen === 'zexi' ? 'hoja ZEXI' : 'tabla dinámica'}.`);
     cuerpoDialogo.append(notas);
@@ -839,21 +839,21 @@ async function revisarComplemento(nombre: string, tipo: TipoComplemento, lectura
       const casilla = crear('input');
       casilla.type = 'checkbox'; casilla.id = 'cdRevZltic'; casilla.checked = v.zltic;
       casilla.addEventListener('change', () => { v.zltic = casilla.checked; pintar(); porId('cdRevZltic').focus(); });
-      marca.append(casilla, `Usar también como el ZLTIC del ${fecha(v.dia)} (Tránsitos de la hoja ZEXI), igual que el 1.1 de la jefa, con los viajes que ella suma aparte. Si después subes el Tran de ese día, se cambia por el del Tran.`);
+      marca.append(casilla, `Usar también como el Tránsito del ${fecha(v.dia)} (Tránsitos de la hoja ZEXI), igual que en el 1.1, con los viajes que se suman a mano. Si después subes el Tran de ese día, se cambia por el del Tran.`);
       zona.append(marca);
-      if (v.zltic) seleccion.append(` También el ZLTIC del ${fecha(v.dia)}: ${plural(zlticDeTransitos(lectura, v.dia).clave.length, 'llave', 'llaves')}.`);
+      if (v.zltic) seleccion.append(` También el Tránsito del ${fecha(v.dia)}: ${plural(zlticDeTransitos(lectura, v.dia).clave.length, 'llave', 'llaves')}.`);
     }
     if (hojas4.data?.length) {
       const mant = mantenidosDelDia(v.dia);
       const nota = crear('p', 'wip-rev-nota');
       if (mant === null) {
         nota.dataset.tipo = 'aviso';
-        nota.textContent = `Hoja DATA: ${plural(entregas(hojas4.data), 'viaje', 'viajes')}. No está guardado el Tran del ${fecha(v.dia)} viaje por viaje, así que no se sabe cuáles mantiene ella a mano: sube primero el Tran de ese día (tarjeta ZLTIC) y después este archivo.`;
-      } else if (!mant.length) nota.textContent = `Hoja DATA: todos sus viajes salen en el Tran del ${fecha(v.dia)}; ella no mantiene ninguno a mano. La lista guardada no cambia.`;
+        nota.textContent = `Hoja DATA: ${plural(entregas(hojas4.data), 'viaje', 'viajes')}. No está guardado el Tran del ${fecha(v.dia)} viaje por viaje, así que no se sabe cuáles se mantienen a mano: sube primero el Tran de ese día (tarjeta Tránsito) y después este archivo.`;
+      } else if (!mant.length) nota.textContent = `Hoja DATA: todos sus viajes salen en el Tran del ${fecha(v.dia)}; no hay ninguno mantenido a mano. La lista guardada no cambia.`;
       else {
         const suman = mant.filter(x => transitosDelDia(v.dia, [], [x]).viajes[0]?.estado === 'mantenido');
-        nota.textContent = `Hoja DATA: ${plural(entregas(mant), 'viaje no sale', 'viajes no salen')} en el Tran del ${fecha(v.dia)} y ella ${entregas(mant) === 1 ? 'lo mantiene' : 'los mantiene'} a mano. Se guarda como la lista de viajes que se mantienen (reemplaza la anterior): cada Tran que subas después les suma ${suman.length ? `los del mes del día o del anterior (hoy: ${textoViajes(suman)})` : 'los del mes del día o del anterior (hoy ninguno)'}.`;
-        seleccion.append(` También la lista de ${plural(entregas(mant), 'viaje que mantiene', 'viajes que mantiene')} la jefa.`);
+        nota.textContent = `Hoja DATA: ${plural(entregas(mant), 'viaje no sale', 'viajes no salen')} en el Tran del ${fecha(v.dia)} y ${entregas(mant) === 1 ? 'se mantiene' : 'se mantienen'} a mano. Se guarda como la lista de viajes que se mantienen (reemplaza la anterior): cada Tran que subas después les suma ${suman.length ? `los del mes del día o del anterior (hoy: ${textoViajes(suman)})` : 'los del mes del día o del anterior (hoy ninguno)'}.`;
+        seleccion.append(` También la lista de ${plural(entregas(mant), 'viaje mantenido', 'viajes mantenidos')} a mano.`);
       }
       zona.append(nota);
     }
@@ -906,13 +906,13 @@ async function revisarVttp(nombre: string, filas: readonly FilaVttp[], aviso: st
       lista.append(x);
     }
     const mant = guardadosViajes.get(0) ?? [];
-    if (mant.length) lista.append(crear('li', undefined, `De los ${plural(entregas(mant), 'viaje que mantiene', 'viajes que mantiene')} la jefa, ${cifra(new Set(mant.filter(x => porEntrega.has(x.entrega)).map(x => x.entrega)).size)} ${'están'} en este VTTP.`));
+    if (mant.length) lista.append(crear('li', undefined, `De los ${plural(entregas(mant), 'viaje mantenido', 'viajes mantenidos')} a mano, ${cifra(new Set(mant.filter(x => porEntrega.has(x.entrega)).map(x => x.entrega)).size)} ${'están'} en este VTTP.`));
     const delArchivo = crear('div', 'wip-rev-rango');
     delArchivo.append(crear('b', undefined, 'En el archivo:'), lista);
     const seleccion = crear('p', 'wip-rev-rango wip-rev-seleccion');
     seleccion.append(crear('b', undefined, 'Se guarda: '), `el VTTP del ${fecha(v.dia)} (si ese día ya tenía uno, se cambia por este).`);
     zona.append(delArchivo, seleccion);
-    cuerpoDialogo.replaceChildren(bloqueFormato('VTTP (SAP)', 'Se toman las columnas Entrega, Sec. y Transporte, como las pega la jefa en la hoja VTTP del «4. Tránsitos». Con ellas la app pone el transporte (Load) de cada viaje. El VTTP trae las entregas que se buscaron en SAP, no dice si un viaje sigue activo: no cambia lo que suma en tránsitos.', aviso, ACTUALIZA.vttp), zona);
+    cuerpoDialogo.replaceChildren(bloqueFormato('VTTP (SAP)', 'Se toman las columnas Entrega, Sec. y Transporte, como se pegan en la hoja VTTP del «4. Tránsitos». Con ellas la app pone el transporte (Load) de cada viaje. El VTTP trae las entregas que se buscaron en SAP, no dice si un viaje sigue activo: no cambia lo que suma en tránsitos.', aviso, ACTUALIZA.vttp), zona);
     botonGuardar.disabled = false;
     textoGuardar.textContent = `Guardar el VTTP del ${fecha(v.dia)}`;
   }
@@ -1086,10 +1086,10 @@ async function revisarTablasJefa(nombre: string, tablas: readonly LecturaTablaJe
     const elegidas = tablas.map(l => ({ l, dias: elegidos(l) }));
     const nombres = tablas.map(l => TABLAS_JEFA[l.tipo].archivo);
     const como = plan
-      ? 'Se toma la hoja Data TMS del plan de cargue del día (correo «Programa de Carga Cerveza T1 …», adjunto «TMS Shipment Plan T1 …»), como lo hacía la jefa en el libro TMS H2 2026: todas las filas con la fecha del plan y solo producto terminado (TIPO = PT). TMS CD es la tabla dinámica DRYS (HL por destino + SKU, solo CD de la Regional Norte) y TMS Plantas la tabla Plantas (HL por origen + SKU, todas las regionales). La app las pone en la hoja ZEXI con las mismas fórmulas del Excel.'
+      ? 'Se toma la hoja Data TMS del plan de cargue del día (correo «Programa de Carga Cerveza T1 …», adjunto «TMS Shipment Plan T1 …»), como en el libro TMS H2 2026: todas las filas con la fecha del plan y solo producto terminado (TIPO = PT). TMS CD es la tabla dinámica DRYS (HL por destino + SKU, solo CD de la Regional Norte) y TMS Plantas la tabla Plantas (HL por origen + SKU, todas las regionales). La app las pone en la hoja ZEXI con las mismas fórmulas del Excel.'
       : listados.length && listados[0].listado?.origen === 'data'
-      ? 'Se toma la hoja DATA del libro Tránsito Regional Norte. ZLTIC suma Hectolitros por CD Destino + Material y deja elegir el día del reporte.'
-      : listados.length ? 'Se toma el listado de tránsitos de SAP (MATERIAL, DESCRIPCION, DESTINO, CANTIDAD, UMB…) y se convierte a la tabla ZLTIC de la hoja Tránsitos del 1.1 (Fecha, Llave Tránsitos y Hl). La app la pone en la hoja ZEXI con las mismas fórmulas del Excel.'
+      ? 'Se toma la hoja DATA del libro Tránsito Regional Norte. Tránsito suma Hectolitros por CD Destino + Material y deja elegir el día del reporte.'
+      : listados.length ? 'Se toma el listado de tránsitos de SAP (MATERIAL, DESCRIPCION, DESTINO, CANTIDAD, UMB…) y se convierte a la tabla Tránsito (el bloque ZLTIC de la hoja Tránsitos del 1.1: Fecha, Llave Tránsitos y Hl). La app la pone en la hoja ZEXI con las mismas fórmulas del Excel.'
         : `Se toma${tablas.length > 1 ? 'n las tablas' : ' la tabla'} ${tablas.map(l => `«${TABLAS_JEFA[l.tipo].archivo}» (${l.conTitulos ? `columnas ${TABLAS_JEFA[l.tipo].columnas}` : `sin títulos: se reconoció por el contenido, ${TABLAS_JEFA[l.tipo].columnas}`})`).join(', ')}: lo mismo que se pegaba en la hoja Tránsitos del 1.1. La app las pone en la hoja ZEXI con las mismas fórmulas del Excel, solo en los días que traen.`;
     const actualiza = tablas.flatMap(l => ACTUALIZA[l.tipo].map(x => (tablas.length > 1 ? { pestana: x.pestana, datos: `${TABLAS_JEFA[l.tipo].archivo}: ${x.datos}` } : x)));
     const zona = crear('div', 'wip-rev-fecha');
@@ -1103,7 +1103,7 @@ async function revisarTablasJefa(nombre: string, tablas: readonly LecturaTablaJe
     const lista = crear('ul', 'cd-rev-conversion');
     const avisoLista = (texto: string) => { const x = crear('li', undefined, texto); x.dataset.tipo = 'aviso'; lista.append(x); };
     if (plan) {
-      lista.append(crear('li', undefined, `Es el plan TMS${plan.fechaPlan !== null ? ` del ${fecha(plan.fechaPlan)}` : ''}: ${plural(plan.filas, 'renglón', 'renglones')}, ${plural(plan.pt, 'de producto terminado (PT)', 'de producto terminado (PT)')}. Los demás (envase, EVSE…) no suman, como en las tablas dinámicas de la jefa.`));
+      lista.append(crear('li', undefined, `Es el plan TMS${plan.fechaPlan !== null ? ` del ${fecha(plan.fechaPlan)}` : ''}: ${plural(plan.filas, 'renglón', 'renglones')}, ${plural(plan.pt, 'de producto terminado (PT)', 'de producto terminado (PT)')}. Los demás (envase, EVSE…) no suman, como en las tablas dinámicas del Excel.`));
       if (plan.otraFecha) lista.append(crear('li', undefined, `${plural(plan.otraFecha, 'renglón PT trae', 'renglones PT traen')} otra fecha o ninguna (viajes de los días siguientes): como en el Excel, van con la fecha del plan.`));
       if (!plan.baseDatos) {
         avisoLista(cargaBase && !guardados.columnasBase ? 'No se pudo traer «Base Datos» guardada: la regional de cada destino se tomó de la columna Region del plan. Para usar la de Base Datos (como el Excel), cancela y vuelve a subir el archivo.'
@@ -1126,13 +1126,13 @@ async function revisarTablasJefa(nombre: string, tablas: readonly LecturaTablaJe
       if (li) {
         const viajes = li.fechas.length ? ` (salieron del ${fecha(li.fechas[0])} al ${fecha(li.fechas.at(-1)!)})` : '';
         const fuenteListado = li.origen === 'sap' ? 'listado de tránsitos de SAP' : 'hoja DATA de Tránsito Regional Norte';
-        lista.append(crear('li', undefined, `Es el ${fuenteListado} (ZLTIC): ${plural(li.filas, 'producto en tránsito', 'productos en tránsito')}${viajes}. Se suman por llave (Ce. destino + material) y se pasan a HL con el CC de cada material (Cantidad × CC ÷ 100.000; en litros, ÷ 30 primero), como el Excel: ${plural(l.dia.length, 'llave', 'llaves')} · ${hl(total)} Hl.`));
+        lista.append(crear('li', undefined, `Es el ${fuenteListado} (Tránsito): ${plural(li.filas, 'producto en tránsito', 'productos en tránsito')}${viajes}. Se suman por llave (Ce. destino + material) y se pasan a HL con el CC de cada material (Cantidad × CC ÷ 100.000; en litros, ÷ 30 primero), como el Excel: ${plural(l.dia.length, 'llave', 'llaves')} · ${hl(total)} Hl.`));
         if (li.sinFactor) { const x = crear('li', undefined, `${plural(li.sinFactor, 'fila sin CC cuenta', 'filas sin CC cuentan')} 0 HL.`); x.dataset.tipo = 'aviso'; lista.append(x); }
         if (l === tranSap && viajesTran) {
           lista.append(crear('li', undefined, `Se guardan sus ${plural(entregas(viajesTran), 'viaje', 'viajes')} uno por uno (${plural(viajesTran.length, 'fila', 'filas')}): se ven en Carga de datos → 4. Tránsitos, como la hoja DATA.`));
-          if (sumados.length) lista.append(crear('li', undefined, `Se suman ${plural(entregas(sumados), 'viaje que la jefa mantiene', 'viajes que la jefa mantiene')} a mano aunque este Tran ya no ${entregas(sumados) === 1 ? 'lo' : 'los'} trae, como en su tabla dinámica: ${textoViajes(sumados)}. Ya están en las ${plural(l.dia.length, 'llave', 'llaves')} y los ${hl(total)} Hl de arriba.`));
+          if (sumados.length) lista.append(crear('li', undefined, `Se suman ${plural(entregas(sumados), 'viaje mantenido', 'viajes mantenidos')} a mano aunque este Tran ya no ${entregas(sumados) === 1 ? 'lo' : 'los'} trae, como en la tabla dinámica del «4. Tránsitos»: ${textoViajes(sumados)}. Ya están en las ${plural(l.dia.length, 'llave', 'llaves')} y los ${hl(total)} Hl de arriba.`));
           if (noSuman.length) lista.append(crear('li', undefined, `${plural(entregas(noSuman), 'viaje mantenido no suma', 'viajes mantenidos no suman')}: salieron antes del mes anterior (el filtro Mes de su tabla dinámica).`));
-          if (!mantenidos.length) { const x = crear('li', undefined, 'Aún no está la lista de viajes que la jefa mantiene a mano: sube su «4. Tránsitos» (después de este Tran) para tomarlos.'); x.dataset.tipo = 'aviso'; lista.append(x); }
+          if (!mantenidos.length) { const x = crear('li', undefined, 'Aún no está la lista de viajes mantenidos a mano: sube el «4. Tránsitos» (después de este Tran) para tomarlos.'); x.dataset.tipo = 'aviso'; lista.append(x); }
         }
         continue;
       }
@@ -1153,7 +1153,7 @@ async function revisarTablasJefa(nombre: string, tablas: readonly LecturaTablaJe
     if (listados.length) {
       marca.hidden = listados.length === tablas.length;
       zona.append(campoFecha('cdRevDiaListado', 'Fecha para la que se montan los datos', diaListado.dia, dia => { diaListado.dia = dia; ponerDia(); pintar(); }),
-        notaFecha(fechaListado, listadoDelNombre, diaListado.dia, 'El listado', ya('zltic').has(diaListado.dia) ? 'Ese día ya tiene ZLTIC: se cambia por el de este archivo (los demás días no se tocan).' : ''));
+        notaFecha(fechaListado, listadoDelNombre, diaListado.dia, 'El listado', ya('zltic').has(diaListado.dia) ? 'Ese día ya tiene Tránsito: se cambia por el de este archivo (los demás días no se tocan).' : ''));
       // El bloque ZLTIC como va en la hoja Tránsitos del 1.1 (Llave 2, Fecha, Llave Tránsitos, Hl), sacado directo del
       // Tran. Pegarlo así evita armarlo a mano (copiar el Tran a la hoja DATA y resumirlo con la tabla dinámica), que es
       // donde se cuelan viajes repetidos o de días anteriores (el 10/12/2026, AV13 + 3617 con un viaje de más).
@@ -1222,7 +1222,7 @@ async function revisarTablasJefa(nombre: string, tablas: readonly LecturaTablaJe
       zona.append(descargar);
     }
     zona.append(marca, delArchivo, seleccion);
-    cuerpoDialogo.replaceChildren(bloqueFormato(plan ? 'TMS CD y TMS Plantas (plan TMS del correo)' : listados.length ? 'ZLTIC (listado de tránsitos de SAP)' : nombres.join(', '), como, aviso, actualiza), zona);
+    cuerpoDialogo.replaceChildren(bloqueFormato(plan ? 'TMS CD y TMS Plantas (plan TMS del correo)' : listados.length ? 'Tránsito (listado de tránsitos de SAP)' : nombres.join(', '), como, aviso, actualiza), zona);
     // Los materiales del listado que no están en Base Datos, con su formulario para registrarlos.
     const seccion = listados.length && !sinBaseDatos(guardados)
       ? seccionSinFuente(sinFuenteTransitos, guardados, altas, baseNueva => { if (baseNueva) ponerCcNuevo(); pintar(); }, () => ({ archivo: nombre, dia: diaListado.dia, de: 'transitos' }), TEXTOS_TRANSITOS)
@@ -1255,7 +1255,7 @@ async function revisarTablasJefa(nombre: string, tablas: readonly LecturaTablaJe
     return {
       inventario: [], transitos: [], tablas: [], plantas: [], jefa: Object.fromEntries(tablas.map(l => [l.tipo, elegidos(l)])),
       viajes: conViajes ? [{ dia: diaListado.dia, filas: [...viajes] }] : undefined,
-      confirmacion: `Listo: se montó ${que.join(' y ')}${sumados.length ? ` (con ${plural(entregas(sumados), 'viaje que mantiene', 'viajes que mantiene')} la jefa)` : ''}. Ya se ve en la pestaña Tránsitos, en 4. Tránsitos y en el Inventario.${textoAgregados(altas.agregados)}`,
+      confirmacion: `Listo: se montó ${que.join(' y ')}${sumados.length ? ` (con ${plural(entregas(sumados), 'viaje mantenido', 'viajes mantenidos')} a mano)` : ''}. Ya se ve en la pestaña Tránsitos, en 4. Tránsitos y en el Inventario.${textoAgregados(altas.agregados)}`,
     };
   };
   pintar();
@@ -1342,9 +1342,9 @@ async function revisarSap(nombre: string, sap: LecturaSap, guardados: Guardados,
       entrada.addEventListener('keydown', ev => { if (ev.key === 'Enter') { ev.preventDefault(); aplicar(); } });
       campo.append(crear('span', 't1-etiqueta', 'Fecha para la que se montan los datos'), entrada);
       zona.append(campo, notaFecha(fechasArchivo[0] ?? null, delNombre, v.dia, 'El archivo', conExcel.has(v.dia) && respetarExcel
-        ? 'Ese día ya tiene el Excel de tu jefa (con sus Tránsitos y TMS tal como ella los pegó): no se cambia por SAP, para que siga igual al Excel.'
+        ? 'Ese día ya tiene el Excel del inventario (con sus Tránsitos y TMS tal como venían): no se cambia por SAP, para que siga igual al Excel.'
         : conExcel.has(v.dia)
-          ? 'Ese día tiene el Excel de tu jefa: se cambia entero por SAP. De la otra sociedad solo se conservan las cantidades de SAP; sus Tránsitos, TMS y la segunda tabla de Ocupación ya no quedan como en el Excel.'
+          ? 'Ese día tiene el Excel del inventario: se cambia entero por SAP. De la otra sociedad solo se conservan las cantidades de SAP; sus Tránsitos, TMS y la segunda tabla de Ocupación ya no quedan como en el Excel.'
         : ya.has(v.dia) ? 'Ese día ya tiene inventario: se cambia por el de este archivo en los centros de su sociedad (KOPPS o Bavaria); lo de la otra sociedad ya guardado se conserva. Los demás días no se tocan.' : ''));
     }
     const sinBase = sinBaseDatos(guardados);
@@ -1378,7 +1378,7 @@ async function revisarSap(nombre: string, sap: LecturaSap, guardados: Guardados,
     const casillaExcel = crear('input');
     casillaExcel.type = 'checkbox'; casillaExcel.id = 'cdRevExcel'; casillaExcel.checked = respetarExcel;
     casillaExcel.addEventListener('change', () => { respetarExcel = casillaExcel.checked; pintar(); porId('cdRevExcel').focus(); });
-    marcaExcel.append(casillaExcel, 'No reemplazar los días que ya tienen el Excel de tu jefa (sus números son los que cuadran con el Excel)');
+    marcaExcel.append(casillaExcel, 'No reemplazar los días que ya tienen el Excel del inventario (sus números son los que cuadran con el Excel)');
     marcaExcel.hidden = !todos().some(d => conExcel.has(d));
     const cds = [...new Set(c.lectura.columnas.cds)].sort(porTexto);
     const delArchivo = crear('p', 'wip-rev-rango');
@@ -1392,7 +1392,7 @@ async function revisarSap(nombre: string, sap: LecturaSap, guardados: Guardados,
       seleccion.dataset.tipo = 'aviso';
       const porExcel = respetarExcel ? todos().filter(d => conExcel.has(d) && (!v.soloNuevos || !ya.has(d))).length : 0;
       seleccion.textContent = porExcel
-        ? `Con esta selección no se guarda nada: ${porExcel > 1 ? 'esos días ya tienen el Excel de tu jefa y quedan iguales a él' : 'ese día ya tiene el Excel de tu jefa y queda igual a él'}. Desmarca «No reemplazar los días que ya tienen el Excel de tu jefa» solo si de verdad quieres ${porExcel > 1 ? 'cambiarlos' : 'cambiarlo'} por SAP.`
+        ? `Con esta selección no se guarda nada: ${porExcel > 1 ? 'esos días ya tienen el Excel del inventario y quedan iguales a él' : 'ese día ya tiene el Excel del inventario y queda igual a él'}. Desmarca «No reemplazar los días que ya tienen el Excel del inventario» solo si de verdad quieres ${porExcel > 1 ? 'cambiarlos' : 'cambiarlo'} por SAP.`
         : 'Con esta selección no se guarda nada: todos esos días ya tienen datos. Desmarca «Solo días que aún no tienen datos» para actualizarlos.';
     }
     zona.append(marca, marcaExcel, delArchivo, seleccion);
@@ -1406,10 +1406,10 @@ async function revisarSap(nombre: string, sap: LecturaSap, guardados: Guardados,
     punto(c.baseDatos
       ? 'Factor, CC, Canal, Categoría y Empaque de cada producto (hoja Fuente), Producción (Producción SKUs), CD y Regional de cada centro (CDs) y la semana de cada día (Semanas): de «Base Datos» guardada, como las fórmulas del Excel. La capacidad de cada centro: la última guardada (el Excel la busca en su hoja Capacidades).'
       : 'Factor, CC, Canal, Categoría, Empaque y Producción de cada producto, y el CD y la capacidad de cada centro: los últimos guardados (aún no se ha subido «Base Datos»; súbela para tomarlos de ahí, como el Excel).', !c.baseDatos);
-    const origen = (o: 'jefa' | 'hoja' | null, tabla: string) => (o === 'jefa' ? `la tabla ${tabla} que subió tu jefa` : o === 'hoja' ? `la tabla ${tabla} de la hoja Tránsitos guardada` : '');
+    const origen = (o: 'jefa' | 'hoja' | null, tabla: string) => (o === 'jefa' ? `la tabla ${tabla} que se subió` : o === 'hoja' ? `la tabla ${tabla} de la hoja Tránsitos guardada` : '');
     for (const d of c.dias) {
-      const faltan = [d.zltic ? '' : 'ZLTIC', d.tms ? '' : 'TMS CD', d.frcW ? '' : 'FRC Semanal'].filter(Boolean);
-      const de = [d.zltic ? `Tránsitos de ${origen(d.zltic, 'ZLTIC')}` : '', d.tms ? `TMS de ${origen(d.tms, 'TMS CD')}` : '', d.frcW ? `FRC W de ${origen(d.frcW, 'FRC Semanal')}` : ''].filter(Boolean);
+      const faltan = [d.zltic ? '' : 'Tránsito', d.tms ? '' : 'TMS CD', d.frcW ? '' : 'FRC Semanal'].filter(Boolean);
+      const de = [d.zltic ? `Tránsitos de ${origen(d.zltic, 'Tránsito')}` : '', d.tms ? `TMS de ${origen(d.tms, 'TMS CD')}` : '', d.frcW ? `FRC W de ${origen(d.frcW, 'FRC Semanal')}` : ''].filter(Boolean);
       const frc = d.peso !== null ? `FRC = FRC W × ${pct(d.peso)} (el reparto por día de la semana de los días guardados, como el archivo «5. Forecast Diario»)` : 'FRC en 0: no hay días guardados con qué repartir el FRC W';
       punto(`${fechaLarga(d.dia)}: ${[...de, frc].join('; ')}.${faltan.length ? ` Aún no hay ${faltan.join(', ')} de ese día: queda en 0 y se llena solo cuando se suba.` : ''}`, faltan.length > 0 || d.peso === null);
     }
@@ -1419,7 +1419,7 @@ async function revisarSap(nombre: string, sap: LecturaSap, guardados: Guardados,
       const conservadas = d.conservadas.map(x => `${plural(x.filas, 'fila', 'filas')} de ${x.sociedad}`);
       punto(`${fechaLarga(d.dia)}: este archivo trae ${d.sociedades.join(' y ')}${conservadas.length ? `; se conservan ${conservadas.join(' y ')} ya guardadas` : ''}.${d.faltan.length ? ` Aún falta el archivo de ${d.faltan.join(' y ')} de ese día: súbelo cuando lo tengas (no borra lo de este).` : ''}`, d.faltan.length > 0);
     }
-    punto('TMS D+1: solo los sábados, con el plan TMS del domingo, como en el Excel de tu jefa.');
+    punto('TMS D+1: solo los sábados, con el plan TMS del domingo, como en el Excel.');
     punto('Safety Stock, Stock Máx, Preventa, No Show, SO, Bajas YTD, Portafolio y Focos SAI: de las tablas de la hoja Tránsitos guardada, con las mismas llaves del Excel.');
     const nuevos = c.nuevos;
     if (nuevos.length) {
@@ -1438,7 +1438,7 @@ async function revisarSap(nombre: string, sap: LecturaSap, guardados: Guardados,
       const campo = crear('label', 't1-campo');
       const elegir = crear('select');
       elegir.id = 'cdRevVer';
-      for (const d of dias) { const o = crear('option', undefined, `${fechaLarga(d)}${!ya.has(d) ? ' · nuevo' : conExcel.has(d) ? ' · reemplaza el Excel de tu jefa' : ' · reemplaza'}`); o.value = String(d); elegir.append(o); }
+      for (const d of dias) { const o = crear('option', undefined, `${fechaLarga(d)}${!ya.has(d) ? ' · nuevo' : conExcel.has(d) ? ' · reemplaza el Excel del inventario' : ' · reemplaza'}`); o.value = String(d); elegir.append(o); }
       elegir.value = String(v.ver);
       elegir.addEventListener('change', () => { v.ver = Number(elegir.value); pintar(); porId('cdRevVer').focus(); });
       campo.append(crear('span', 't1-etiqueta', 'Ver la ocupación de un día'), elegir);
@@ -1458,7 +1458,7 @@ async function revisarSap(nombre: string, sap: LecturaSap, guardados: Guardados,
     const conservadas = sel.flatMap(d => d.conservadas);
     const faltan = [...new Set(sel.flatMap(d => d.faltan))];
     const sinTabla = (t: 'zltic' | 'tms' | 'frcW', nombre: string) => (sel.some(d => !d[t]) ? [nombre] : []);
-    const sinTablas = [...sinTabla('zltic', 'ZLTIC'), ...sinTabla('tms', 'TMS CD'), ...sinTabla('frcW', 'FRC Semanal')];
+    const sinTablas = [...sinTabla('zltic', 'Tránsito'), ...sinTabla('tms', 'TMS CD'), ...sinTabla('frcW', 'FRC Semanal')];
     const confirmacion = `Listo: se montaron en la hoja ZEXI los datos de SAP${sociedades.length ? ` de ${sociedades.join(' y ')}` : ''} ${dias.length === 1 ? `del ${fechaLarga(dias[0])}` : textoDias(dias)}: ${plural(registros, 'registro', 'registros')} de la Regional Norte`
       + `${conservadas.length ? ` (se conservaron ${conservadas.map(x => `${plural(x.filas, 'fila', 'filas')} de ${x.sociedad}`).join(' y ')} ya guardadas)` : ''}.`
       + `${faltan.length ? ` Falta subir el archivo de ${faltan.join(' y ')} de ese día.` : ''}`
@@ -1959,7 +1959,7 @@ async function armarPartes(tipo: Parte['tipo'], dias: readonly number[], deDias:
     await armar(`${nombre} (2)`, lista.slice(mitad));
   };
   const prefijo = tipo === 'transitos' ? 'Tránsitos ' : tipo === 'transitos_tablas' ? 'Tablas de Tránsitos ' : tipo === 'plantas' ? 'Plantas ' : tipo === 'viajes' ? 'Viajes ' : tipo === 'vttp' ? 'VTTP ' : esTablaJefa(tipo) ? `${TABLAS_JEFA[tipo].archivo} ` : '';
-  for (const [mes, lista] of porMes) await armar(tipo === 'viajes' && mes === 'sin fecha' ? 'Viajes que mantiene la jefa' : `${prefijo}${mes === 'sin fecha' ? 'sin fecha' : nombreMes(mes)}`, lista);
+  for (const [mes, lista] of porMes) await armar(tipo === 'viajes' && mes === 'sin fecha' ? 'Viajes mantenidos a mano' : `${prefijo}${mes === 'sin fecha' ? 'sin fecha' : nombreMes(mes)}`, lista);
   return partes;
 }
 
@@ -2110,7 +2110,7 @@ async function subir(archivo: File | undefined): Promise<ResultadoSubida | null>
           const noTrae = TABLAS_DEL_DIA.filter(t => !trae.has(t)).map(t => TABLAS_JEFA[t].archivo);
           const sinDias = TABLAS_DEL_DIA.filter(t => trae.has(t) && !dias.jefa?.[t]?.length).map(t => TABLAS_JEFA[t].archivo);
           faltante = [
-            noTrae.length ? `No se guardó ${enLista(noTrae)}: este archivo no ${noTrae.length > 1 ? 'las trae' : 'la trae'}${lectura.tablas.some(t => t.listado) ? ' (el Tran de SAP solo trae ZLTIC; TMS CD y TMS Plantas salen del plan TMS del correo, «TMS Shipment Plan T1 dd de <Mes>.xlsb»)' : lectura.tablas.some(t => t.plan) ? ' (el plan TMS trae TMS CD y TMS Plantas; ZLTIC sale del Tran de SAP)' : ''}. Súbe${noTrae.length > 1 ? 'las' : 'la'} con ${noTrae.length > 1 ? 'sus botones' : 'su botón'} cuando ${noTrae.length > 1 ? 'las tengas' : 'la tengas'}.` : '',
+            noTrae.length ? `No se guardó ${enLista(noTrae)}: este archivo no ${noTrae.length > 1 ? 'las trae' : 'la trae'}${lectura.tablas.some(t => t.listado) ? ' (el Tran de SAP solo trae Tránsito; TMS CD y TMS Plantas salen del plan TMS del correo, «TMS Shipment Plan T1 dd de <Mes>.xlsb»)' : lectura.tablas.some(t => t.plan) ? ' (el plan TMS trae TMS CD y TMS Plantas; Tránsito sale del Tran de SAP)' : ''}. Súbe${noTrae.length > 1 ? 'las' : 'la'} con ${noTrae.length > 1 ? 'sus botones' : 'su botón'} cuando ${noTrae.length > 1 ? 'las tengas' : 'la tengas'}.` : '',
             sinDias.length ? `No se guardó ${enLista(sinDias)}: esos días ya tenían datos y elegiste no reemplazarlos.` : '',
           ].filter(Boolean).join(' ');
         }

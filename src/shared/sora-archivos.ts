@@ -26,13 +26,13 @@ export interface TipoArchivo {
 export const TIPOS_ARCHIVO: readonly TipoArchivo[] = [
   // El de los CD y el de las plantas del mismo día (y si el de los CD viene en dos, KOPPS y Bavaria, los dos).
   { clave: 'sap', nombre: 'el ZEXI', formato: 'sap', claves: ['zexi', 'zexis', 'inventario sap', 'inventario de sap', 'sap', 'zexi plantas'], patron: /^zexi (\d{1,2})\b/, ejemplo: '«ZEXI dd.xlsx» y «ZEXI dd Plantas.xlsx»', diario: true },
-  { clave: 'zltic', nombre: 'el Tran (ZLTIC)', formato: 'zltic', claves: ['tran', 'zltic', 'transitos de sap', 'listado de transitos', 'transito de sap'], patron: /^(?:tran|transitos) (\d{1,2})\b/, ejemplo: '«Tran dd.XLS»', diario: true },
+  { clave: 'zltic', nombre: 'el Tran (Tránsito)', formato: 'zltic', claves: ['tran', 'transito', 'zltic', 'transitos de sap', 'listado de transitos', 'transito de sap'], patron: /^(?:tran|transitos) (\d{1,2})\b/, ejemplo: '«Tran dd.XLS»', diario: true },
   { clave: 'tms', nombre: 'el plan TMS', formato: 'tms_cd', claves: ['tms', 'plan tms', 'tms shipment plan', 'shipment plan', 'plan de cargue', 'programa de carga', 'tms cd', 'tms plantas'], patron: /^tms shipment plan(?: t1)? (\d{1,2})\b/, ejemplo: '«TMS Shipment Plan T1 dd de <Mes>.xlsb»', diario: true },
   { clave: 'vttp', nombre: 'el VTTP', formato: 'vttp', claves: ['vttp', 'zse16'], patron: /\bvttp\b/, ejemplo: '«ZSE16 VTTP.xlsx»' },
   { clave: 'frc', nombre: 'el Forecast Diario (FRC Semanal)', formato: 'frc_semanal', claves: ['forecast diario', 'frc semanal', 'forecast semanal', 'frc w', 'forecast'], patron: /^5 forecast diario\b|^forecast diario\b/, ejemplo: '«5. Forecast Diario 2026.xlsx»' },
   // El 3.1 de la jefa: al subirlo, los días que la app armó con SAP quedan con los números de ella (también el TMS
   // cuando ella lo pegó redondeado, que pasa algunos días sin patrón: el 11, el 16 y el 18/12/2026).
-  { clave: 'inventario_jefa', nombre: 'el 3.1 (inventario de la jefa)', formato: 'zexi', claves: ['3 1', '3/1', 'inventario regional norte', 'inventario de la jefa', 'excel de la jefa', 'archivo de la jefa', 'libro de la jefa'], patron: /^3 1 inventario\b/, ejemplo: '«3.1. Inventario Regional Norte H2 2026.xlsx»' },
+  { clave: 'inventario_jefa', nombre: 'el 3.1 (Inventario Regional Norte)', formato: 'zexi', claves: ['3 1', '3/1', 'inventario regional norte', 'inventario de la jefa', 'excel de la jefa', 'archivo de la jefa', 'libro de la jefa'], patron: /^3 1 inventario\b/, ejemplo: '«3.1. Inventario Regional Norte H2 2026.xlsx»' },
 ];
 
 const EXTENSION = /\.(xlsx|xlsm|xlsb|xls|csv)$/i;
