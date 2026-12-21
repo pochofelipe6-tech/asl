@@ -2,6 +2,7 @@ import { porId } from './dom';
 import { mostrarConsolidado, prepararConsolidado, navegacionColumnas, usarFiltrosRecientes } from './consolidado';
 import { iniciarCarga } from './carga';
 import { prepararExcel } from './excel';
+import { activarMiCuenta } from './mi-cuenta';
 
 interface Sheet { id: number; name: string; startRow: number; startColumn?: number; rows: number; columns: number }
 interface Index { sheets: Sheet[]; filtrosRecientes?: boolean }
@@ -497,8 +498,9 @@ async function start() {
     const [userResponse, indexResponse] = await Promise.all([fetch('/api/me'), fetch('/api/frescura/indice.json')]);
     if (userResponse.status === 401) { location.href = '/'; return; }
     if (!userResponse.ok) throw new Error('No se pudo cargar la información del usuario.');
-    const user: { nombre: string; rol?: string } = await userResponse.json();
+    const user: { nombre: string; usuario?: string; rol?: string } = await userResponse.json();
     porId('userName').textContent = user.nombre;
+    activarMiCuenta(user);
     // Solo los administradores importan el Excel de frescura (el servidor lo exige): a los demás se les esconde.
     document.documentElement.toggleAttribute('data-solo-lectura', user.rol !== 'administrador');
     if (!indexResponse.ok) {

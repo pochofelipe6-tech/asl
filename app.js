@@ -2435,18 +2435,18 @@ var rutasInventario = (pool, sesion) => {
 
 // src/server/usuarios.ts
 import express9 from "express";
-import { randomBytes, randomInt, scrypt as scryptConCallback, timingSafeEqual } from "node:crypto";
+import { createCipheriv, createDecipheriv, hkdfSync, randomBytes, randomInt, scrypt as scryptConCallback, timingSafeEqual } from "node:crypto";
 import { promisify } from "node:util";
 
 // src/shared/usuarios.ts
 var ROLES = ["administrador", "usuario"];
 var CLAVE_MIN = 8;
 var CLAVE_MAX = 72;
-var normalizarCedula = (valor) => String(valor ?? "").replace(/[\s.,\-]/g, "");
-function errorCedula(cedula) {
-  if (!cedula) return "Escribe tu n\xFAmero de c\xE9dula.";
-  if (!/^\d+$/.test(cedula)) return "La c\xE9dula solo lleva n\xFAmeros.";
-  if (cedula.length < 5 || cedula.length > 12) return "La c\xE9dula debe tener entre 5 y 12 n\xFAmeros.";
+var normalizarUsuario = (valor) => String(valor ?? "").normalize("NFD").replace(new RegExp("\\p{M}", "gu"), "").replace(/\s/g, "");
+function errorUsuario(usuario) {
+  if (!usuario) return "Escribe tu usuario.";
+  if (usuario.length < 3 || usuario.length > 40) return "El usuario debe tener entre 3 y 40 caracteres.";
+  if (!/^[A-Za-z][A-Za-z0-9._-]*$/.test(usuario)) return "El usuario empieza por una letra y solo lleva letras, n\xFAmeros, puntos y guiones.";
   return null;
 }
 var normalizarNombre = (valor) => String(valor ?? "").trim().replace(/\s+/g, " ");
@@ -2456,12 +2456,12 @@ function errorNombre(nombre) {
   if (!/^[\p{L}][\p{L} .'\-]*$/u.test(nombre)) return "El nombre solo puede llevar letras y espacios.";
   return null;
 }
-function errorClave(clave4, cedula = "") {
+function errorClave(clave4, usuario = "") {
   if (!clave4) return "Escribe una contrase\xF1a.";
   if (clave4.length < CLAVE_MIN) return `La contrase\xF1a debe tener al menos ${CLAVE_MIN} caracteres.`;
   if (clave4.length > CLAVE_MAX) return `La contrase\xF1a puede tener m\xE1ximo ${CLAVE_MAX} caracteres.`;
   if (!new RegExp("\\p{L}", "u").test(clave4) || !/\d/.test(clave4)) return "La contrase\xF1a debe tener letras y n\xFAmeros.";
-  if (cedula && clave4.includes(cedula)) return "La contrase\xF1a no puede contener tu c\xE9dula.";
+  if (usuario && clave4.toLowerCase().includes(usuario.toLowerCase())) return "La contrase\xF1a no puede contener tu usuario.";
   return null;
 }
 var esRol = (v) => typeof v === "string" && ROLES.includes(v);
@@ -2482,6 +2482,29 @@ async function verificarClave(clave4, guardada) {
   const obtenido = await scrypt(clave4.normalize("NFKC"), Buffer.from(sal, "base64"), esperado.length, { N: Number(N), r: Number(r), p: Number(p), maxmem: SCRYPT.maxmem });
   return obtenido.length === esperado.length && timingSafeEqual(obtenido, esperado);
 }
+function crearCofre(secreto) {
+  const llave = Buffer.from(hkdfSync("sha256", secreto, "", "usuarios_acceso:clave_visible:v1", 32));
+  return {
+    cifrar(clave4) {
+      const iv = randomBytes(12);
+      const c = createCipheriv("aes-256-gcm", llave, iv);
+      const datos = Buffer.concat([c.update(clave4, "utf8"), c.final()]);
+      return ["v1", iv.toString("base64"), c.getAuthTag().toString("base64"), datos.toString("base64")].join("$");
+    },
+    /** null si no hay copia o si se cifró con otra llave (otro JWT_SECRET). */
+    descifrar(guardada) {
+      const [version, iv, sello, datos] = (guardada ?? "").split("$");
+      if (version !== "v1" || !iv || !sello || !datos) return null;
+      try {
+        const d = createDecipheriv("aes-256-gcm", llave, Buffer.from(iv, "base64"), { authTagLength: 16 });
+        d.setAuthTag(Buffer.from(sello, "base64"));
+        return Buffer.concat([d.update(Buffer.from(datos, "base64")), d.final()]).toString("utf8");
+      } catch {
+        return null;
+      }
+    }
+  };
+}
 function claveTemporal() {
   const letras = "ABCDEFGHJKMNPQRSTUVWXYZabcdefghjkmnpqrstuvwxyz", numeros = "23456789", todos = letras + numeros;
   const c = Array.from({ length: 10 }, () => todos[randomInt(todos.length)]);
@@ -2491,9 +2514,12 @@ function claveTemporal() {
 }
 var TABLA = `create table if not exists public.usuarios_acceso (
   id uuid primary key default gen_random_uuid(),
-  cedula text not null unique,
+  usuario text,
+  cedula text unique,
   nombre text not null,
   clave text not null,
+  clave_visible text,
+  clave_inicial boolean not null default false,
   rol text not null default 'usuario' check (rol in ('administrador', 'usuario')),
   estado text not null default 'pendiente' check (estado in ('pendiente', 'activo', 'inactivo', 'rechazado')),
   debe_cambiar boolean not null default false,
@@ -2505,12 +2531,13 @@ var TABLA = `create table if not exists public.usuarios_acceso (
   creado_en timestamptz not null default now(),
   actualizado_en timestamptz not null default now()
 )`;
-var COLUMNAS_PANEL = "id, cedula, nombre, rol, estado, debe_cambiar, creado_en, ultimo_ingreso, aprobado_por, aprobado_en";
-var INCORRECTO = "C\xE9dula o contrase\xF1a incorrectas.";
+var INDICE = "create unique index if not exists usuarios_acceso_usuario on public.usuarios_acceso (lower(usuario))";
+var COLUMNAS_PANEL = "id, usuario, nombre, rol, estado, debe_cambiar, clave_inicial, (clave_visible is not null) as con_clave, creado_en, ultimo_ingreso, aprobado_por, aprobado_en";
+var INCORRECTO = "Usuario o contrase\xF1a incorrectos.";
 var MAX_INTENTOS = 5;
 var MINUTOS_BLOQUEO = 15;
 var VIGENCIA_MS = 6e4;
-function crearAcceso(pool, abrirSesion2, sesion) {
+function crearAcceso(pool, abrirSesion2, sesion, cofre) {
   let tablaLista = null;
   const crearTabla = (db) => tablaLista ??= (async () => {
     const client = await db.connect();
@@ -2518,6 +2545,7 @@ function crearAcceso(pool, abrirSesion2, sesion) {
       await client.query("begin");
       await client.query("select pg_advisory_xact_lock(hashtext($1))", ["usuarios_acceso:crear"]);
       await client.query(TABLA);
+      await client.query(INDICE);
       await client.query("alter table public.usuarios_acceso enable row level security");
       await client.query("revoke all on public.usuarios_acceso from anon, authenticated");
       await client.query("commit");
@@ -2550,43 +2578,57 @@ function crearAcceso(pool, abrirSesion2, sesion) {
     const guardado = vigentes.get(id);
     if (!fresco && guardado && guardado.hasta > Date.now()) return guardado.usuario;
     if (!pool || !/^[0-9a-f-]{36}$/i.test(id)) return null;
-    const { rows } = await conTabla(pool, () => pool.query("select nombre, rol, estado from public.usuarios_acceso where id = $1", [id]));
-    const usuario = rows[0]?.estado === "activo" ? { nombre: String(rows[0].nombre), rol: rows[0].rol } : null;
+    const { rows } = await conTabla(pool, () => pool.query("select usuario, nombre, rol, estado from public.usuarios_acceso where id = $1", [id]));
+    const usuario = rows[0]?.estado === "activo" ? { usuario: String(rows[0].usuario ?? ""), nombre: String(rows[0].nombre), rol: rows[0].rol } : null;
     vigentes.set(id, { hasta: Date.now() + VIGENCIA_MS, usuario });
     return usuario;
   }
+  const minutosBloqueo = (hasta) => {
+    const ms = hasta ? new Date(hasta).getTime() - Date.now() : 0;
+    return ms > 0 ? Math.max(1, Math.ceil(ms / 6e4)) : 0;
+  };
+  const bloqueada = (res, minutos) => res.status(429).json({ error: `Demasiados intentos fallidos con este usuario. Espera ${minutos} ${minutos === 1 ? "minuto" : "minutos"} e int\xE9ntalo de nuevo.` });
+  async function anotarFallo(db, fila) {
+    const intentos = Number(fila.intentos_fallidos) + 1;
+    if (intentos >= MAX_INTENTOS) {
+      await db.query(`update public.usuarios_acceso set intentos_fallidos = 0, bloqueado_hasta = now() + interval '${MINUTOS_BLOQUEO} minutes' where id = $1`, [fila.id]);
+    } else await db.query("update public.usuarios_acceso set intentos_fallidos = $2 where id = $1", [fila.id, intentos]);
+  }
+  const guardarClave = async (db, id, nueva) => {
+    await db.query(
+      "update public.usuarios_acceso set clave = $2, clave_visible = $3, clave_inicial = false, debe_cambiar = false, intentos_fallidos = 0, bloqueado_hasta = null, actualizado_en = now() where id = $1",
+      [id, await cifrarClave(nueva), cofre.cifrar(nueva)]
+    );
+  };
   const login = async (req, res) => {
     if (!pool) {
       res.status(503).json({ error: "El inicio de sesi\xF3n no est\xE1 disponible: falta la conexi\xF3n con la base de datos." });
       return;
     }
-    const cedula = normalizarCedula(req.body?.cedula);
+    const usuario = normalizarUsuario(req.body?.usuario);
     const clave4 = String(req.body?.password ?? "");
     const nueva = req.body?.nueva === void 0 || req.body?.nueva === null ? null : String(req.body.nueva);
-    if (errorCedula(cedula) || !clave4) {
-      res.status(400).json({ error: "Escribe tu c\xE9dula y tu contrase\xF1a." });
+    if (!usuario || !clave4) {
+      res.status(400).json({ error: "Escribe tu usuario y tu contrase\xF1a." });
       return;
     }
     try {
       const fila = (await conTabla(pool, () => pool.query(
-        "select id, nombre, clave, rol, estado, debe_cambiar, intentos_fallidos, bloqueado_hasta from public.usuarios_acceso where cedula = $1",
-        [cedula]
+        "select id, usuario, nombre, clave, rol, estado, debe_cambiar, clave_inicial, intentos_fallidos, bloqueado_hasta from public.usuarios_acceso where lower(usuario) = lower($1)",
+        [usuario]
       ))).rows[0];
       if (!fila) {
         await verificarClave(clave4, await falsa());
         res.status(401).json({ error: INCORRECTO });
         return;
       }
-      if (fila.bloqueado_hasta && new Date(fila.bloqueado_hasta).getTime() > Date.now()) {
-        const minutos = Math.max(1, Math.ceil((new Date(fila.bloqueado_hasta).getTime() - Date.now()) / 6e4));
-        res.status(429).json({ error: `Demasiados intentos fallidos con esta c\xE9dula. Espera ${minutos} ${minutos === 1 ? "minuto" : "minutos"} e int\xE9ntalo de nuevo.` });
+      const minutos = minutosBloqueo(fila.bloqueado_hasta);
+      if (minutos) {
+        bloqueada(res, minutos);
         return;
       }
       if (!await verificarClave(clave4, String(fila.clave))) {
-        const intentos = Number(fila.intentos_fallidos) + 1;
-        if (intentos >= MAX_INTENTOS) {
-          await pool.query(`update public.usuarios_acceso set intentos_fallidos = 0, bloqueado_hasta = now() + interval '${MINUTOS_BLOQUEO} minutes' where id = $1`, [fila.id]);
-        } else await pool.query("update public.usuarios_acceso set intentos_fallidos = $2 where id = $1", [fila.id, intentos]);
+        await anotarFallo(pool, fila);
         res.status(401).json({ error: INCORRECTO });
         return;
       }
@@ -2605,22 +2647,72 @@ function crearAcceso(pool, abrirSesion2, sesion) {
       }
       if (fila.debe_cambiar) {
         if (nueva === null) {
-          res.status(409).json({ code: "DEBE_CAMBIAR", error: "Tu contrase\xF1a fue restablecida. Crea una nueva para continuar." });
+          res.status(409).json({ code: "DEBE_CAMBIAR", error: fila.clave_inicial ? "Entraste con la contrase\xF1a que te asignaron. Crea la tuya para continuar." : "Tu contrase\xF1a fue restablecida. Crea una nueva para continuar." });
           return;
         }
-        const problema = errorClave(nueva, cedula) ?? (nueva === clave4 ? "La nueva contrase\xF1a debe ser distinta a la temporal." : null);
+        const problema = errorClave(nueva, String(fila.usuario)) ?? (nueva === clave4 ? "La nueva contrase\xF1a debe ser distinta a la temporal." : null);
         if (problema) {
           res.status(400).json({ code: "DEBE_CAMBIAR", error: problema });
           return;
         }
-        await pool.query("update public.usuarios_acceso set clave = $2, debe_cambiar = false, actualizado_en = now() where id = $1", [fila.id, await cifrarClave(nueva)]);
+        await guardarClave(pool, fila.id, nueva);
       }
       await pool.query("update public.usuarios_acceso set intentos_fallidos = 0, bloqueado_hasta = null, ultimo_ingreso = now() where id = $1", [fila.id]);
-      vigentes.set(String(fila.id), { hasta: Date.now() + VIGENCIA_MS, usuario: { nombre: String(fila.nombre), rol: fila.rol } });
-      abrirSesion2(res, { sub: String(fila.id), cedula, nombre: String(fila.nombre), rol: String(fila.rol) });
-      res.json({ nombre: fila.nombre });
+      vigentes.set(String(fila.id), { hasta: Date.now() + VIGENCIA_MS, usuario: { usuario: String(fila.usuario), nombre: String(fila.nombre), rol: fila.rol } });
+      abrirSesion2(res, { sub: String(fila.id), usuario: String(fila.usuario), nombre: String(fila.nombre), rol: String(fila.rol) });
+      res.json({ nombre: fila.nombre, claveInicial: fila.clave_inicial === true });
     } catch (error) {
       fallo(res, error, "No se pudo iniciar sesi\xF3n. Int\xE9ntalo m\xE1s tarde.");
+    }
+  };
+  const cambiarClave = async (req, res) => {
+    const s = sesion(req);
+    if (!s) {
+      res.status(401).json({ error: "Inicia sesi\xF3n para cambiar tu contrase\xF1a." });
+      return;
+    }
+    if (req.get("sec-fetch-site") === "cross-site") {
+      res.status(403).json({ error: "Abre la aplicaci\xF3n para hacer cambios." });
+      return;
+    }
+    if (!pool) {
+      res.status(503).json({ error: "Falta la conexi\xF3n con la base de datos." });
+      return;
+    }
+    const actual = String(req.body?.actual ?? "");
+    const nueva = String(req.body?.nueva ?? "");
+    if (!actual) {
+      res.status(400).json({ error: "Escribe tu contrase\xF1a actual." });
+      return;
+    }
+    try {
+      const fila = (await conTabla(pool, () => pool.query(
+        "select id, usuario, clave, estado, intentos_fallidos, bloqueado_hasta from public.usuarios_acceso where id = $1",
+        [s.sub]
+      ))).rows[0];
+      if (fila?.estado !== "activo") {
+        res.status(401).json({ error: "Tu sesi\xF3n ya no est\xE1 activa. Vuelve a entrar." });
+        return;
+      }
+      const minutos = minutosBloqueo(fila.bloqueado_hasta);
+      if (minutos) {
+        bloqueada(res, minutos);
+        return;
+      }
+      if (!await verificarClave(actual, String(fila.clave))) {
+        await anotarFallo(pool, fila);
+        res.status(400).json({ code: "ACTUAL", error: "La contrase\xF1a actual no es correcta." });
+        return;
+      }
+      const problema = errorClave(nueva, String(fila.usuario ?? "")) ?? (nueva === actual ? "La nueva contrase\xF1a debe ser distinta a la actual." : null);
+      if (problema) {
+        res.status(400).json({ error: problema });
+        return;
+      }
+      await guardarClave(pool, fila.id, nueva);
+      res.json({ mensaje: "Contrase\xF1a cambiada. \xDAsala la pr\xF3xima vez que entres." });
+    } catch (error) {
+      fallo(res, error, "No se pudo cambiar la contrase\xF1a. Int\xE9ntalo m\xE1s tarde.");
     }
   };
   const registro = async (req, res) => {
@@ -2628,10 +2720,10 @@ function crearAcceso(pool, abrirSesion2, sesion) {
       res.status(503).json({ error: "El registro no est\xE1 disponible: falta la conexi\xF3n con la base de datos." });
       return;
     }
-    const cedula = normalizarCedula(req.body?.cedula);
+    const usuario = normalizarUsuario(req.body?.usuario);
     const nombre = normalizarNombre(req.body?.nombre);
     const clave4 = String(req.body?.password ?? "");
-    const problema = errorCedula(cedula) ?? errorNombre(nombre) ?? errorClave(clave4, cedula);
+    const problema = errorUsuario(usuario) ?? errorNombre(nombre) ?? errorClave(clave4, usuario);
     if (problema) {
       res.status(400).json({ error: problema });
       return;
@@ -2639,14 +2731,14 @@ function crearAcceso(pool, abrirSesion2, sesion) {
     try {
       const hash = await cifrarClave(clave4);
       const { rows } = await conTabla(pool, () => pool.query(
-        "insert into public.usuarios_acceso (cedula, nombre, clave) values ($1, $2, $3) on conflict (cedula) do nothing returning id",
-        [cedula, nombre, hash]
+        "insert into public.usuarios_acceso (usuario, nombre, clave, clave_visible) values ($1, $2, $3, $4) on conflict (lower(usuario)) do nothing returning id",
+        [usuario, nombre, hash, cofre.cifrar(clave4)]
       ));
       if (!rows[0]) {
-        res.status(409).json({ error: "Esa c\xE9dula ya est\xE1 registrada. Si olvidaste tu contrase\xF1a, pide al administrador que la restablezca." });
+        res.status(409).json({ error: "Ese usuario ya existe: elige otro. Si es tuyo y olvidaste tu contrase\xF1a, pide al administrador que la restablezca." });
         return;
       }
-      res.status(201).json({ mensaje: "Registro enviado. Cuando un administrador lo apruebe podr\xE1s entrar con tu c\xE9dula y tu contrase\xF1a." });
+      res.status(201).json({ mensaje: "Registro enviado. Cuando un administrador lo apruebe podr\xE1s entrar con tu usuario y tu contrase\xF1a." });
     } catch (error) {
       fallo(res, error, "No se pudo registrar. Int\xE9ntalo m\xE1s tarde.");
     }
@@ -2673,7 +2765,7 @@ function crearAcceso(pool, abrirSesion2, sesion) {
         res.status(403).json({ error: "Solo un administrador puede administrar usuarios." });
         return;
       }
-      res.locals.admin = { ...s, nombre: yo.nombre };
+      res.locals.admin = { ...s, usuario: yo.usuario, nombre: yo.nombre };
       next();
     } catch (error) {
       fallo(res, error, "No se pudo comprobar tu sesi\xF3n.");
@@ -2682,11 +2774,33 @@ function crearAcceso(pool, abrirSesion2, sesion) {
   admin.get("/", async (_req, res) => {
     try {
       const { rows } = await conTabla(pool, () => pool.query(
-        `select ${COLUMNAS_PANEL} from public.usuarios_acceso order by (estado = 'pendiente') desc, creado_en desc`
+        `select ${COLUMNAS_PANEL} from public.usuarios_acceso order by (estado = 'pendiente') desc, creado_en desc, nombre`
       ));
       res.json({ usuarios: rows });
     } catch (error) {
       fallo(res, error, "No se pudieron consultar los usuarios.");
+    }
+  });
+  admin.get("/:id/clave", async (req, res) => {
+    const id = String(req.params.id);
+    if (!/^[0-9a-f-]{36}$/i.test(id)) {
+      res.status(404).json({ error: "Ese usuario no existe." });
+      return;
+    }
+    try {
+      const fila = (await pool.query("select clave_visible from public.usuarios_acceso where id = $1", [id])).rows[0];
+      if (!fila) {
+        res.status(404).json({ error: "Ese usuario no existe." });
+        return;
+      }
+      const clave4 = cofre.descifrar(fila.clave_visible);
+      if (clave4 === null) {
+        res.status(409).json({ error: "Esta contrase\xF1a no se puede mostrar. Restabl\xE9cela para darle una nueva." });
+        return;
+      }
+      res.json({ clave: clave4 });
+    } catch (error) {
+      fallo(res, error, "No se pudo consultar la contrase\xF1a.");
     }
   });
   admin.post("/:id", async (req, res) => {
@@ -2737,7 +2851,7 @@ function crearAcceso(pool, abrirSesion2, sesion) {
       case "aprobar":
         if (!esRol(rol)) return no("Elige el rol del usuario.", 400);
         if (u.estado !== "pendiente" && u.estado !== "rechazado") return no("Este usuario ya fue aprobado.");
-        return { usuario: await guardar("estado = 'activo', rol = $2, aprobado_por = $3, aprobado_en = now()", [rol, `${yo.nombre} (${yo.cedula})`]) };
+        return { usuario: await guardar("estado = 'activo', rol = $2, aprobado_por = $3, aprobado_en = now()", [rol, `${yo.nombre} (${yo.usuario})`]) };
       case "rechazar":
         if (u.estado !== "pendiente") return no("Solo se puede rechazar un registro pendiente.");
         return { usuario: await guardar("estado = 'rechazado'") };
@@ -2754,11 +2868,11 @@ function crearAcceso(pool, abrirSesion2, sesion) {
         if (esYo) return no("No puedes cambiar tu propio rol.");
         if (u.estado !== "activo" && u.estado !== "inactivo") return no("Primero aprueba el registro.");
         if (rol !== "administrador" && await dejaSinAdmins()) return no("Es el \xFAnico administrador activo: nombra otro antes de quitarle el rol.");
-        return { usuario: await guardar("rol = $2", [rol]) };
+        return { usuario: await guardar(rol === "administrador" && u.clave_inicial ? "rol = $2, debe_cambiar = true" : "rol = $2", [rol]) };
       case "restablecer": {
         if (u.estado === "pendiente" || u.estado === "rechazado") return no("Primero aprueba el registro.");
         const temporal = claveTemporal();
-        const usuario = await guardar("clave = $2, debe_cambiar = true, intentos_fallidos = 0, bloqueado_hasta = null", [await cifrarClave(temporal)]);
+        const usuario = await guardar("clave = $2, clave_visible = $3, clave_inicial = false, debe_cambiar = true, intentos_fallidos = 0, bloqueado_hasta = null", [await cifrarClave(temporal), cofre.cifrar(temporal)]);
         return { usuario, temporal };
       }
       case "eliminar":
@@ -2769,7 +2883,7 @@ function crearAcceso(pool, abrirSesion2, sesion) {
         return no("Acci\xF3n desconocida.", 400);
     }
   }
-  return { login, registro, admin, vigente };
+  return { login, registro, cambiarClave, admin, vigente };
 }
 
 // server.ts
@@ -2805,7 +2919,9 @@ var leerSesion = (req) => {
   if (typeof token !== "string") return null;
   try {
     const datos = jwt.verify(token, JWT_SECRET);
-    return typeof datos === "object" && typeof datos.cedula === "string" ? datos : null;
+    if (typeof datos !== "object" || typeof datos.sub !== "string") return null;
+    if (typeof datos.usuario !== "string" && typeof datos.cedula !== "string") return null;
+    return { sub: datos.sub, usuario: String(datos.usuario ?? ""), nombre: String(datos.nombre ?? ""), rol: String(datos.rol ?? "") };
   } catch {
     return null;
   }
@@ -2837,7 +2953,7 @@ var dbFrescura = process.env.SUPABASE_DB_URL ? new pg.Pool({ connectionString: p
 dbFrescura?.on("error", (error) => console.error("Conexi\xF3n a Supabase cerrada:", error.message));
 dbFrescura?.on("connect", (cliente) => cliente.on("error", (error) => console.error("Conexi\xF3n a Supabase cortada mientras se usaba:", error.message)));
 var abrirSesion = (res, sesion) => {
-  const token = jwt.sign({ sub: sesion.sub, cedula: sesion.cedula, nombre: sesion.nombre, rol: sesion.rol }, JWT_SECRET, { expiresIn: DURACION_SESION / 1e3 });
+  const token = jwt.sign({ sub: sesion.sub, usuario: sesion.usuario, nombre: sesion.nombre, rol: sesion.rol }, JWT_SECRET, { expiresIn: DURACION_SESION / 1e3 });
   res.cookie(COOKIE, token, {
     httpOnly: true,
     sameSite: "lax",
@@ -2845,8 +2961,9 @@ var abrirSesion = (res, sesion) => {
     maxAge: DURACION_SESION
   });
 };
-var acceso = crearAcceso(dbFrescura, abrirSesion, leerSesion);
+var acceso = crearAcceso(dbFrescura, abrirSesion, leerSesion, crearCofre(JWT_SECRET));
 app.post("/api/login", limiteLogin, acceso.login);
+app.post("/api/clave", acceso.cambiarClave);
 app.post("/api/registro", limiteRegistro, acceso.registro);
 app.use("/api/usuarios", acceso.admin);
 app.post("/api/logout", (req, res) => {
@@ -2864,7 +2981,7 @@ async function sesionVigente(req, res) {
       res.clearCookie(COOKIE);
       return null;
     }
-    return { ...sesion, nombre: usuario.nombre, rol: usuario.rol };
+    return { ...sesion, ...usuario };
   } catch (error) {
     console.error("No se pudo confirmar la sesi\xF3n:", error.message);
     return sesion;
@@ -2876,7 +2993,7 @@ app.get("/api/me", async (req, res) => {
     res.status(401).json({ error: "No has iniciado sesi\xF3n." });
     return;
   }
-  res.json({ cedula: sesion.cedula, nombre: sesion.nombre, rol: sesion.rol });
+  res.json({ id: sesion.sub, usuario: sesion.usuario, nombre: sesion.nombre, rol: sesion.rol });
 });
 app.use("/api/preventas", rutasPreventas(dbFrescura, leerSesion));
 app.use("/api/formularios", rutasFormularios(dbFrescura, leerSesion));
