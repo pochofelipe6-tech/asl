@@ -8,7 +8,12 @@ import { calcularTabla } from './libro-tablas.ts';
 import type { Registro, TablaCalculada, TipoFilaTabla } from './libro-tablas.ts';
 import { registrosDeHoja, tablaDelLibro, titulosData } from './libro-transitos.ts';
 import type { Elegidos } from './libro-transitos.ts';
-import { VTTP } from './libro-data.ts';
+import { COL, VTTP } from './libro-data.ts';
+import { mesDe } from './t1.ts';
+
+/** Con este color se marcan en DATA los viajes que salieron en un mes anterior al del día (columnas Material a Placa). */
+export const AMARILLO_MES_ANTERIOR = '#FFFF00';
+const SIN_COLOR = /^#?(ff)?ffffff$/i;
 
 export const PREFIJO_TRANSITOS = 'transitos:';
 export const ID_LIBRO = 'transitos:libro';
@@ -173,7 +178,18 @@ export function componerHoja(libro: Pick<LibroGuardado, 'estilos' | 'filtros'>, 
 
   if (h.nombre === 'DATA') {
     for (const f of [...r.filas.keys()]) if (f >= 1) r.filas.delete(f);
-    for (const [f, v, s] of d.data) r.filas.set(f, { v: [...v], s: [...s] });
+    const mes = mesDe(d.dia);
+    for (const [f, v, s] of d.data) {
+      const estilosFila = [...s], salida = v[COL.fecha];
+      // Los que ya traen color del Excel (rojo, naranja) lo conservan.
+      if (typeof salida === 'number' && salida > 0 && mesDe(salida) < mes) {
+        for (let c: number = COL.material; c <= COL.placa; c++) {
+          const e = estilos[s[c] ?? 0] ?? {};
+          if (!e.fondo || SIN_COLOR.test(e.fondo)) estilosFila[c] = indice({ ...e, fondo: AMARILLO_MES_ANTERIOR, texto: '#000000' });
+        }
+      }
+      r.filas.set(f, { v: [...v], s: estilosFila });
+    }
     if (d.data.length) zonas.push({ tipo: 'data', nombre: 'DATA', f1: 1, c1: 0, f2: d.data.length, c2: 43 });
   }
   if (h.nombre === 'VTTP' && d.vttp) {

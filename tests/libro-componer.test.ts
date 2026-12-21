@@ -33,6 +33,22 @@ test('recalcula la tabla en su lugar y mueve con su rótulo la columna pegada qu
   assert.equal(c.zonas.length, 1);
 });
 
+test('en DATA quedan en amarillo los viajes de meses anteriores al del día; los que traen otro color lo conservan', () => {
+  // Estilos: 0 normal, 1 con formato y sin relleno, 2 rojo.
+  const estilos = [{}, { formato: 'dd/mm/yyyy' }, { fondo: '#FF0000', texto: '#FFFFFF' }];
+  const fila = (f: number, salida: number | null, estilo: number): HojaLibro['filas'][number] => [f, ['AV392222', 2222, 'Pony', 8922240001, salida, ...Array(12).fill('x')], Array(17).fill(estilo)];
+  const data = [fila(1, 45168, 2), fila(2, 46346, 1), fila(3, 46356, 0), fila(4, 46357, 1), fila(5, 46376, 1), fila(6, null, 1)]; // 2023, 20/11, 30/11, 01/12, 20/12 y sin fecha
+  const c = componerHoja({ estilos, filtros: [] }, hoja({ nombre: 'DATA', filas: [[0, ['Llave'], [0]]] }), { ...dia([]), dia: 46377, data }, () => undefined);
+  const fondos = (f: number) => c.hoja.filas.find(x => x[0] === f)![2].map(s => c.estilos[s].fondo ?? '');
+  assert.deepEqual([1, 2, 3, 4, 5, 6].map(f => fondos(f)[1]), ['#FF0000', '#FFFF00', '#FFFF00', '', '', '']);
+  assert.deepEqual(fondos(2), ['', ...Array(15).fill('#FFFF00'), ''], 'de Material a Placa, como en el Excel');
+  assert.equal(c.estilos[c.hoja.filas.find(x => x[0] === 2)![2][4]].formato, 'dd/mm/yyyy', 'conserva el formato de la celda');
+  assert.equal(estilos.length, 3, 'los estilos guardados no cambian');
+  // En enero, los de diciembre también son de un mes anterior.
+  const enero = componerHoja({ estilos, filtros: [] }, hoja({ nombre: 'DATA' }), { ...dia([]), dia: 46390, data }, () => undefined);
+  assert.equal(enero.estilos[enero.hoja.filas.find(x => x[0] === 5)![2][1]].fondo, '#FFFF00');
+});
+
 test('lee los registros de un rango de la misma hoja (columnas enteras)', () => {
   const filas: HojaLibro['filas'] = [[0, [null, 'Entrega', 'Load'], []], [1, [null, 6110402579, 20722979], []], [2, [null, null, null], []], [3, [null, 8924492209, 0], []]];
   assert.deepEqual(registrosDeRango(filas, 'B:C'), [{ Entrega: 6110402579, Load: 20722979 }, { Entrega: 8924492209, Load: 0 }]);

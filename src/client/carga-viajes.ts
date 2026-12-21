@@ -37,12 +37,61 @@ let hojaActiva: string | null = null;
 const seleccionPorHoja = new Map<string, Celda | null>();
 let aviso = '';
 
-async function pedirLibro(): Promise<Libro | null> {
-  const r = await fetch(`/api/inventario/hojas?prefijo=${encodeURIComponent(PREFIJO_TRANSITOS)}`);
+type HojaGuardada = { id: string } & Guardada<unknown>;
+/**
+ * Copia del libro en el navegador, hoja por hoja (unos 7 MB, más de un minuto con internet lento): solo se vuelve a
+ * descargar la hoja que alguien cambió. La dirección de cada copia lleva la fecha de su último cambio.
+ */
+const COPIA_LIBRO = 'libro-transitos';
+const rutaHoja = (id: string) => `/api/inventario/hojas/${encodeURIComponent(id)}`;
+const abrirCopia = async () => ('caches' in window ? caches.open(COPIA_LIBRO).catch(() => null) : null);
+async function guardarCopia(h: HojaGuardada) {
+  if (!h.actualizado_en) return;
+  try {
+    const copia = await abrirCopia();
+    if (!copia) return;
+    const ruta = rutaHoja(h.id);
+    for (const vieja of await copia.keys()) if (new URL(vieja.url).pathname === ruta) await copia.delete(vieja);
+    await copia.put(`${ruta}?v=${encodeURIComponent(h.actualizado_en)}`, new Response(JSON.stringify(h), { headers: { 'Content-Type': 'application/json' } }));
+  } catch { /* Sin espacio para la copia: la página funciona igual. */ }
+}
+/** Lo que responde el servidor, o un error con su mensaje. */
+async function pedirJson<T>(url: string, mensaje: string): Promise<T> {
+  const r = await fetch(url);
   if (r.status === 401) { location.replace('/'); throw new Error('La sesión terminó.'); }
   const cuerpo = await r.json().catch(() => ({}));
-  if (!r.ok) throw new Error(cuerpo.error || 'No se pudo traer el libro de tránsitos.');
-  const lista = (cuerpo.hojas ?? []) as ({ id: string } & Guardada<unknown>)[];
+  if (!r.ok) throw new Error(cuerpo.error || mensaje);
+  return cuerpo as T;
+}
+async function pedirHoja(id: string): Promise<HojaGuardada> {
+  const h = await pedirJson<HojaGuardada>(rutaHoja(id), 'No se pudo traer el libro de tránsitos.');
+  await guardarCopia(h);
+  return h;
+}
+
+/** Trae el libro: de la copia del navegador lo que no ha cambiado y del servidor lo demás, avisando cuánto lleva. */
+async function pedirLibro(avance: (texto: string) => void = () => undefined): Promise<Libro | null> {
+  const { hojas: hay = [] } = await pedirJson<{ hojas?: { id: string; actualizado_en: string }[] }>(`/api/inventario/hojas?prefijo=${encodeURIComponent(PREFIJO_TRANSITOS)}&lista=1`, 'No se pudo traer el libro de tránsitos.');
+  if (!hay.some(x => x.id === ID_LIBRO)) return null;
+  const copia = await abrirCopia();
+  const lista: HojaGuardada[] = [], faltan: string[] = [];
+  await Promise.all(hay.map(async x => {
+    const guardada = await copia?.match(`${rutaHoja(x.id)}?v=${encodeURIComponent(x.actualizado_en)}`).then(r => r?.json() as Promise<HojaGuardada> | undefined).catch(() => undefined);
+    if (guardada?.datos) lista.push(guardada); else faltan.push(x.id);
+  }));
+  // De a dos (el servidor atiende pocas a la vez). Cada hoja que llega queda en la copia: si algo falla, al reintentar sigue desde ahí.
+  const total = faltan.length;
+  let listas = 0;
+  const decir = () => avance(`Cargando el libro: ${listas} de ${plural(total, 'hoja', 'hojas')}… La primera vez puede tardar; después abre enseguida.`);
+  const turno = async () => {
+    for (let id = faltan.shift(); id; id = faltan.shift()) {
+      const hoja = id;
+      lista.push(await pedirHoja(hoja).catch(() => pedirHoja(hoja)));
+      listas++;
+      decir();
+    }
+  };
+  if (total) { decir(); await Promise.all([turno(), turno()]); }
   const l = lista.find(x => x.id === ID_LIBRO) as Guardada<LibroGuardado> | undefined;
   if (!l) return null;
   const hojas = new Map<string, Guardada<HojaLibro>>();
@@ -66,24 +115,30 @@ async function guardar(id: string, g: Guardada<unknown>): Promise<boolean> {
   g.version = Number(cuerpo.version);
   g.usuario_nombre = cuerpo.usuario_nombre;
   g.actualizado_en = cuerpo.actualizado_en;
+  void guardarCopia({ id, ...g });
   return true;
 }
 
 /** Trae (o reutiliza) los viajes, el VTTP, Base Datos y el libro. false si aún no hay viajes guardados. */
 export async function asegurarViajes(estados: EstadosInventario): Promise<boolean> {
   const version = [estados.viajes?.creado_en, estados.vttp?.creado_en, estados.baseDatos?.creado_en].join('|');
-  if (!libro) {
-    try { libro = await pedirLibro(); errorLibro = ''; } catch (e) { errorLibro = (e as Error).message; }
-  }
-  if (!estados.viajes) { datos = null; return Boolean(libro); }
-  if (datos?.version === version) return true;
-  const [v, t, b] = await Promise.all([
-    pedirViajes(estados.viajes), estados.vttp ? pedirVttp(estados.vttp).catch(() => null) : null, estados.baseDatos ? pedirBaseDatos(estados.baseDatos).catch(() => null) : null,
-  ]);
-  datos = { version, porDia: viajesPorDia(v), vttp: vttpPorDia(t), base: hojasBaseDatos(b) };
-  cacheDia = null;
-  return true;
+  try {
+    if (!libro) {
+      try { libro = await pedirLibro(cargandoLibro); errorLibro = ''; } catch (e) { errorLibro = e instanceof TypeError ? 'Sin conexión con el servidor.' : (e as Error).message; }
+    }
+    if (!estados.viajes) { datos = null; return Boolean(libro) || Boolean(errorLibro); }
+    if (datos?.version === version) return true;
+    cargandoLibro('Cargando los viajes…');
+    const [v, t, b] = await Promise.all([
+      pedirViajes(estados.viajes), estados.vttp ? pedirVttp(estados.vttp).catch(() => null) : null, estados.baseDatos ? pedirBaseDatos(estados.baseDatos).catch(() => null) : null,
+    ]);
+    datos = { version, porDia: viajesPorDia(v), vttp: vttpPorDia(t), base: hojasBaseDatos(b) };
+    cacheDia = null;
+    return true;
+  } finally { cargandoLibro(''); }
 }
+/** Mientras llega el libro, dice en la pestaña qué se está cargando (antes quedaba en blanco). */
+export function cargandoLibro(texto: string) { porId('cdViEstado').textContent = texto; }
 
 // ---------- El día ----------
 
@@ -113,9 +168,11 @@ const elegidosDe = (l: LibroGuardado) => new Map(l.filtros.map(f => [f.nombre, n
 // ---------- Pintar ----------
 
 let alCambiar: (() => void) | null = null;
-/** Lo que hace la página al cambiar el día (volver a pintar). */
-export function alCambiarViajes(f: () => void) {
+let alReintentar: (() => void) | null = null;
+/** Lo que hace la página al cambiar el día (volver a pintar) y al reintentar si el libro no llegó (volver a traerlo). */
+export function alCambiarViajes(f: () => void, reintentar: () => void) {
   alCambiar = f;
+  alReintentar = reintentar;
   porId<HTMLSelectElement>('cdViDia').addEventListener('change', e => { diaElegido = Number((e.target as HTMLSelectElement).value); f(); });
 }
 
@@ -127,8 +184,20 @@ export function pintarViajes(resumen: HTMLElement) {
   pintarSelector(dias);
   // El recuadro del resumen solo sale con un aviso (error o falta de datos); con todo en orden no se muestra.
   const avisar = (texto: string) => { resumen.textContent = texto; const caja = resumen.closest<HTMLElement>('.t1-filtros'); if (caja) caja.hidden = !texto; };
+  if (!l && errorLibro) {
+    // No se pudo traer (internet o servidor): se reintenta; no se pide volver a subir el archivo.
+    avisar('');
+    const reintentar = crear('button', 'pv-btn pv-btn-sec', 'Reintentar');
+    reintentar.type = 'button';
+    reintentar.addEventListener('click', () => { barra.replaceChildren(); destino.replaceChildren(); alReintentar?.(); });
+    barra.replaceChildren(reintentar);
+    pestanas.replaceChildren();
+    estado.textContent = '';
+    destino.replaceChildren(crear('p', 'xl-vacia', `No se pudo cargar el libro: ${errorLibro} Lo que ya se descargó queda guardado.`));
+    return;
+  }
   if (!l) {
-    avisar(errorLibro);
+    avisar('');
     barra.replaceChildren(botonSubirLibro('Subir su «4. Tránsitos» (.xlsx)'));
     pestanas.replaceChildren();
     estado.textContent = aviso;

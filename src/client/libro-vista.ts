@@ -351,7 +351,7 @@ export function pintarLibro(destino: HTMLElement, v: VistaLibro) {
     const detalle = b.tipo === 'tabla'
       ? `${plural(cuerpoFilas.length, 'fila', 'filas')} · ${b.tabla?.recalcular ?? b.tabla?.origen === 'DATA' ? 'la calcula la app con la DATA del día' : 'como está en su archivo'}`
       : b.tipo === 'vttp' ? `${plural(cuerpoFilas.length, 'entrega', 'entregas')} con su transporte`
-        : b.tipo === 'data' ? `${plural(cuerpoFilas.length, 'fila', 'filas')}: arriba los viajes mantenidos a mano y luego el Tran del día`
+        : b.tipo === 'data' ? `${plural(cuerpoFilas.length, 'fila', 'filas')}: arriba los viajes mantenidos a mano y luego el Tran del día. En amarillo, los de meses anteriores`
         : `${plural(cuerpoFilas.length, 'fila', 'filas')} · celdas ${rango}`;
     const cabeza = el('div', 'cd-bloque-cabeza');
     cabeza.append(el('h4', undefined, titulo), el('p', undefined, detalle));

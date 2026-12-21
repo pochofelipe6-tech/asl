@@ -1896,6 +1896,7 @@ var TABLA_FALTANTE5 = "Falta crear la tabla de hojas manuales. Ejecuta supabase/
 var ID2 = /^[\p{L}\p{N} ._:()-]{1,160}$/u;
 var MAX_BYTES = 40 * 1024 * 1024;
 var HISTORIAL = 30;
+var hojaJson = (r) => `{"id":${JSON.stringify(r.id)},"version":${Number(r.version)},"usuario_nombre":${JSON.stringify(r.usuario_nombre)},"actualizado_en":${JSON.stringify(r.actualizado_en)},"datos":${r.datos}}`;
 function rutasHojasManuales(pool, sesion) {
   const router = express8.Router();
   const fallo = (res, error, mensaje) => {
@@ -1947,15 +1948,47 @@ function rutasHojasManuales(pool, sesion) {
     }
     try {
       await crear(pool);
+      if (req.query.lista === "1") {
+        const { rows: rows2 } = await pool.query(
+          `select id, version, usuario_nombre, actualizado_en from public.t1_hojas_manuales where starts_with(id, $1) order by id`,
+          [prefijo]
+        );
+        res.json({ hojas: rows2.map((r) => ({ ...r, version: Number(r.version) })) });
+        return;
+      }
       const { rows } = await pool.query(
         `select id, version, usuario_nombre, actualizado_en, datos::text as datos from public.t1_hojas_manuales
           where starts_with(id, $1) order by id`,
         [prefijo]
       );
-      const partes = rows.map((r) => `{"id":${JSON.stringify(r.id)},"version":${Number(r.version)},"usuario_nombre":${JSON.stringify(r.usuario_nombre)},"actualizado_en":${JSON.stringify(r.actualizado_en)},"datos":${r.datos}}`);
-      res.type("application/json").send(`{"hojas":[${partes.join(",")}]}`);
+      res.type("application/json").send(`{"hojas":[${rows.map(hojaJson).join(",")}]}`);
     } catch (error) {
       fallo(res, error, "No se pudieron consultar las hojas. Reintenta en un momento.");
+    }
+  });
+  router.get("/:id", async (req, res) => {
+    if (!pool) {
+      sinBase(res);
+      return;
+    }
+    const id = String(req.params.id);
+    if (!ID2.test(id)) {
+      res.status(400).json({ error: "El nombre de la hoja no es v\xE1lido." });
+      return;
+    }
+    try {
+      await crear(pool);
+      const { rows } = await pool.query(
+        `select id, version, usuario_nombre, actualizado_en, datos::text as datos from public.t1_hojas_manuales where id = $1`,
+        [id]
+      );
+      if (!rows[0]) {
+        res.status(404).json({ error: "Esa hoja no est\xE1 guardada." });
+        return;
+      }
+      res.type("application/json").send(hojaJson(rows[0]));
+    } catch (error) {
+      fallo(res, error, "No se pudo consultar la hoja. Reintenta en un momento.");
     }
   });
   router.put("/:id", async (req, res) => {
