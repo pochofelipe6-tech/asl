@@ -57,13 +57,20 @@ export const GERENCIAS: readonly Gerencia[] = [
   { cdRodar: '', cd: 'UDC Torices', gerencia: 'Cartagena', lider: 'Sirith Avecedo', gerente: 'Marlon Gonzales', ol: 'PC', cdWip: '', cdFms: 'UDC Torices' },
 ];
 
-// Comparación como en el modelo: sin distinguir mayúsculas, pero sí tildes ("Montería" ≠ "Monteria").
+// Comparación como en el modelo: sin distinguir mayúsculas, pero sí tildes ("Montería" ≠ "Monteria"): la tabla trae las dos.
 const clave = (v: unknown) => String(v ?? '').trim().toLocaleLowerCase('es');
 const porRodar = new Map(GERENCIAS.filter(g => g.cdRodar).map(g => [clave(g.cdRodar), g]));
 const porNombre = new Map<string, Gerencia>();
 for (const g of GERENCIAS) if (!porNombre.has(clave(g.cd))) porNombre.set(clave(g.cd), g);
-/** Nombre del CD según la tabla Gerencias ('' si la ubicación no está en la tabla). */
-export const cdDeUbicacion = (ubicacion: unknown) => porRodar.get(clave(ubicacion))?.cd ?? '';
+/** Los CD que maneja la app: los 17 de la tabla Gerencias, en orden alfabético. */
+export const CDS_APP: readonly string[] = [...new Set(GERENCIAS.map(g => g.cd))].sort(new Intl.Collator('es').compare);
+// Si el nombre no está tal cual en la tabla, se busca sin tildes y por los demás nombres del CD («SAN ANDRÉS», «UDC
+// Torices»): así un CD de la app no queda por fuera solo por venir escrito distinto.
+const sinTildes = (v: unknown) => clave(v).normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/\s+/g, ' ');
+const porOtroNombre = new Map<string, string>([['torices', 'UDC Torices']]);
+for (const g of GERENCIAS) for (const n of [g.cdRodar, g.cd, g.cdWip, g.cdFms]) if (n) porOtroNombre.set(sinTildes(n), g.cd);
+/** Nombre del CD según la tabla Gerencias ('' si la ubicación no es de los CD de la app). */
+export const cdDeUbicacion = (ubicacion: unknown) => porRodar.get(clave(ubicacion))?.cd ?? porOtroNombre.get(sinTildes(ubicacion)) ?? '';
 export const gerenciaDeCd = (cd: string) => porNombre.get(clave(cd));
 
 // ---------- Fechas (días de Excel: 1 = 01/01/1900; 46327 = 01/11/2026) ----------
@@ -242,6 +249,71 @@ export function leerEspera(filas: readonly (readonly unknown[])[]): Lectura<Colu
   }
   if (!c.placa.length) throw new Error('La hoja de ESPERA no tiene registros.');
   return { columnas: c, filas: c.placa.length, omitidas, desde, hasta };
+}
+
+// ---------- Solo los CD de la app ----------
+
+/** Lo que trae un reporte de un CD: registros, placas distintas, días con datos y primer y último día. */
+export interface ResumenCd { cd: string; filas: number; placas: number; dias: number; desde: number; hasta: number }
+/** Una ubicación que no es de los CD de la app y las filas que traía. */
+export interface UbicacionExcluida { ubicacion: string; filas: number }
+/** El día de cada fila en su reporte mensual: la Fecha en ATCT y el de la Hora programada en ESPERA. */
+export const diasReporte = (c: ColumnasT1) => (c.tipo === 'atct' ? c.fecha : diasReporteEspera(c));
+
+/**
+ * Deja solo las filas de los CD que maneja la app (CDS_APP): lo de cualquier otro CD no se guarda. Devuelve las
+ * columnas que quedan (sus listas de placas y ubicaciones, sin las de los demás CD), qué trae cada CD y qué se
+ * excluyó, de más a menos filas.
+ */
+export function soloCdsApp<T extends ColumnasT1>(c: T): { columnas: T; cds: ResumenCd[]; excluidas: UbicacionExcluida[] } {
+  const ubicacion = c.tipo === 'atct' ? c.ubicacion : c.ubi, ubicaciones = c.tipo === 'atct' ? c.ubicaciones : c.ubis;
+  const cdDe = ubicaciones.map(cdDeUbicacion), dias = diasReporte(c);
+  const quedan: number[] = [];
+  const porCd = new Map<string, { filas: number; placas: Set<number>; dias: Set<number> }>();
+  const fuera = new Map<string, UbicacionExcluida>();
+  for (let i = 0; i < ubicacion.length; i++) {
+    const cd = cdDe[ubicacion[i]];
+    if (!cd) {
+      const nombre = ubicaciones[ubicacion[i]] || 'Sin CD', k = sinTildes(nombre);
+      const x = fuera.get(k);
+      if (x) x.filas++; else fuera.set(k, { ubicacion: nombre, filas: 1 });
+      continue;
+    }
+    quedan.push(i);
+    let x = porCd.get(cd);
+    if (!x) porCd.set(cd, x = { filas: 0, placas: new Set(), dias: new Set() });
+    x.filas++; x.placas.add(c.placa[i]); x.dias.add(dias[i]);
+  }
+  const cds = [...porCd].map(([cd, x]): ResumenCd => {
+    const d = [...x.dias].sort((a, b) => a - b);
+    return { cd, filas: x.filas, placas: x.placas.size, dias: d.length, desde: d[0], hasta: d[d.length - 1] };
+  }).sort((a, b) => CDS_APP.indexOf(a.cd) - CDS_APP.indexOf(b.cd));
+  const excluidas = [...fuera.values()].sort((a, b) => b.filas - a.filas || a.ubicacion.localeCompare(b.ubicacion, 'es'));
+  if (!excluidas.length) return { columnas: c, cds, excluidas };
+  const toma = <V>(xs: readonly V[]) => quedan.map(i => xs[i]);
+  /** La columna de índices y su lista, solo con los valores que siguen en uso. */
+  const lista = (indices: readonly number[], valores: readonly string[]) => {
+    const nueva = indexador();
+    const col = quedan.map(i => nueva.indice(valores[indices[i]]));
+    return { col, valores: nueva.lista };
+  };
+  const placa = lista(c.placa, c.placas), ubi = lista(ubicacion, ubicaciones);
+  let columnas: ColumnasT1;
+  if (c.tipo === 'atct') {
+    const zona = lista(c.zona, c.zonas);
+    columnas = { ...c, fecha: toma(c.fecha), registro: toma(c.registro), placa: placa.col, ubicacion: ubi.col, zona: zona.col, ingreso: toma(c.ingreso), salida: toma(c.salida),
+      dias: toma(c.dias), minutos: toma(c.minutos), placas: placa.valores, ubicaciones: ubi.valores, zonas: zona.valores } satisfies ColumnasAtct;
+  } else {
+    columnas = { ...c, placa: placa.col, programada: toma(c.programada), enturnamiento: toma(c.enturnamiento), inicio: toma(c.inicio), fin: toma(c.fin),
+      espera: toma(c.espera), atencion: toma(c.atencion), ftct: toma(c.ftct), ubi: ubi.col, placas: placa.valores, ubis: ubi.valores } satisfies ColumnasEspera;
+  }
+  return { columnas: columnas as T, cds, excluidas };
+}
+/** Lo que revisa el servidor antes de guardar: que no llegue nada de un CD que la app no maneja. */
+export function problemaCds(c: ColumnasT1): string | null {
+  const otros = (c.tipo === 'atct' ? c.ubicaciones : c.ubis).filter(u => !cdDeUbicacion(u));
+  if (!otros.length) return null;
+  return `Trae información de CD que la app no maneja (${otros.slice(0, 5).map(u => u || 'sin CD').join(', ')}${otros.length > 5 ? '…' : ''}). Recarga la página y vuelve a subirlo: esos CD se excluyen solos.`;
 }
 
 /** Revisa que lo recibido tenga la forma de ColumnasAtct o ColumnasEspera (lo usa el servidor antes de guardar). */

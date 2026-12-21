@@ -1534,7 +1534,7 @@ function revisarArchivo(l: LecturaForecast, archivo: string) {
   if (l.cubo) {
     const semanas = [...new Set(l.cubo.map(f => f[3]).filter((s): s is number => typeof s === 'number'))].sort((a, b) => a - b);
     lineas.push(`CuboW: ${plural(l.cubo.length, 'fila', 'filas')}${semanas.length ? ` de la${semanas.length === 1 ? '' : 's'} semana${semanas.length === 1 ? '' : 's'} ${semanas.join(', ')}` : ''}.${l.frc ? '' : ' Después, en la hoja TD Cubo W, pasa la semana al FRC Día.'}`);
-    if (l.cuboOmitidas) lineas.push(`Del cubo se toma solo el Pronóstico de la regional Norte, como el CuboW de la jefa: se dejan ${plural(l.cuboOmitidas, 'fila', 'filas')} de Venta, Agotado, otras regionales y los filtros de Power BI.`);
+    if (l.cuboOmitidas) lineas.push(`Del cubo se toma solo el Pronóstico de la regional Norte, como el CuboW del libro: se dejan ${plural(l.cuboOmitidas, 'fila', 'filas')} de Venta, Agotado, otras regionales y los filtros de Power BI.`);
     const juntado = juntarForecast(columnas, l, archivo);
     for (const s of semanas) {
       const faltan = mesesQueFaltan(l.cubo, s, diasDeSemanaCubo(juntado, s));
@@ -1575,7 +1575,7 @@ function revisarSemana(td: TdCuboW) {
   const faltan = mesesQueFaltan(columnas.cubo, td.semana, td.dias);
   abrirDialogo(`Pasar la semana ${td.semana} al FRC Día`, `Del ${fecha(td.dias[0])} al ${fecha(td.dias[5])} (lunes a sábado)`, [
     ...(faltan.length ? [`Ojo: esta semana viene incompleta en el CuboW, sin los días de ${faltan.map(m => MESES[m - 1].toLowerCase()).join(' y ')} (se exportó del cubo filtrando el mes). Su forecast sale más bajo que el real: mejor sube el cubo de esa semana sin filtrar el mes.`] : []),
-    `Se pegan las ${miles(td.plana.length)} filas de la lista F:I (${miles(porDia)} por día) al final de FRC Día, como lo hace la jefa.`,
+    `Se pegan las ${miles(td.plana.length)} filas de la lista F:I (${miles(porDia)} por día) al final de FRC Día, como en el Excel.`,
     `Forecast de la semana: ${entero(td.sumaLista)} hl (FRC Día = hl / 6 del CuboW).`,
     ya ? `FRC Día ya tiene ${plural(ya, 'fila', 'filas')} de esos días: se reemplazan.` : 'FRC Día aún no tiene esos días.',
     AVISO_INVENTARIO,
@@ -1590,7 +1590,7 @@ function hoyLocal(): number {
   const d = new Date();
   return diaDeIso(`${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`);
 }
-const AVISO_INVENTARIO = 'También pasa al Inventario el FRC Semanal (de la semana pasada en adelante), como la tabla FRC Semanal que la jefa pega en el 1.1, y el FRC Día de cada CD y SKU: con ellos salen el FRC W y el FRC de todos los días, como el BUSCARV del 1.1.';
+const AVISO_INVENTARIO = 'También pasa al Inventario el FRC Semanal (de la semana pasada en adelante), como la tabla FRC Semanal del 1.1, y el FRC Día de cada CD y SKU: con ellos salen el FRC W y el FRC de todos los días, como el BUSCARV del 1.1.';
 /**
  * Pasa al Inventario el FRC Semanal de la semana pasada en adelante (frcSemanalDe): es la tabla «FRC Semanal» de Carga
  * de datos. Las semanas anteriores no se tocan: ya están en el historial del inventario. Devuelve las semanas que pasó.

@@ -70,7 +70,7 @@ export function vistaInventario(filas: readonly FilaInventario[]): Vista<FilaInv
       sinonimos: ['calidad', 'control de calidad', 'en calidad', 'retenido', 'inventario en calidad'] },
     { clave: 'bloqueado', nombre: 'Bloqueado', formato: 'hl', tiempo: 'foto', calcular: suma(f => f.bloqueado), altoEsBueno: false, formula: 'Bloqueado: inventario bloqueado del ZEXI, en HL.',
       sinonimos: ['bloqueado', 'bloqueados', 'inventario bloqueado', 'bloqueo'] },
-    { clave: 'transitos', nombre: 'Tránsitos', formato: 'hl', tiempo: 'foto', calcular: suma(f => f.transitos), formula: 'Tránsitos: producto en camino al CD (ZLTIC del Tran de SAP), en HL.',
+    { clave: 'transitos', nombre: 'Tránsitos', formato: 'hl', tiempo: 'foto', calcular: suma(f => f.transitos), formula: 'Tránsitos: producto en camino al CD (sale del Tran de SAP), en HL.',
       sinonimos: ['transitos', 'transito', 'en transito', 'en camino', 'inventario en transito', 'zltic'] },
     { clave: 'frc', nombre: 'FRC', formato: 'hl', tiempo: 'foto', calcular: suma(f => f.frc), formula: 'FRC: pronóstico de venta del día, en HL.',
       sinonimos: ['frc', 'forecast', 'pronostico', 'demanda', 'venta proyectada', 'venta esperada', 'proyeccion'] },
@@ -170,7 +170,7 @@ export function vistaInventario(filas: readonly FilaInventario[]): Vista<FilaInv
       lineas.push({ texto: `Tránsitos: ${formatear(reg.transitos, 'hl')} · FRC del día: ${formatear(reg.frc, 'hl')} · TMS: ${formatear(reg.tms, 'hl')}.`, nivel: 'info' });
       // Un dato en 0 que el día anterior sí tenía suele ser un archivo que aún no se sube.
       const pr = p?.ocupacion.regional;
-      const faltan = pr ? ([['transitos', 'Tránsitos', 'el Tran de SAP (ZLTIC)'], ['frc', 'FRC', 'el forecast'], ['tms', 'TMS', 'el plan TMS']] as const)
+      const faltan = pr ? ([['transitos', 'Tránsitos', 'el Tran de SAP (tarjeta Tránsito)'], ['frc', 'FRC', 'el forecast'], ['tms', 'TMS', 'el plan TMS']] as const)
         .filter(([k]) => !reg[k] && pr[k]) : [];
       for (const [, nombre, archivo] of faltan) lineas.push({ texto: `${nombre} en 0 el ${textoDia(d)} (el día anterior sí tenía): puede faltar subir ${archivo} en Carga de datos.`, nivel: 'alerta' });
       return lineas;
@@ -375,7 +375,7 @@ export const GLOSARIO: readonly EntradaGlosario[] = [
   { terminos: ['PT Piso', 'piso'], ruta: '/inventario', texto: 'PT Piso es el producto terminado en libre utilización del ZEXI (lo que se puede despachar), en HL.' },
   { terminos: ['FRC', 'forecast', 'pronóstico'], ruta: '/forecast', texto: 'FRC es el pronóstico de venta del día en HL (hoja FRC Día del «5. Forecast Diario»). FRC W es el pronóstico semanal (bloque FRC Semanal). El forecast se toma del cubo de Power BI (Pronóstico Norte, semana en curso).' },
   { terminos: ['TMS', 'TMS D+1'], ruta: '/carga-datos', texto: 'TMS es el plan de transporte del día (TMS CD y TMS Plantas del plan TMS que llega por correo). TMS D+1 es el plan del día siguiente. La app los maneja siempre con decimales.' },
-  { terminos: ['tránsitos', 'ZLTIC', 'Tran'], ruta: '/carga-datos', texto: 'Tránsitos es el producto que va en camino al CD. Salen del ZLTIC del Tran de SAP, por llave (CD + material).' },
+  { terminos: ['tránsitos', 'ZLTIC', 'Tran'], ruta: '/carga-datos', texto: 'Tránsitos es el producto que va en camino al CD. Salen del Tran de SAP (tarjeta Tránsito), por llave (CD + material).' },
   { terminos: ['ZEXI'], ruta: '/carga-datos', texto: 'El ZEXI es el reporte de inventario de SAP: por material, centro y almacén trae libre utilización, control de calidad y bloqueado. La hoja ZEXI de la app calca la del Excel (columnas A a AZ) con sus fórmulas.' },
   { terminos: ['TSO', 'faltante', 'sobrante'], ruta: '/inventario', texto: 'TSO = PT Piso − FRC por SKU: si es negativo hay faltante y si es positivo, sobrante (pestaña TSO).' },
   { terminos: ['Safety Stock', 'stock de seguridad'], ruta: '/inventario', texto: 'Safety Stock son los días de cobertura mínimos de cada SKU; si el DC queda por debajo, el SKU está bajo safety («SO» en el OOR).' },
@@ -391,7 +391,7 @@ export const GLOSARIO: readonly EntradaGlosario[] = [
   { terminos: ['OFE'], ruta: '/ofe', texto: 'OFE = (horas de movimiento + horas de carga) ÷ 24 h por montacargas, con la Data FMS. El ralentí son las horas encendido sin moverse ni cargar.' },
   { terminos: ['ralentí'], ruta: '/ofe', texto: 'Ralentí: horas que el montacargas estuvo encendido sin movimiento ni carga.' },
   { terminos: ['carga de datos', 'que archivos subo', 'archivos'], ruta: '/carga-datos',
-    texto: 'En Carga de datos se suben los archivos del día: el ZEXI de SAP (y el de plantas), el Tran de SAP (tránsitos ZLTIC), el plan TMS del correo y el forecast. Con eso la app arma el inventario igual que el Excel 3.1.' },
+    texto: 'En Carga de datos se suben los archivos del día: el ZEXI de SAP (y el de plantas), el Tran de SAP (tarjeta Tránsito), el plan TMS del correo y el forecast. Con eso la app arma el inventario igual que el Excel 3.1.' },
   { terminos: ['Sora'], texto: 'Soy Sora, la asistente de la operación: respondo con los datos de la app y aprendo de lo que me enseñan.' },
 ];
 

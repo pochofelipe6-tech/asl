@@ -1063,11 +1063,21 @@ var clave = (v) => String(v ?? "").trim().toLocaleLowerCase("es");
 var porRodar = new Map(GERENCIAS.filter((g) => g.cdRodar).map((g) => [clave(g.cdRodar), g]));
 var porNombre = /* @__PURE__ */ new Map();
 for (const g of GERENCIAS) if (!porNombre.has(clave(g.cd))) porNombre.set(clave(g.cd), g);
+var CDS_APP = [...new Set(GERENCIAS.map((g) => g.cd))].sort(new Intl.Collator("es").compare);
+var sinTildes2 = (v) => clave(v).normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/\s+/g, " ");
+var porOtroNombre = /* @__PURE__ */ new Map([["torices", "UDC Torices"]]);
+for (const g of GERENCIAS) for (const n of [g.cdRodar, g.cd, g.cdWip, g.cdFms]) if (n) porOtroNombre.set(sinTildes2(n), g.cd);
+var cdDeUbicacion = (ubicacion) => porRodar.get(clave(ubicacion))?.cd ?? porOtroNombre.get(sinTildes2(ubicacion)) ?? "";
 var EPOCA = Date.UTC(1899, 11, 30);
 var fechaDeDia = (dia) => new Date(EPOCA + dia * 864e5);
 var isoDeDia = (dia) => fechaDeDia(dia).toISOString().slice(0, 10);
 var diaReporteEspera = (programada, enturnamiento) => Math.floor((programada > 0 ? programada : enturnamiento) / 86400);
 var diasReporteEspera = (c) => c.enturnamiento.map((e, i) => diaReporteEspera(c.programada[i], e));
+function problemaCds(c) {
+  const otros = (c.tipo === "atct" ? c.ubicaciones : c.ubis).filter((u) => !cdDeUbicacion(u));
+  if (!otros.length) return null;
+  return `Trae informaci\xF3n de CD que la app no maneja (${otros.slice(0, 5).map((u) => u || "sin CD").join(", ")}${otros.length > 5 ? "\u2026" : ""}). Recarga la p\xE1gina y vuelve a subirlo: esos CD se excluyen solos.`;
+}
 function validarColumnas2(datos, tipo) {
   if (!datos || typeof datos !== "object") return "Los datos no son v\xE1lidos.";
   const d = datos;
@@ -2195,7 +2205,8 @@ var COMPLEMENTOS = {
 };
 var TIPOS_COMPLEMENTO = Object.keys(COMPLEMENTOS);
 var TABLAS_JEFA = {
-  zltic: { archivo: "ZLTIC", titulo: "llave transitos", columnas: "Fecha, Llave Tr\xE1nsitos y Hl", que: "Tr\xE1nsitos de cada producto y CD (a diario)", semanal: false },
+  // En la app se llama «Tránsito»; en el Excel, el bloque es «ZLTIC».
+  zltic: { archivo: "Tr\xE1nsito", titulo: "llave transitos", columnas: "Fecha, Llave Tr\xE1nsitos y Hl", que: "Tr\xE1nsitos de cada producto y CD (a diario)", semanal: false },
   tms_cd: { archivo: "TMS CD", titulo: "llave tms", columnas: "Fecha, Llave TMS y Hl", que: "TMS de cada producto y CD (a diario). Sale del plan TMS del correo (\xABTMS Shipment Plan T1 dd de <Mes>.xlsb\xBB), que trae tambi\xE9n TMS Plantas", semanal: false },
   tms_plantas: { archivo: "TMS Plantas", titulo: "llave tms plantas", columnas: "Fecha, Llave TMS Plantas y Hl", que: "TMS de cada producto en las plantas (a diario). Sale del mismo plan TMS del correo que TMS CD", semanal: false },
   frc_semanal: { archivo: "FRC Semanal", titulo: "llave 3", columnas: "Semana, Llave 3 y Forecast Semanal", que: "Forecast de la semana de cada producto y CD (cada lunes)", semanal: true }
@@ -2311,13 +2322,13 @@ function validarColumnasVttp(datos) {
 // src/server/t1.ts
 var rutasT1 = (pool, sesion) => rutasCargas(pool, sesion, "Seguimiento T1", {
   atct: {
-    validar: (d) => validarColumnas2(d, "atct"),
+    validar: (d) => validarColumnas2(d, "atct") ?? problemaCds(d),
     dias: (d) => d.fecha,
     reemplazo: "mes",
     esquema: { filas: ["fecha", "registro", "ingreso", "salida", "dias", "minutos"], indices: { placa: "placas", ubicacion: "ubicaciones", zona: "zonas" } }
   },
   espera: {
-    validar: (d) => validarColumnas2(d, "espera"),
+    validar: (d) => validarColumnas2(d, "espera") ?? problemaCds(d),
     dias: (d) => diasReporteEspera(d),
     reemplazo: "mes",
     esquema: { filas: ["programada", "enturnamiento", "inicio", "fin", "espera", "atencion", "ftct"], indices: { placa: "placas", ubi: "ubis" } }

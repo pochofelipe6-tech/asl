@@ -3,7 +3,7 @@ import type pg from 'pg';
 import { rutasCargas } from './cargas.ts';
 import { rutasMontacargas } from './montacargas.ts';
 import { rutasHojasManuales } from './hojas-manuales.ts';
-import { diasReporteEspera, validarColumnas } from '../shared/t1.ts';
+import { diasReporteEspera, problemaCds, validarColumnas } from '../shared/t1.ts';
 import type { ColumnasAtct, ColumnasEspera } from '../shared/t1.ts';
 import { validarColumnasWip } from '../shared/wip.ts';
 import type { ColumnasWip } from '../shared/wip.ts';
@@ -38,14 +38,15 @@ type Sesion = (req: Request) => UsuarioSesion | null;
 
 /** Seguimiento T1: ATCT.xlsx y ESPERA.xlsx. Son reportes mensuales (del 1 a hoy): cada uno reemplaza su mes completo.
  *  En ESPERA el mes de cada fila es el de su Hora programada (por ella filtra el mes el Power BI): unas pocas filas
- *  del reporte de noviembre tienen enturnamiento en octubre, y no deben borrar el octubre guardado. */
+ *  del reporte de noviembre tienen enturnamiento en octubre, y no deben borrar el octubre guardado.
+ *  Solo se admite lo de los 17 CD de la app (la página ya quita los demás antes de subir). */
 export const rutasT1 = (pool: pg.Pool | null, sesion: Sesion) => rutasCargas(pool, sesion, 'Seguimiento T1', {
   atct: {
-    validar: d => validarColumnas(d, 'atct'), dias: (d: ColumnasAtct) => d.fecha, reemplazo: 'mes',
+    validar: d => validarColumnas(d, 'atct') ?? problemaCds(d as ColumnasAtct), dias: (d: ColumnasAtct) => d.fecha, reemplazo: 'mes',
     esquema: { filas: ['fecha', 'registro', 'ingreso', 'salida', 'dias', 'minutos'], indices: { placa: 'placas', ubicacion: 'ubicaciones', zona: 'zonas' } },
   },
   espera: {
-    validar: d => validarColumnas(d, 'espera'), dias: (d: ColumnasEspera) => diasReporteEspera(d), reemplazo: 'mes',
+    validar: d => validarColumnas(d, 'espera') ?? problemaCds(d as ColumnasEspera), dias: (d: ColumnasEspera) => diasReporteEspera(d), reemplazo: 'mes',
     esquema: { filas: ['programada', 'enturnamiento', 'inicio', 'fin', 'espera', 'atencion', 'ftct'], indices: { placa: 'placas', ubi: 'ubis' } },
   },
 });

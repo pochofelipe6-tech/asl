@@ -6,7 +6,8 @@ import pg from 'pg';
 import { readFileSync } from 'node:fs';
 import { basename } from 'node:path';
 import { gzipSync } from 'node:zlib';
-import { isoDeDia, leerAtct, leerEspera, validarColumnas } from '../src/shared/t1.ts';
+import { diasReporte, isoDeDia, leerAtct, leerEspera, soloCdsApp, validarColumnas } from '../src/shared/t1.ts';
+import type { ColumnasT1, Lectura as LecturaT1 } from '../src/shared/t1.ts';
 import { leerWip, validarColumnasWip } from '../src/shared/wip.ts';
 import { leerFms, validarColumnasFms } from '../src/shared/ofe.ts';
 import { esEncabezadoBajas, leerBajas, validarColumnasBajas } from '../src/shared/bajas.ts';
@@ -26,9 +27,17 @@ const hojaCon = (archivo: string, es: (cabecera: readonly unknown[]) => boolean)
   throw new Error(`${basename(archivo)} no tiene una hoja con las columnas de bajas.`);
 };
 interface Lectura { columnas: unknown; filas: number; omitidas: unknown[]; desde: number | null; hasta: number | null }
+/** Seguimiento T1: solo lo de los CD de la app, como en la página. */
+const soloApp = (l: LecturaT1<ColumnasT1>): Lectura => {
+  const { columnas, excluidas } = soloCdsApp(l.columnas);
+  if (excluidas.length) console.log(`Se excluyen CD que la app no maneja: ${excluidas.map(x => `${x.ubicacion} (${x.filas})`).join(', ')}`);
+  const dias = diasReporte(columnas);
+  if (!dias.length) throw new Error('El archivo no trae información de los CD de la app.');
+  return { columnas, filas: dias.length, omitidas: l.omitidas, desde: dias.reduce((a, b) => Math.min(a, b)), hasta: dias.reduce((a, b) => Math.max(a, b)) };
+};
 const LECTORES: Record<string, { leer(archivo: string): Lectura; validar(c: unknown): string | null }> = {
-  atct: { leer: a => leerAtct(hoja(a, 'Export')), validar: c => validarColumnas(c, 'atct') },
-  espera: { leer: a => leerEspera(hoja(a, 'Export')), validar: c => validarColumnas(c, 'espera') },
+  atct: { leer: a => soloApp(leerAtct(hoja(a, 'Export'))), validar: c => validarColumnas(c, 'atct') },
+  espera: { leer: a => soloApp(leerEspera(hoja(a, 'Export'))), validar: c => validarColumnas(c, 'espera') },
   wip: { leer: a => leerWip(hoja(a, 'Hoja1')), validar: validarColumnasWip },
   fms: { leer: a => leerFms(hoja(a, 'Data FMS')), validar: validarColumnasFms },
   bajas: { leer: a => leerBajas(hojaCon(a, esEncabezadoBajas)), validar: validarColumnasBajas },
