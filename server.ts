@@ -14,7 +14,7 @@ import { rutasFormularios } from './src/server/formularios.ts';
 import { rutasSolicitudes } from './src/server/solicitudes.ts';
 import { rutasSora } from './src/server/sora.ts';
 import { rutasBajas, rutasEstibas, rutasForecast, rutasIf, rutasInventario, rutasOfe, rutasT1, rutasWip } from './src/server/t1.ts';
-import { crearAcceso, type SesionUsuario } from './src/server/usuarios.ts';
+import { crearAcceso, crearCofre, type SesionUsuario } from './src/server/usuarios.ts';
 
 // Se entra con cédula y contraseña (src/server/usuarios.ts); los usuarios viven en la base (SUPABASE_DB_URL).
 const { JWT_SECRET = '', PORT = '3001' } = process.env;
@@ -30,7 +30,7 @@ const COOKIE = 'sesion';
 const DURACION_SESION = 8 * 60 * 60 * 1000; // 8 horas (una jornada)
 const isProd = process.env.NODE_ENV === 'production';
 
-// Lo que va firmado dentro de la cookie de sesión: id del usuario, cédula, nombre y rol.
+// Lo que va firmado dentro de la cookie de sesión: id de la cuenta, usuario, nombre y rol.
 type Sesion = SesionUsuario;
 
 const app = express();
@@ -60,8 +60,10 @@ const leerSesion = (req: Request): Sesion | null => {
   if (typeof token !== 'string') return null;
   try {
     const datos = jwt.verify(token, JWT_SECRET);
-    // Las sesiones del ingreso anterior (con correo) no traen cédula: ya no valen y piden entrar de nuevo.
-    return typeof datos === 'object' && typeof datos.cedula === 'string' ? (datos as Sesion) : null;
+    if (typeof datos !== 'object' || typeof datos.sub !== 'string') return null;
+    // Las sesiones abiertas cuando se entraba con cédula no traen usuario: siguen valiendo hasta que se venzan (8 horas).
+    if (typeof datos.usuario !== 'string' && typeof datos.cedula !== 'string') return null;
+    return { sub: datos.sub, usuario: String(datos.usuario ?? ''), nombre: String(datos.nombre ?? ''), rol: String(datos.rol ?? '') };
   } catch {
     return null;
   }
@@ -104,7 +106,7 @@ dbFrescura?.on('error', error => console.error('Conexión a Supabase cerrada:', 
 dbFrescura?.on('connect', cliente => cliente.on('error', error => console.error('Conexión a Supabase cortada mientras se usaba:', error.message)));
 
 const abrirSesion = (res: Response, sesion: Sesion) => {
-  const token = jwt.sign({ sub: sesion.sub, cedula: sesion.cedula, nombre: sesion.nombre, rol: sesion.rol }, JWT_SECRET, { expiresIn: DURACION_SESION / 1000 });
+  const token = jwt.sign({ sub: sesion.sub, usuario: sesion.usuario, nombre: sesion.nombre, rol: sesion.rol }, JWT_SECRET, { expiresIn: DURACION_SESION / 1000 });
   res.cookie(COOKIE, token, {
     httpOnly: true,
     sameSite: 'lax',
@@ -112,10 +114,12 @@ const abrirSesion = (res: Response, sesion: Sesion) => {
     maxAge: DURACION_SESION,
   });
 };
-const acceso = crearAcceso(dbFrescura, abrirSesion, leerSesion);
+const acceso = crearAcceso(dbFrescura, abrirSesion, leerSesion, crearCofre(JWT_SECRET));
 
-// Ingreso con cédula y contraseña; registro (queda pendiente hasta que un administrador lo apruebe).
+// Ingreso con usuario y contraseña; registro (queda pendiente hasta que un administrador lo apruebe).
 app.post('/api/login', limiteLogin, acceso.login);
+// Cada quien cambia su contraseña, sea cual sea su rol (por eso va antes del permiso de solo administradores).
+app.post('/api/clave', acceso.cambiarClave);
 app.post('/api/registro', limiteRegistro, acceso.registro);
 // Panel de usuarios: solo administradores (el rol se confirma en la base en cada petición).
 app.use('/api/usuarios', acceso.admin);
@@ -139,7 +143,7 @@ async function sesionVigente(req: Request, res: Response): Promise<(Sesion & { r
   try {
     const usuario = await acceso.vigente(sesion.sub);
     if (!usuario) { res.clearCookie(COOKIE); return null; }
-    return { ...sesion, nombre: usuario.nombre, rol: usuario.rol };
+    return { ...sesion, ...usuario };
   } catch (error) {
     // Sin base no se puede confirmar: se deja pasar con lo que dice la cookie (firmada) antes que dejar a todos afuera.
     console.error('No se pudo confirmar la sesión:', (error as Error).message);
@@ -153,7 +157,7 @@ app.get('/api/me', async (req, res) => {
     res.status(401).json({ error: 'No has iniciado sesión.' });
     return;
   }
-  res.json({ cedula: sesion.cedula, nombre: sesion.nombre, rol: sesion.rol });
+  res.json({ id: sesion.sub, usuario: sesion.usuario, nombre: sesion.nombre, rol: sesion.rol });
 });
 app.use('/api/preventas', rutasPreventas(dbFrescura, leerSesion));
 app.use('/api/formularios', rutasFormularios(dbFrescura, leerSesion));

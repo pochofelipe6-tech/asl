@@ -1,21 +1,25 @@
 import express from 'express';
 import type { Request, RequestHandler, Response } from 'express';
 import type pg from 'pg';
-import { randomBytes, randomInt, scrypt as scryptConCallback, timingSafeEqual } from 'node:crypto';
+import { createCipheriv, createDecipheriv, hkdfSync, randomBytes, randomInt, scrypt as scryptConCallback, timingSafeEqual } from 'node:crypto';
 import { promisify } from 'node:util';
 import {
-  errorCedula, errorClave, errorNombre, esRol, normalizarCedula, normalizarNombre,
+  errorClave, errorNombre, errorUsuario, esRol, normalizarNombre, normalizarUsuario,
   type Estado, type Rol, type UsuarioPanel,
 } from '../shared/usuarios.ts';
 
-// Acceso con cédula y contraseña (reemplaza el ingreso con correo de Supabase Auth).
-// - Cada persona se registra con su cédula, su nombre y la contraseña que elija: queda "pendiente".
+// Acceso con usuario y contraseña (hasta diciembre de 2026 se entraba con la cédula).
+// - Cada persona se registra con su usuario, su nombre y la contraseña que elija: queda "pendiente".
 // - Un administrador la aprueba (y le da un rol), la rechaza, la desactiva o le restablece la contraseña.
-// - Las contraseñas se guardan cifradas con scrypt (sal propia por usuario); nunca se guardan ni se devuelven en claro.
-// - Tras 5 intentos fallidos con una cédula, esa cédula queda bloqueada 15 minutos (además del límite por IP).
+// - Ya adentro, cada quien cambia su contraseña tocando su nombre (POST /api/clave).
+// - Para entrar se compara contra un hash scrypt (sal propia por usuario). Además se guarda una copia que los
+//   administradores pueden consultar en el panel (así lo pidió la operación): va cifrada con AES-256-GCM y una llave que
+//   no está en la base (sale de JWT_SECRET). Quien pone su contraseña ve el aviso (AVISO_CLAVE). Las contraseñas de
+//   antes de este cambio no tienen copia: solo se ven cuando la persona la cambia o se le restablece.
+// - Tras 5 intentos fallidos con un usuario, ese usuario queda bloqueado 15 minutos (además del límite por IP).
 // La tabla public.usuarios_acceso se crea sola la primera vez (ver supabase/usuarios.sql).
 
-export interface SesionUsuario { sub: string; cedula: string; nombre: string; rol: string }
+export interface SesionUsuario { sub: string; usuario: string; nombre: string; rol: string }
 type Consulta = Pick<pg.PoolClient, 'query'>;
 
 const scrypt = promisify(scryptConCallback) as (clave: string, sal: Buffer, largo: number, opciones: object) => Promise<Buffer>;
@@ -36,6 +40,30 @@ export async function verificarClave(clave: string, guardada: string): Promise<b
   return obtenido.length === esperado.length && timingSafeEqual(obtenido, esperado);
 }
 
+/** Copia cifrada que los administradores pueden consultar: "v1$iv$sello$datos" (base64). */
+export interface CofreClaves { cifrar(clave: string): string; descifrar(guardada: string | null): string | null }
+export function crearCofre(secreto: string): CofreClaves {
+  const llave = Buffer.from(hkdfSync('sha256', secreto, '', 'usuarios_acceso:clave_visible:v1', 32));
+  return {
+    cifrar(clave) {
+      const iv = randomBytes(12);
+      const c = createCipheriv('aes-256-gcm', llave, iv);
+      const datos = Buffer.concat([c.update(clave, 'utf8'), c.final()]);
+      return ['v1', iv.toString('base64'), c.getAuthTag().toString('base64'), datos.toString('base64')].join('$');
+    },
+    /** null si no hay copia o si se cifró con otra llave (otro JWT_SECRET). */
+    descifrar(guardada) {
+      const [version, iv, sello, datos] = (guardada ?? '').split('$');
+      if (version !== 'v1' || !iv || !sello || !datos) return null;
+      try {
+        const d = createDecipheriv('aes-256-gcm', llave, Buffer.from(iv, 'base64'), { authTagLength: 16 });
+        d.setAuthTag(Buffer.from(sello, 'base64'));
+        return Buffer.concat([d.update(Buffer.from(datos, 'base64')), d.final()]).toString('utf8');
+      } catch { return null; }
+    },
+  };
+}
+
 /** Contraseña temporal para un restablecimiento: 10 caracteres fáciles de dictar (sin 0/O ni 1/l/I), con letras y números. */
 export function claveTemporal(): string {
   const letras = 'ABCDEFGHJKMNPQRSTUVWXYZabcdefghjkmnpqrstuvwxyz', numeros = '23456789', todos = letras + numeros;
@@ -47,9 +75,12 @@ export function claveTemporal(): string {
 
 const TABLA = `create table if not exists public.usuarios_acceso (
   id uuid primary key default gen_random_uuid(),
-  cedula text not null unique,
+  usuario text,
+  cedula text unique,
   nombre text not null,
   clave text not null,
+  clave_visible text,
+  clave_inicial boolean not null default false,
   rol text not null default 'usuario' check (rol in ('administrador', 'usuario')),
   estado text not null default 'pendiente' check (estado in ('pendiente', 'activo', 'inactivo', 'rechazado')),
   debe_cambiar boolean not null default false,
@@ -61,14 +92,16 @@ const TABLA = `create table if not exists public.usuarios_acceso (
   creado_en timestamptz not null default now(),
   actualizado_en timestamptz not null default now()
 )`;
-const COLUMNAS_PANEL = 'id, cedula, nombre, rol, estado, debe_cambiar, creado_en, ultimo_ingreso, aprobado_por, aprobado_en';
-const INCORRECTO = 'Cédula o contraseña incorrectas.';
+/** Un usuario por persona, sin distinguir mayúsculas («Pedro.av41» y «pedro.av41» son el mismo). */
+const INDICE = 'create unique index if not exists usuarios_acceso_usuario on public.usuarios_acceso (lower(usuario))';
+const COLUMNAS_PANEL = 'id, usuario, nombre, rol, estado, debe_cambiar, clave_inicial, (clave_visible is not null) as con_clave, creado_en, ultimo_ingreso, aprobado_por, aprobado_en';
+const INCORRECTO = 'Usuario o contraseña incorrectos.';
 const MAX_INTENTOS = 5;
 const MINUTOS_BLOQUEO = 15;
 /** Cada cuánto se vuelve a confirmar en la base que una sesión sigue activa (y con qué rol). */
 const VIGENCIA_MS = 60_000;
 
-export function crearAcceso(pool: pg.Pool | null, abrirSesion: (res: Response, s: SesionUsuario) => void, sesion: (req: Request) => SesionUsuario | null) {
+export function crearAcceso(pool: pg.Pool | null, abrirSesion: (res: Response, s: SesionUsuario) => void, sesion: (req: Request) => SesionUsuario | null, cofre: CofreClaves) {
   let tablaLista: Promise<void> | null = null;
   const crearTabla = (db: pg.Pool) => (tablaLista ??= (async () => {
     const client = await db.connect();
@@ -76,6 +109,7 @@ export function crearAcceso(pool: pg.Pool | null, abrirSesion: (res: Response, s
       await client.query('begin');
       await client.query('select pg_advisory_xact_lock(hashtext($1))', ['usuarios_acceso:crear']);
       await client.query(TABLA);
+      await client.query(INDICE);
       await client.query('alter table public.usuarios_acceso enable row level security');
       await client.query('revoke all on public.usuarios_acceso from anon, authenticated');
       await client.query('commit');
@@ -99,42 +133,56 @@ export function crearAcceso(pool: pg.Pool | null, abrirSesion: (res: Response, s
     res.status(503).json({ error: mensaje });
   };
 
-  // Contraseña de mentira para comparar cuando la cédula no existe: así tarda lo mismo y no delata qué cédulas hay.
+  // Contraseña de mentira para comparar cuando el usuario no existe: así tarda lo mismo y no delata qué usuarios hay.
   let claveFalsa: Promise<string> | null = null;
   const falsa = () => (claveFalsa ??= cifrarClave(randomBytes(12).toString('hex')));
 
   // ¿La sesión sigue activa y con qué rol? (cada minuto se vuelve a mirar en la base; los cambios del panel la renuevan ya).
-  const vigentes = new Map<string, { hasta: number; usuario: { nombre: string; rol: Rol } | null }>();
-  async function vigente(id: string, fresco = false): Promise<{ nombre: string; rol: Rol } | null> {
+  interface Vigente { usuario: string; nombre: string; rol: Rol }
+  const vigentes = new Map<string, { hasta: number; usuario: Vigente | null }>();
+  async function vigente(id: string, fresco = false): Promise<Vigente | null> {
     const guardado = vigentes.get(id);
     if (!fresco && guardado && guardado.hasta > Date.now()) return guardado.usuario;
     if (!pool || !/^[0-9a-f-]{36}$/i.test(id)) return null;
-    const { rows } = await conTabla(pool, () => pool.query('select nombre, rol, estado from public.usuarios_acceso where id = $1', [id]));
-    const usuario = rows[0]?.estado === 'activo' ? { nombre: String(rows[0].nombre), rol: rows[0].rol as Rol } : null;
+    const { rows } = await conTabla(pool, () => pool.query('select usuario, nombre, rol, estado from public.usuarios_acceso where id = $1', [id]));
+    const usuario = rows[0]?.estado === 'activo' ? { usuario: String(rows[0].usuario ?? ''), nombre: String(rows[0].nombre), rol: rows[0].rol as Rol } : null;
     vigentes.set(id, { hasta: Date.now() + VIGENCIA_MS, usuario });
     return usuario;
   }
 
+  /** Minutos que le quedan de bloqueo a una cuenta por intentos fallidos (0 si no está bloqueada). */
+  const minutosBloqueo = (hasta: string | Date | null) => {
+    const ms = hasta ? new Date(hasta).getTime() - Date.now() : 0;
+    return ms > 0 ? Math.max(1, Math.ceil(ms / 60_000)) : 0;
+  };
+  const bloqueada = (res: Response, minutos: number) =>
+    res.status(429).json({ error: `Demasiados intentos fallidos con este usuario. Espera ${minutos} ${minutos === 1 ? 'minuto' : 'minutos'} e inténtalo de nuevo.` });
+  async function anotarFallo(db: pg.Pool, fila: { id: unknown; intentos_fallidos: unknown }) {
+    const intentos = Number(fila.intentos_fallidos) + 1;
+    if (intentos >= MAX_INTENTOS) {
+      await db.query(`update public.usuarios_acceso set intentos_fallidos = 0, bloqueado_hasta = now() + interval '${MINUTOS_BLOQUEO} minutes' where id = $1`, [fila.id]);
+    } else await db.query('update public.usuarios_acceso set intentos_fallidos = $2 where id = $1', [fila.id, intentos]);
+  }
+  /** Guarda la contraseña que eligió la persona: el hash para entrar y la copia para el panel. */
+  const guardarClave = async (db: pg.Pool, id: unknown, nueva: string) => {
+    await db.query('update public.usuarios_acceso set clave = $2, clave_visible = $3, clave_inicial = false, debe_cambiar = false, intentos_fallidos = 0, bloqueado_hasta = null, actualizado_en = now() where id = $1',
+      [id, await cifrarClave(nueva), cofre.cifrar(nueva)]);
+  };
+
   const login: RequestHandler = async (req, res) => {
     if (!pool) { res.status(503).json({ error: 'El inicio de sesión no está disponible: falta la conexión con la base de datos.' }); return; }
-    const cedula = normalizarCedula(req.body?.cedula);
+    const usuario = normalizarUsuario(req.body?.usuario);
     const clave = String(req.body?.password ?? '');
     const nueva = req.body?.nueva === undefined || req.body?.nueva === null ? null : String(req.body.nueva);
-    if (errorCedula(cedula) || !clave) { res.status(400).json({ error: 'Escribe tu cédula y tu contraseña.' }); return; }
+    if (!usuario || !clave) { res.status(400).json({ error: 'Escribe tu usuario y tu contraseña.' }); return; }
     try {
       const fila = (await conTabla(pool, () => pool.query(
-        'select id, nombre, clave, rol, estado, debe_cambiar, intentos_fallidos, bloqueado_hasta from public.usuarios_acceso where cedula = $1', [cedula]))).rows[0];
+        'select id, usuario, nombre, clave, rol, estado, debe_cambiar, clave_inicial, intentos_fallidos, bloqueado_hasta from public.usuarios_acceso where lower(usuario) = lower($1)', [usuario]))).rows[0];
       if (!fila) { await verificarClave(clave, await falsa()); res.status(401).json({ error: INCORRECTO }); return; }
-      if (fila.bloqueado_hasta && new Date(fila.bloqueado_hasta).getTime() > Date.now()) {
-        const minutos = Math.max(1, Math.ceil((new Date(fila.bloqueado_hasta).getTime() - Date.now()) / 60_000));
-        res.status(429).json({ error: `Demasiados intentos fallidos con esta cédula. Espera ${minutos} ${minutos === 1 ? 'minuto' : 'minutos'} e inténtalo de nuevo.` });
-        return;
-      }
+      const minutos = minutosBloqueo(fila.bloqueado_hasta);
+      if (minutos) { bloqueada(res, minutos); return; }
       if (!(await verificarClave(clave, String(fila.clave)))) {
-        const intentos = Number(fila.intentos_fallidos) + 1;
-        if (intentos >= MAX_INTENTOS) {
-          await pool.query(`update public.usuarios_acceso set intentos_fallidos = 0, bloqueado_hasta = now() + interval '${MINUTOS_BLOQUEO} minutes' where id = $1`, [fila.id]);
-        } else await pool.query('update public.usuarios_acceso set intentos_fallidos = $2 where id = $1', [fila.id, intentos]);
+        await anotarFallo(pool, fila);
         res.status(401).json({ error: INCORRECTO });
         return;
       }
@@ -144,34 +192,64 @@ export function crearAcceso(pool: pg.Pool | null, abrirSesion: (res: Response, s
       if (estado === 'rechazado') { res.status(403).json({ error: 'Tu registro no fue aprobado. Contacta con el administrador.' }); return; }
       if (estado === 'inactivo') { res.status(403).json({ error: 'Tu usuario está desactivado. Contacta con el administrador.' }); return; }
       if (fila.debe_cambiar) {
-        // Contraseña temporal (la dio el administrador): para entrar hay que crear una nueva.
-        if (nueva === null) { res.status(409).json({ code: 'DEBE_CAMBIAR', error: 'Tu contraseña fue restablecida. Crea una nueva para continuar.' }); return; }
-        const problema = errorClave(nueva, cedula) ?? (nueva === clave ? 'La nueva contraseña debe ser distinta a la temporal.' : null);
+        // Contraseña temporal (o administrador con la que se le asignó): para entrar hay que crear una nueva.
+        if (nueva === null) { res.status(409).json({ code: 'DEBE_CAMBIAR', error: fila.clave_inicial ? 'Entraste con la contraseña que te asignaron. Crea la tuya para continuar.' : 'Tu contraseña fue restablecida. Crea una nueva para continuar.' }); return; }
+        const problema = errorClave(nueva, String(fila.usuario)) ?? (nueva === clave ? 'La nueva contraseña debe ser distinta a la temporal.' : null);
         if (problema) { res.status(400).json({ code: 'DEBE_CAMBIAR', error: problema }); return; }
-        await pool.query('update public.usuarios_acceso set clave = $2, debe_cambiar = false, actualizado_en = now() where id = $1', [fila.id, await cifrarClave(nueva)]);
+        await guardarClave(pool, fila.id, nueva);
       }
       await pool.query('update public.usuarios_acceso set intentos_fallidos = 0, bloqueado_hasta = null, ultimo_ingreso = now() where id = $1', [fila.id]);
-      vigentes.set(String(fila.id), { hasta: Date.now() + VIGENCIA_MS, usuario: { nombre: String(fila.nombre), rol: fila.rol as Rol } });
-      abrirSesion(res, { sub: String(fila.id), cedula, nombre: String(fila.nombre), rol: String(fila.rol) });
-      res.json({ nombre: fila.nombre });
+      vigentes.set(String(fila.id), { hasta: Date.now() + VIGENCIA_MS, usuario: { usuario: String(fila.usuario), nombre: String(fila.nombre), rol: fila.rol as Rol } });
+      abrirSesion(res, { sub: String(fila.id), usuario: String(fila.usuario), nombre: String(fila.nombre), rol: String(fila.rol) });
+      // Con la contraseña que se le asignó al crear la cuenta se entra normal, y al entrar se le ofrece cambiarla.
+      res.json({ nombre: fila.nombre, claveInicial: fila.clave_inicial === true });
     } catch (error) {
       fallo(res, error, 'No se pudo iniciar sesión. Inténtalo más tarde.');
     }
   };
 
+  /** La persona cambia su propia contraseña (tocando su nombre en el encabezado). Sirve para cualquier rol. */
+  const cambiarClave: RequestHandler = async (req, res) => {
+    const s = sesion(req);
+    if (!s) { res.status(401).json({ error: 'Inicia sesión para cambiar tu contraseña.' }); return; }
+    if (req.get('sec-fetch-site') === 'cross-site') { res.status(403).json({ error: 'Abre la aplicación para hacer cambios.' }); return; }
+    if (!pool) { res.status(503).json({ error: 'Falta la conexión con la base de datos.' }); return; }
+    const actual = String(req.body?.actual ?? '');
+    const nueva = String(req.body?.nueva ?? '');
+    if (!actual) { res.status(400).json({ error: 'Escribe tu contraseña actual.' }); return; }
+    try {
+      const fila = (await conTabla(pool, () => pool.query(
+        'select id, usuario, clave, estado, intentos_fallidos, bloqueado_hasta from public.usuarios_acceso where id = $1', [s.sub]))).rows[0];
+      if (fila?.estado !== 'activo') { res.status(401).json({ error: 'Tu sesión ya no está activa. Vuelve a entrar.' }); return; }
+      const minutos = minutosBloqueo(fila.bloqueado_hasta);
+      if (minutos) { bloqueada(res, minutos); return; }
+      if (!(await verificarClave(actual, String(fila.clave)))) {
+        await anotarFallo(pool, fila);
+        res.status(400).json({ code: 'ACTUAL', error: 'La contraseña actual no es correcta.' });
+        return;
+      }
+      const problema = errorClave(nueva, String(fila.usuario ?? '')) ?? (nueva === actual ? 'La nueva contraseña debe ser distinta a la actual.' : null);
+      if (problema) { res.status(400).json({ error: problema }); return; }
+      await guardarClave(pool, fila.id, nueva);
+      res.json({ mensaje: 'Contraseña cambiada. Úsala la próxima vez que entres.' });
+    } catch (error) {
+      fallo(res, error, 'No se pudo cambiar la contraseña. Inténtalo más tarde.');
+    }
+  };
+
   const registro: RequestHandler = async (req, res) => {
     if (!pool) { res.status(503).json({ error: 'El registro no está disponible: falta la conexión con la base de datos.' }); return; }
-    const cedula = normalizarCedula(req.body?.cedula);
+    const usuario = normalizarUsuario(req.body?.usuario);
     const nombre = normalizarNombre(req.body?.nombre);
     const clave = String(req.body?.password ?? '');
-    const problema = errorCedula(cedula) ?? errorNombre(nombre) ?? errorClave(clave, cedula);
+    const problema = errorUsuario(usuario) ?? errorNombre(nombre) ?? errorClave(clave, usuario);
     if (problema) { res.status(400).json({ error: problema }); return; }
     try {
       const hash = await cifrarClave(clave);
       const { rows } = await conTabla(pool, () => pool.query(
-        'insert into public.usuarios_acceso (cedula, nombre, clave) values ($1, $2, $3) on conflict (cedula) do nothing returning id', [cedula, nombre, hash]));
-      if (!rows[0]) { res.status(409).json({ error: 'Esa cédula ya está registrada. Si olvidaste tu contraseña, pide al administrador que la restablezca.' }); return; }
-      res.status(201).json({ mensaje: 'Registro enviado. Cuando un administrador lo apruebe podrás entrar con tu cédula y tu contraseña.' });
+        'insert into public.usuarios_acceso (usuario, nombre, clave, clave_visible) values ($1, $2, $3, $4) on conflict (lower(usuario)) do nothing returning id', [usuario, nombre, hash, cofre.cifrar(clave)]));
+      if (!rows[0]) { res.status(409).json({ error: 'Ese usuario ya existe: elige otro. Si es tuyo y olvidaste tu contraseña, pide al administrador que la restablezca.' }); return; }
+      res.status(201).json({ mensaje: 'Registro enviado. Cuando un administrador lo apruebe podrás entrar con tu usuario y tu contraseña.' });
     } catch (error) {
       fallo(res, error, 'No se pudo registrar. Inténtalo más tarde.');
     }
@@ -189,7 +267,7 @@ export function crearAcceso(pool: pg.Pool | null, abrirSesion: (res: Response, s
       // El rol se confirma en la base en cada petición: una sesión vieja no da permisos que ya no tiene.
       const yo = await vigente(s.sub, true);
       if (yo?.rol !== 'administrador') { res.status(403).json({ error: 'Solo un administrador puede administrar usuarios.' }); return; }
-      res.locals.admin = { ...s, nombre: yo.nombre };
+      res.locals.admin = { ...s, usuario: yo.usuario, nombre: yo.nombre };
       next();
     } catch (error) { fallo(res, error, 'No se pudo comprobar tu sesión.'); }
   });
@@ -197,9 +275,22 @@ export function crearAcceso(pool: pg.Pool | null, abrirSesion: (res: Response, s
   admin.get('/', async (_req, res) => {
     try {
       const { rows } = await conTabla(pool!, () => pool!.query(
-        `select ${COLUMNAS_PANEL} from public.usuarios_acceso order by (estado = 'pendiente') desc, creado_en desc`));
+        `select ${COLUMNAS_PANEL} from public.usuarios_acceso order by (estado = 'pendiente') desc, creado_en desc, nombre`));
       res.json({ usuarios: rows as UsuarioPanel[] });
     } catch (error) { fallo(res, error, 'No se pudieron consultar los usuarios.'); }
+  });
+
+  // La contraseña de una cuenta, solo cuando el administrador toca «Ver» (no viaja en la lista).
+  admin.get('/:id/clave', async (req, res) => {
+    const id = String(req.params.id);
+    if (!/^[0-9a-f-]{36}$/i.test(id)) { res.status(404).json({ error: 'Ese usuario no existe.' }); return; }
+    try {
+      const fila = (await pool!.query('select clave_visible from public.usuarios_acceso where id = $1', [id])).rows[0];
+      if (!fila) { res.status(404).json({ error: 'Ese usuario no existe.' }); return; }
+      const clave = cofre.descifrar(fila.clave_visible);
+      if (clave === null) { res.status(409).json({ error: 'Esta contraseña no se puede mostrar. Restablécela para darle una nueva.' }); return; }
+      res.json({ clave });
+    } catch (error) { fallo(res, error, 'No se pudo consultar la contraseña.'); }
   });
 
   admin.post('/:id', async (req, res) => {
@@ -240,7 +331,7 @@ export function crearAcceso(pool: pg.Pool | null, abrirSesion: (res: Response, s
       case 'aprobar':
         if (!esRol(rol)) return no('Elige el rol del usuario.', 400);
         if (u.estado !== 'pendiente' && u.estado !== 'rechazado') return no('Este usuario ya fue aprobado.');
-        return { usuario: await guardar("estado = 'activo', rol = $2, aprobado_por = $3, aprobado_en = now()", [rol, `${yo.nombre} (${yo.cedula})`]) };
+        return { usuario: await guardar("estado = 'activo', rol = $2, aprobado_por = $3, aprobado_en = now()", [rol, `${yo.nombre} (${yo.usuario})`]) };
       case 'rechazar':
         if (u.estado !== 'pendiente') return no('Solo se puede rechazar un registro pendiente.');
         return { usuario: await guardar("estado = 'rechazado'") };
@@ -257,11 +348,12 @@ export function crearAcceso(pool: pg.Pool | null, abrirSesion: (res: Response, s
         if (esYo) return no('No puedes cambiar tu propio rol.');
         if (u.estado !== 'activo' && u.estado !== 'inactivo') return no('Primero aprueba el registro.');
         if (rol !== 'administrador' && (await dejaSinAdmins())) return no('Es el único administrador activo: nombra otro antes de quitarle el rol.');
-        return { usuario: await guardar('rol = $2', [rol]) };
+        // Un administrador ve las contraseñas de todos: si sigue con la que se le asignó, al entrar debe crear la suya.
+        return { usuario: await guardar(rol === 'administrador' && u.clave_inicial ? 'rol = $2, debe_cambiar = true' : 'rol = $2', [rol]) };
       case 'restablecer': {
         if (u.estado === 'pendiente' || u.estado === 'rechazado') return no('Primero aprueba el registro.');
         const temporal = claveTemporal();
-        const usuario = await guardar('clave = $2, debe_cambiar = true, intentos_fallidos = 0, bloqueado_hasta = null', [await cifrarClave(temporal)]);
+        const usuario = await guardar('clave = $2, clave_visible = $3, clave_inicial = false, debe_cambiar = true, intentos_fallidos = 0, bloqueado_hasta = null', [await cifrarClave(temporal), cofre.cifrar(temporal)]);
         return { usuario, temporal };
       }
       case 'eliminar':
@@ -273,5 +365,5 @@ export function crearAcceso(pool: pg.Pool | null, abrirSesion: (res: Response, s
     }
   }
 
-  return { login, registro, admin, vigente };
+  return { login, registro, cambiarClave, admin, vigente };
 }

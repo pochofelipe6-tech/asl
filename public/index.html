@@ -9,9 +9,9 @@
     // El formulario debe seguir siendo seguro si el modulo no llega a cargar.
     (() => {
       const url = new URL(location.href);
-      if (url.searchParams.has('password') || url.searchParams.has('cedula') || url.searchParams.has('correo')) {
+      if (url.searchParams.has('password') || url.searchParams.has('usuario') || url.searchParams.has('correo')) {
         url.searchParams.delete('password');
-        url.searchParams.delete('cedula');
+        url.searchParams.delete('usuario');
         url.searchParams.delete('correo');
         history.replaceState(null, '', url.pathname + url.search + url.hash);
       }
@@ -106,20 +106,20 @@
       </div>
 
       <h1 id="titulo">Iniciar <span class="resalte">sesión</span></h1>
-      <p class="subtitle" id="subtitulo">Ingresa con tu número de cédula y tu contraseña.</p>
+      <p class="subtitle" id="subtitulo">Ingresa con tu usuario y tu contraseña.</p>
 
       <div class="alert" id="alert" role="alert"></div>
 
       <noscript><p class="alert show">Activa JavaScript para iniciar sesión.</p></noscript>
-      <!-- Ingreso con cédula y contraseña. Si el administrador restableció la contraseña, se pide crear una nueva. -->
+      <!-- Ingreso con usuario y contraseña. Si el administrador restableció la contraseña, se pide crear una nueva. -->
       <form id="form" method="post" action="/api/login" novalidate>
         <div class="field">
-          <label class="sr-only" for="cedula">Número de cédula</label>
+          <label class="sr-only" for="usuario">Usuario</label>
           <div class="input-wrap">
-            <svg class="ico input-icon" aria-hidden="true"><use href="#i-id"/></svg>
-            <input id="cedula" name="cedula" type="text" inputmode="numeric" autocomplete="username" spellcheck="false" placeholder="Número de cédula" required autofocus>
+            <svg class="ico input-icon" aria-hidden="true"><use href="#i-user"/></svg>
+            <input id="usuario" name="usuario" type="text" autocomplete="username" autocapitalize="none" autocorrect="off" spellcheck="false" placeholder="Usuario" required autofocus>
           </div>
-          <div class="error" id="cedula-error"></div>
+          <div class="error" id="usuario-error"></div>
         </div>
 
         <div class="field">
@@ -177,12 +177,12 @@
       <!-- Registro: queda pendiente hasta que un administrador lo apruebe. -->
       <form id="formRegistro" novalidate hidden>
         <div class="field">
-          <label class="sr-only" for="regCedula">Número de cédula</label>
+          <label class="sr-only" for="regUsuario">Usuario</label>
           <div class="input-wrap">
             <svg class="ico input-icon" aria-hidden="true"><use href="#i-id"/></svg>
-            <input id="regCedula" type="text" inputmode="numeric" autocomplete="username" spellcheck="false" placeholder="Número de cédula" required>
+            <input id="regUsuario" type="text" autocomplete="username" autocapitalize="none" autocorrect="off" spellcheck="false" placeholder="Usuario (ej.: Maria.av10)" required>
           </div>
-          <div class="error" id="regCedula-error"></div>
+          <div class="error" id="regUsuario-error"></div>
         </div>
         <div class="field">
           <label class="sr-only" for="regNombre">Nombre completo</label>

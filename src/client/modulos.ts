@@ -1,3 +1,5 @@
+import { activarMiCuenta } from './mi-cuenta';
+
 const nombre = document.getElementById('userName');
 const estado = document.getElementById('sessionStatus');
 const tema = document.getElementById('themeToggle');
@@ -57,6 +59,7 @@ async function cargarUsuario() {
     if (!respuesta.ok) throw new Error();
     const usuario = await respuesta.json();
     if (nombre) nombre.textContent = usuario.nombre;
+    activarMiCuenta(usuario);
     // Solo los administradores cargan o cambian datos (el servidor lo exige): a los demás se les esconde todo lo marcado
     // con data-escribe (subir archivos, guardar, editar, eliminar, llenar formularios). Ver y consultar sigue igual.
     marcarSoloLectura(usuario.rol !== 'administrador');

@@ -1,22 +1,22 @@
 import { porId } from './dom';
 import { salidaFormulario } from './salida';
-import { errorCedula, errorClave, errorNombre, normalizarCedula, normalizarNombre } from '../shared/usuarios';
+import { AVISO_CLAVE, errorClave, errorNombre, errorUsuario, normalizarNombre, normalizarUsuario } from '../shared/usuarios';
 import './snow';
 
-// Ingreso con cédula y contraseña. Tres momentos en la misma tarjeta:
-// - "ingreso": cédula y contraseña.
+// Ingreso con usuario y contraseña. Tres momentos en la misma tarjeta:
+// - "ingreso": usuario y contraseña.
 // - "cambio": el administrador restableció la contraseña (temporal): además se pide crear una nueva.
-// - "registro": cédula, nombre y contraseña; la cuenta queda pendiente hasta que un administrador la apruebe.
+// - "registro": usuario, nombre y contraseña; la cuenta queda pendiente hasta que un administrador la apruebe.
 type Modo = 'ingreso' | 'cambio' | 'registro';
 
 const form = porId<HTMLFormElement>('form');
 const formRegistro = porId<HTMLFormElement>('formRegistro');
-const cedula = porId<HTMLInputElement>('cedula');
+const usuario = porId<HTMLInputElement>('usuario');
 const pass = porId<HTMLInputElement>('password');
 const bloqueNueva = porId('bloqueNueva');
 const nueva = porId<HTMLInputElement>('nueva');
 const nuevaConfirmar = porId<HTMLInputElement>('nuevaConfirmar');
-const regCedula = porId<HTMLInputElement>('regCedula');
+const regUsuario = porId<HTMLInputElement>('regUsuario');
 const regNombre = porId<HTMLInputElement>('regNombre');
 const regClave = porId<HTMLInputElement>('regClave');
 const regConfirmar = porId<HTMLInputElement>('regConfirmar');
@@ -34,12 +34,13 @@ let modo: Modo = 'ingreso';
 function problemaDe(el: HTMLInputElement): string {
   const v = el.value;
   switch (el.id) {
-    case 'cedula': case 'regCedula': return errorCedula(normalizarCedula(v)) ?? '';
+    case 'usuario': return normalizarUsuario(v) ? '' : 'Escribe tu usuario.';
+    case 'regUsuario': return errorUsuario(normalizarUsuario(v)) ?? '';
     case 'password': return v ? '' : 'Escribe tu contraseña.';
     case 'regNombre': return errorNombre(normalizarNombre(v)) ?? '';
-    case 'regClave': return errorClave(v, normalizarCedula(regCedula.value)) ?? '';
+    case 'regClave': return errorClave(v, normalizarUsuario(regUsuario.value)) ?? '';
     case 'regConfirmar': return v === regClave.value ? '' : 'Las contraseñas no coinciden.';
-    case 'nueva': return errorClave(v, normalizarCedula(cedula.value)) ?? (v && v === pass.value ? 'Debe ser distinta a la contraseña temporal.' : '');
+    case 'nueva': return errorClave(v, normalizarUsuario(usuario.value)) ?? (v && v === pass.value ? 'Debe ser distinta a la contraseña temporal.' : '');
     case 'nuevaConfirmar': return v === nueva.value ? '' : 'Las contraseñas no coinciden.';
     default: return '';
   }
@@ -69,10 +70,10 @@ function ponerModo(nuevo: Modo) {
   bloqueNueva.hidden = modo !== 'cambio';
   nueva.required = nuevaConfirmar.required = modo === 'cambio';
   const [t, resalte, sub] = registro
-    ? ['Crear ', 'cuenta', 'Regístrate con tu cédula. Un administrador aprobará tu cuenta antes de que puedas entrar.']
+    ? ['Crear ', 'cuenta', 'Elige tu usuario y tu contraseña. Un administrador aprobará tu cuenta antes de que puedas entrar.']
     : modo === 'cambio'
-      ? ['Nueva ', 'contraseña', 'Tu contraseña fue restablecida. Crea una nueva para entrar.']
-      : ['Iniciar ', 'sesión', 'Ingresa con tu número de cédula y tu contraseña.'];
+      ? ['Nueva ', 'contraseña', 'Crea tu propia contraseña para entrar.']
+      : ['Iniciar ', 'sesión', 'Ingresa con tu usuario y tu contraseña.'];
   const span = document.createElement('span');
   span.className = 'resalte';
   span.textContent = resalte;
@@ -86,7 +87,7 @@ function ponerModo(nuevo: Modo) {
 }
 
 // Quitar el error en cuanto el usuario empieza a corregir.
-for (const el of [cedula, pass, nueva, nuevaConfirmar, regCedula, regNombre, regClave, regConfirmar]) {
+for (const el of [usuario, pass, nueva, nuevaConfirmar, regUsuario, regNombre, regClave, regConfirmar]) {
   el.addEventListener('input', () => {
     if (el.closest('.field')?.classList.contains('invalid')) validate(el);
     ocultarAlerta();
@@ -96,13 +97,13 @@ for (const el of [cedula, pass, nueva, nuevaConfirmar, regCedula, regNombre, reg
 porId('irRegistro').addEventListener('click', () => {
   ocultarAlerta();
   ponerModo('registro');
-  if (!regCedula.value && cedula.value) regCedula.value = cedula.value;
-  (regCedula.value ? regNombre : regCedula).focus();
+  if (!regUsuario.value && usuario.value) regUsuario.value = usuario.value;
+  (regUsuario.value ? regNombre : regUsuario).focus();
 });
 porId('irIngreso').addEventListener('click', () => {
   ocultarAlerta();
   ponerModo('ingreso');
-  cedula.focus();
+  usuario.focus();
 });
 
 // Mostrar / ocultar contraseña (el ojo y el texto "Mostrar contraseña" hacen lo mismo).
@@ -157,7 +158,7 @@ const primeroInvalido = (f: HTMLFormElement) => f.querySelector<HTMLInputElement
 form.addEventListener('submit', async e => {
   e.preventDefault();
   ocultarAlerta();
-  const campos = modo === 'cambio' ? [cedula, pass, nueva, nuevaConfirmar] : [cedula, pass];
+  const campos = modo === 'cambio' ? [usuario, pass, nueva, nuevaConfirmar] : [usuario, pass];
   if (!campos.map(validate).every(Boolean)) { primeroInvalido(form); return; }
 
   submitBtn.disabled = true;
@@ -166,9 +167,12 @@ form.addEventListener('submit', async e => {
     const res = await fetch('/api/login', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ cedula: normalizarCedula(cedula.value), password: pass.value, ...(modo === 'cambio' ? { nueva: nueva.value } : {}) }),
+      body: JSON.stringify({ usuario: normalizarUsuario(usuario.value), password: pass.value, ...(modo === 'cambio' ? { nueva: nueva.value } : {}) }),
     });
     if (res.ok) {
+      // Entró con la contraseña que se le asignó: en la página de inicio se le ofrece cambiarla (src/client/mi-cuenta.ts).
+      const entro: { claveInicial?: boolean } = await res.json().catch(() => ({}));
+      try { if (entro.claveInicial) sessionStorage.setItem('cambiar-clave', '1'); else sessionStorage.removeItem('cambiar-clave'); } catch { /* Sin almacenamiento: la cambia desde su nombre. */ }
       const card = form.closest<HTMLElement>('.card');
       if (card) await salidaFormulario(card);
       location.href = '/modulos';
@@ -195,19 +199,19 @@ form.addEventListener('submit', async e => {
 formRegistro.addEventListener('submit', async e => {
   e.preventDefault();
   ocultarAlerta();
-  if (![regCedula, regNombre, regClave, regConfirmar].map(validate).every(Boolean)) { primeroInvalido(formRegistro); return; }
+  if (![regUsuario, regNombre, regClave, regConfirmar].map(validate).every(Boolean)) { primeroInvalido(formRegistro); return; }
   registroBtn.disabled = true;
   registroLabel.textContent = 'Enviando…';
   try {
     const res = await fetch('/api/registro', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ cedula: normalizarCedula(regCedula.value), nombre: normalizarNombre(regNombre.value), password: regClave.value }),
+      body: JSON.stringify({ usuario: normalizarUsuario(regUsuario.value), nombre: normalizarNombre(regNombre.value), password: regClave.value }),
     });
     const data: { error?: string; mensaje?: string } = await res.json().catch(() => ({}));
     if (res.ok) {
-      // Listo: vuelve al ingreso con la cédula escrita y el aviso de que falta la aprobación.
-      cedula.value = normalizarCedula(regCedula.value);
+      // Listo: vuelve al ingreso con el usuario escrito y el aviso de que falta la aprobación.
+      usuario.value = normalizarUsuario(regUsuario.value);
       formRegistro.reset();
       ponerModo('ingreso');
       showAlert(data.mensaje || 'Registro enviado. Cuando un administrador lo apruebe podrás entrar.', true);
@@ -219,6 +223,9 @@ formRegistro.addEventListener('submit', async e => {
   registroBtn.disabled = false;
   registroLabel.textContent = 'Crear cuenta';
 });
+
+// Quien pone su contraseña sabe que los administradores la pueden consultar.
+for (const regla of document.querySelectorAll('.reglas')) regla.append(document.createElement('br'), AVISO_CLAVE);
 
 ponerModo('ingreso');
 // Solo se marca listo cuando el controlador de envio ya esta instalado.

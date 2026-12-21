@@ -1,22 +1,27 @@
 -- =====================================================================
---  Comando Central · Usuarios (ingreso con cédula y contraseña)
+--  Comando Central · Usuarios (ingreso con usuario y contraseña)
 -- =====================================================================
 --  Ya no se usa Supabase Auth (el ingreso con correo se quitó).
---  - Cada persona se registra en la página («Regístrate») con su cédula, su nombre y la contraseña que elija.
+--  - Cada persona se registra en la página («Regístrate») con su usuario, su nombre y la contraseña que elija.
 --  - Queda "pendiente" hasta que un administrador la aprueba en /usuarios (panel de usuarios).
---  - Las contraseñas se guardan cifradas con scrypt (src/server/usuarios.ts); nunca en claro.
---  La aplicación crea esta tabla sola la primera vez; este archivo sirve de referencia (se puede ejecutar varias veces).
+--  - Para entrar se compara con un hash scrypt (columna clave). La copia que consultan los administradores
+--    (clave_visible) va cifrada con una llave que no está en la base (src/server/usuarios.ts); nunca en claro.
+--  La aplicación crea esta tabla sola la primera vez. Si la tabla es de cuando se entraba con cédula, este archivo le
+--  agrega lo que falta sin borrar nada (se puede ejecutar varias veces).
 --
 --  Primer administrador: regístrate en la página y luego, en el proyecto:
---     node --env-file=.env.local scripts/hacer-admin.ts <tu cédula>
+--     node --env-file=.env.local scripts/hacer-admin.ts <tu usuario>
 -- =====================================================================
 
 begin;
 create table if not exists public.usuarios_acceso (
   id uuid primary key default gen_random_uuid(),
-  cedula text not null unique,
+  usuario text,
+  cedula text unique,
   nombre text not null,
   clave text not null,
+  clave_visible text,
+  clave_inicial boolean not null default false,
   rol text not null default 'usuario' check (rol in ('administrador', 'usuario')),
   estado text not null default 'pendiente' check (estado in ('pendiente', 'activo', 'inactivo', 'rechazado')),
   debe_cambiar boolean not null default false,
@@ -28,6 +33,11 @@ create table if not exists public.usuarios_acceso (
   creado_en timestamptz not null default now(),
   actualizado_en timestamptz not null default now()
 );
+alter table public.usuarios_acceso add column if not exists usuario text;
+alter table public.usuarios_acceso add column if not exists clave_visible text;
+alter table public.usuarios_acceso add column if not exists clave_inicial boolean not null default false;
+alter table public.usuarios_acceso alter column cedula drop not null;
+create unique index if not exists usuarios_acceso_usuario on public.usuarios_acceso (lower(usuario));
 alter table public.usuarios_acceso enable row level security;
 revoke all on public.usuarios_acceso from anon, authenticated;
 commit;
@@ -38,7 +48,7 @@ commit;
 -- =====================================================================
 
 -- Ver los usuarios con su estado y rol:
--- select cedula, nombre, rol, estado, ultimo_ingreso from public.usuarios_acceso order by creado_en;
+-- select usuario, nombre, rol, estado, ultimo_ingreso from public.usuarios_acceso order by creado_en;
 
 -- Aprobar a alguien como administrador por SQL (lo mismo que scripts/hacer-admin.ts):
--- update public.usuarios_acceso set estado = 'activo', rol = 'administrador', aprobado_en = now() where cedula = '123456789';
+-- update public.usuarios_acceso set estado = 'activo', rol = 'administrador', aprobado_en = now() where lower(usuario) = lower('Maria.av10');
