@@ -3,6 +3,7 @@ import { COLUMNAS_PREVENTAS, metricasPreventa, normalizarPreventa } from '../sha
 import type { FilaPreventa } from '../shared/preventas';
 import { avisosCorte } from '../shared/preventas-revision';
 import type { CortePreventa } from '../shared/preventas-revision';
+import { DIAS_TOUCHLESS, llaveCd, touchlessPorCd, type Touchless } from '../shared/touchless';
 
 type Snapshot = { fecha: number; material: string; descripcion: string; cd: string; agotados: number };
 type Datos = { lote: { id: string | null; archivo: string }; filas: { id: number; valores: FilaPreventa }[]; snapshot: Snapshot[]; cortes?: CortePreventa[]; persistido: boolean };
@@ -51,6 +52,47 @@ let mostrarTodosSo = false, totalMaterialesSo = 0;
 let tablasCanal: Tabla[] = [];
 let pendiente: { archivo: string; filas: FilaPreventa[]; snapshot: Snapshot[] } | null = null;
 let exportarDatos: FilaPreventa[] = [];
+
+// ---------- Touchless ----------
+// El pronóstico semanal «Operativa Touchless» se suma a la preventa del día en una columna más de cada tabla (vista por
+// canal): se suma un día, la semana elegida dividida entre DIAS_TOUCHLESS (lunes a sábado).
+// Se guarda en este navegador (solo los totales por semana, CD y categoría) para no tener que subirlo cada vez.
+const GUARDADO_TL = 'preventa-touchless';
+let touchless: (Touchless & { semana: string }) | null = (() => {
+  try { const t = JSON.parse(localStorage.getItem(GUARDADO_TL) ?? 'null'); return t?.semanas?.length ? t : null; } catch { return null; }
+})();
+const guardarTouchless = () => { try { if (touchless) localStorage.setItem(GUARDADO_TL, JSON.stringify(touchless)); else localStorage.removeItem(GUARDADO_TL); } catch { /* Sin almacenamiento: queda hasta recargar. */ } };
+/** Preventa de cada CD por corte, con los filtros de CD y categoría pero sin el de canal: con ella se reparte el Touchless. */
+let preventaPorCd = new Map<number, Map<string, number>>();
+/** Un día del Touchless de la semana elegida, por CD (llave sin tildes), o null si no aplica (sin archivo o con filtro de material). */
+function touchlessActual(): Map<string, { cd: string; hl: number }> | null {
+  if (!touchless || !touchless.porSemana[touchless.semana] || efectivos().texto) return null;
+  return touchlessPorCd(touchless, touchless.semana, efectivos().categoria, DIAS_TOUCHLESS);
+}
+/** «un día de la semana 53 (la semana entre 6)» */
+const unDiaTl = () => `un día de la semana ${touchless?.semana ?? ''} (la semana entre ${DIAS_TOUCHLESS})`;
+const TITULO_TL = { resumen: 'Preventa + Touchless', matriz: 'Total + Touchless' } as const;
+/**
+ * Columna nueva de una tabla: la preventa de cada fila más su parte del Touchless del CD. La parte es el peso de la fila
+ * en la preventa del CD (en TAT, KA y T4 se reparte por canal); el Touchless completo va en Preventa total y en las
+ * matrices, que llevan toda la preventa del CD. Un CD sin preventa en el corte no suma en ninguna tabla (la nota lo
+ * nombra). null si no hay Touchless.
+ */
+function columnaTouchless(t: Tabla): { filas: number[]; partes: number[]; total: number } | null {
+  const tl = touchlessActual();
+  if (!tl) return null;
+  const delCorte = preventaPorCd.get(t.fecha) ?? new Map<string, number>();
+  const matrizPreventa = tablasCanal.find((x): x is TablaMatriz => x.tipo === 'preventa' && x.fecha === t.fecha);
+  const filas = esMatriz(t) ? t.filas.map(g => ({ cd: g.cd, base: g.total, preventa: matrizPreventa?.filas.find(m => m.cd === g.cd)?.total ?? g.total }))
+    : t.filas.map(g => ({ cd: g.cd, base: g.preventa, preventa: g.preventa }));
+  const partes = filas.map(({ cd, preventa }) => {
+    const hl = tl.get(llaveCd(cd))?.hl ?? 0, delCd = delCorte.get(llaveCd(cd)) ?? 0;
+    if (!hl) return 0;
+    return delCd > 1e-9 ? hl * Math.min(1, preventa / delCd) : 0;
+  });
+  const valores = filas.map((f, i) => f.base + partes[i]);
+  return { filas: valores, partes, total: valores.reduce((a, b) => a + b, 0) };
+}
 // El aviso de canales por revisar se marca para ocultarlo en Preventa por canal, donde ya lo explica la nota de las tablas.
 // Indicador de carga en pantalla (el mismo del Índice de frescura), además del aviso de estado.
 let cargas = 0;
@@ -282,16 +324,21 @@ const encabezadoTarjeta = (t: Tabla) => `<header class="pv-card-head">${t.tipo =
 function tarjeta(t: Tabla, indice = 0) {
   const orden = ` style="--c:${indice};--n:${t.filas.length}"`;
   const corte = fechaTexto(t.fecha);
+  const tl = columnaTouchless(t), semana = touchless?.semana ?? '';
+  const celdaTl = (r: number | null) => !tl ? '' : r === null
+    ? `<td class="pv-tl" title="${numero.format(tl.total)} HL">${celdaHl(tl.total)}</td>`
+    : `<td class="pv-tl" title="${numero.format(tl.filas[r] - tl.partes[r])} HL + Touchless de un día (semana ${esc(semana)}): ${numero.format(tl.partes[r])} HL">${celdaHl(tl.filas[r])}</td>`;
+  const cabeceraTl = (tipo: keyof typeof TITULO_TL) => tl ? `<th scope="col" class="pv-tl" title="Suma ${esc(unDiaTl())}">${TITULO_TL[tipo]}</th>` : '';
   if (esMatriz(t)) {
     // En el Excel la matriz de disponible muestra "-" donde no hay canal y la de preventa deja la celda vacía.
     const vacio = t.tipo === 'disponible' ? '-' : '';
-    const fila = (cd: string, valores: (number | null)[], total: number, pie = false, r = 0) => `<tr${pie ? ' class="pv-total"' : ` style="--i:${r}"`}><th scope="row">${esc(cd)}</th>${valores.map(v => v === null ? `<td>${vacio}</td>` : `<td title="${numero.format(v)} HL">${celdaHl(v)}</td>`).join('')}<td class="pv-col-total" title="${numero.format(total)} HL">${celdaHl(total)}</td></tr>`;
-    return `<article class="pv-card pv-card-matriz"${orden}>${encabezadoTarjeta(t)}<div class="pv-card-scroll"><table class="pv-mini"><caption class="pv-sr">${TITULOS[t.tipo]} (${MEDIDAS[t.tipo]}) por centro de distribución, corte ${corte}</caption><thead><tr><th scope="col">CD</th>${t.canales.map(c => `<th scope="col">${esc(c)}</th>`).join('')}<th scope="col">Total general</th></tr></thead><tbody>${t.filas.map((g, r) => fila(g.cd, g.valores, g.total, false, r)).join('')}</tbody><tfoot>${fila('Total general', t.totales, t.total, true)}</tfoot></table></div></article>`;
+    const fila = (cd: string, valores: (number | null)[], total: number, pie = false, r = 0) => `<tr${pie ? ' class="pv-total"' : ` style="--i:${r}"`}><th scope="row">${esc(cd)}</th>${valores.map(v => v === null ? `<td>${vacio}</td>` : `<td title="${numero.format(v)} HL">${celdaHl(v)}</td>`).join('')}<td class="pv-col-total" title="${numero.format(total)} HL">${celdaHl(total)}</td>${celdaTl(pie ? null : r)}</tr>`;
+    return `<article class="pv-card pv-card-matriz"${orden}>${encabezadoTarjeta(t)}<div class="pv-card-scroll"><table class="pv-mini"><caption class="pv-sr">${TITULOS[t.tipo]} (${MEDIDAS[t.tipo]}) por centro de distribución, corte ${corte}</caption><thead><tr><th scope="col">CD</th>${t.canales.map(c => `<th scope="col">${esc(c)}</th>`).join('')}<th scope="col">Total general</th>${cabeceraTl('matriz')}</tr></thead><tbody>${t.filas.map((g, r) => fila(g.cd, g.valores, g.total, false, r)).join('')}</tbody><tfoot>${fila('Total general', t.totales, t.total, true)}</tfoot></table></div></article>`;
   }
   const color = escalaSo(t.filas.map(g => g.so));
-  const fila = (g: Resumen, pie = false, r = 0) => `<tr${pie ? ' class="pv-total"' : ` style="--i:${r}"`}><th scope="row">${esc(g.cd)}</th>${[g.preventa, g.disponible].map(v => `<td title="${numero.format(v)} HL">${celdaHl(v)}</td>`).join('')}<td class="pv-ago" title="${numero.format(g.agotados)} HL">${celdaHl(g.agotados)}</td><td class="pv-so"${pie ? '' : ` style="--so:${color(g.so).join(' ')}"`} title="${porcentaje.format(g.so)}">${celdaSo(g.so)}</td></tr>`;
+  const fila = (g: Resumen, pie = false, r = 0) => `<tr${pie ? ' class="pv-total"' : ` style="--i:${r}"`}><th scope="row">${esc(g.cd)}</th>${[g.preventa, g.disponible].map(v => `<td title="${numero.format(v)} HL">${celdaHl(v)}</td>`).join('')}<td class="pv-ago" title="${numero.format(g.agotados)} HL">${celdaHl(g.agotados)}</td><td class="pv-so"${pie ? '' : ` style="--so:${color(g.so).join(' ')}"`} title="${porcentaje.format(g.so)}">${celdaSo(g.so)}</td>${celdaTl(pie ? null : r)}</tr>`;
   const nombre = t.tipo === 'canal' ? `Preventa del canal ${esc(t.canal)}` : TITULOS.total;
-  return `<article class="pv-card"${orden}>${encabezadoTarjeta(t)}<div class="pv-card-scroll"><table class="pv-mini"><caption class="pv-sr">${nombre} por centro de distribución, corte ${corte}</caption><thead><tr><th scope="col">CD</th><th scope="col">HL Preventa</th><th scope="col">HL Disp Prev</th><th scope="col">Agotados</th><th scope="col">% Participación SO</th></tr></thead><tbody>${t.filas.map((g, r) => fila(g, false, r)).join('')}</tbody><tfoot>${fila(t.total, true)}</tfoot></table></div></article>`;
+  return `<article class="pv-card"${orden}>${encabezadoTarjeta(t)}<div class="pv-card-scroll"><table class="pv-mini"><caption class="pv-sr">${nombre} por centro de distribución, corte ${corte}</caption><thead><tr><th scope="col">CD</th><th scope="col">HL Preventa</th><th scope="col">HL Disp Prev</th><th scope="col">Agotados</th><th scope="col">% Participación SO</th>${cabeceraTl('resumen')}</tr></thead><tbody>${t.filas.map((g, r) => fila(g, false, r)).join('')}</tbody><tfoot>${fila(t.total, true)}</tfoot></table></div></article>`;
 }
 // El archivo con que quedó el corte y cuándo se subió, para compararlo con el que se pegó en el Excel.
 const subido = new Intl.DateTimeFormat('es-CO', { timeZone: 'America/Bogota', day: '2-digit', month: '2-digit', hour: 'numeric', minute: '2-digit' });
@@ -304,10 +351,17 @@ function origenCorte(fechas: number[]) {
 }
 function renderCanal(filas: FilaPreventa[]) {
   tablasCanal = construirTablas(filas, aplicados.fechas);
+  preventaPorCd = new Map();
+  for (const f of filtrar({ ...efectivos(), canal: '', texto: '' })) {
+    const fecha = Number(f[0]), porCd = preventaPorCd.get(fecha) ?? new Map<string, number>(), cd = llaveCd(String(f[21]));
+    porCd.set(cd, (porCd.get(cd) ?? 0) + metricasPreventa(f).preventa);
+    preventaPorCd.set(fecha, porCd);
+  }
+  pintarControlesTouchless();
   const porFecha = new Map<number, Tabla[]>();
   for (const t of tablasCanal) porFecha.set(t.fecha, [...(porFecha.get(t.fecha) ?? []), t]);
   el('pvChannelTables').innerHTML = tablasCanal.length
-    ? [...porFecha.values()].map(grupo => `<div class="pv-channel-grid">${grupo.map((t, i) => tarjeta(t, i)).join('')}</div>`).join('')
+    ? [...porFecha.values()].map(grupo => `<div class="pv-channel-grid${touchlessActual() ? ' pv-con-tl' : ''}">${grupo.map((t, i) => tarjeta(t, i)).join('')}</div>`).join('')
     : '<p class="pv-empty">No hay registros para los filtros seleccionados.</p>';
   const n = tablasCanal.length;
   el('pvTablesCount').textContent = !n ? 'Sin tablas' : `${plural(n, 'tabla', 'tablas')}${porFecha.size > 1 ? ` · ${plural(porFecha.size, 'fecha', 'fechas')}` : ''}`;
@@ -315,8 +369,22 @@ function renderCanal(filas: FilaPreventa[]) {
   el('canalHelp').textContent = `Hoja Datos · ${aplicados.fechas.length === 1 ? 'corte' : 'cortes'} ${cortes}${origenCorte(aplicados.fechas)} · ${filtro.cds.length ? plural(filtro.cds.length, 'CD seleccionado', 'CD seleccionados') : 'todos los CD'}${filtro.canal ? ` · canal ${filtro.canal}` : ''}${filtro.categoria ? ` · categoría ${filtro.categoria}` : ''}${filtro.texto ? ` · material «${filtro.texto}»` : ''} · valores en HL. Los resúmenes se ordenan por participación SO y las matrices por el total de cada CD.`;
   // Los canales fuera de TAT, KA y T4 (p. ej. "x`º") solo se suman en Preventa total, igual que en el Excel.
   const otros = filas.filter(f => !CANALES.includes(String(f[15])));
-  el('canalNota').hidden = !otros.length;
-  el('canalNota').textContent = otros.length ? `El canal ${unicos(otros.map(f => f[15])).join(', ')} (${plural(otros.length, 'registro', 'registros')}, ${numero.format(sumar(otros).preventa)} HL) se suma en Preventa total y en los indicadores, pero no tiene columna en las matrices ni tabla propia, igual que en el Excel. Revísalo en el archivo de origen.` : '';
+  const avisos: string[] = [];
+  const tl = touchlessActual();
+  if (touchless && !tl && efectivos().texto) avisos.push('El Touchless no viene por material: quita el filtro de material para ver la columna Preventa + Touchless.');
+  if (tl && touchless) {
+    // Por corte, con la preventa de cada CD en todos los canales (con filtro de canal, lo de los otros canales no falta).
+    const fechas = [...new Set(tablasCanal.map(t => t.fecha))], cds = efectivos().cds, enFiltro = cds.length ? mismaCd(cds) : () => true;
+    const fuera = fechas.flatMap(fecha => {
+      const delCorte = preventaPorCd.get(fecha) ?? new Map<string, number>();
+      const sin = [...tl.values()].filter(x => x.hl > 0.5 && enFiltro(x.cd) && !((delCorte.get(llaveCd(x.cd)) ?? 0) > 1e-9));
+      return sin.length ? [`${fechas.length > 1 ? `${fechaTexto(fecha)}: ` : ''}${sin.map(x => `${x.cd} (${entero.format(x.hl)} HL)`).join(', ')}`] : [];
+    });
+    avisos.push(`Touchless («${touchless.archivo}»): la columna nueva de cada tabla es la preventa del día más ${unDiaTl()}, de lunes a sábado; en TAT, KA y T4 se reparte según lo que pesa cada canal en la preventa del CD.`
+      + (fuera.length ? ` No se suma porque el CD no tiene preventa en ${fechas.length > 1 ? 'ese corte' : 'este corte'}: ${fuera.join('; ')}.` : ''));
+  }
+  el('canalNota').hidden = !otros.length && !avisos.length;
+  el('canalNota').textContent = [...avisos, ...(otros.length ? [`El canal ${unicos(otros.map(f => f[15])).join(', ')} (${plural(otros.length, 'registro', 'registros')}, ${numero.format(sumar(otros).preventa)} HL) se suma en Preventa total y en los indicadores, pero no tiene columna en las matrices ni tabla propia, igual que en el Excel. Revísalo en el archivo de origen.`] : [])].join(' ');
   el<HTMLButtonElement>('exportCanal').disabled = !n;
   el<HTMLButtonElement>('exportImagen').disabled = !n;
 }
@@ -602,19 +670,21 @@ function exportar() {
     };
     for (const t of tablasCanal) {
       agregar([`${t.tipo === 'canal' ? `Canal ${t.canal}` : TITULOS[t.tipo]} · corte ${fechaTexto(t.fecha)}`]);
+      const tl = columnaTouchless(t), conTl = (i: number) => tl ? [i < 0 ? tl.total : tl.filas[i]] : [];
+      const tituloTl = (tipo: keyof typeof TITULO_TL) => tl ? [`${TITULO_TL[tipo]} (1 día, semana ${touchless?.semana})`] : [];
       if (esMatriz(t)) {
-        agregar([`CD (${MEDIDAS[t.tipo]})`, ...t.canales, 'Total general']);
-        for (const g of t.filas) agregar([g.cd, ...g.valores, g.total], () => '#,##0.00');
-        agregar(['Total general', ...t.totales, t.total], () => '#,##0.00');
+        agregar([`CD (${MEDIDAS[t.tipo]})`, ...t.canales, 'Total general', ...tituloTl('matriz')]);
+        t.filas.forEach((g, i) => agregar([g.cd, ...g.valores, g.total, ...conTl(i)], () => '#,##0.00'));
+        agregar(['Total general', ...t.totales, t.total, ...conTl(-1)], () => '#,##0.00');
       } else {
-        agregar(['CD', 'HL Preventa', 'HL Disp Prev', 'Agotados', '% Participación SO']);
-        for (const g of [...t.filas, t.total]) agregar([g.cd, g.preventa, g.disponible, g.agotados, g.so], c => c === 4 ? '0.0%' : '#,##0.00');
+        agregar(['CD', 'HL Preventa', 'HL Disp Prev', 'Agotados', '% Participación SO', ...tituloTl('resumen')]);
+        [...t.filas, t.total].forEach((g, i) => agregar([g.cd, g.preventa, g.disponible, g.agotados, g.so, ...conTl(i < t.filas.length ? i : -1)], c => c === 4 ? '0.0%' : '#,##0.00'));
       }
       agregar([]);
     }
     const hoja = XLSX.utils.aoa_to_sheet(filas.length ? filas : [['No hay registros para los filtros seleccionados.']]);
     for (const [r, c, z] of formatos) { const celda = hoja[XLSX.utils.encode_cell({ r, c })]; if (celda) celda.z = z; }
-    hoja['!cols'] = [{ wch: 20 }, { wch: 14 }, { wch: 14 }, { wch: 12 }, { wch: 20 }];
+    hoja['!cols'] = [{ wch: 20 }, { wch: 14 }, { wch: 14 }, { wch: 12 }, { wch: 20 }, { wch: 22 }];
     XLSX.utils.book_append_sheet(libro, hoja, 'Preventa por canal');
   } else XLSX.utils.book_append_sheet(libro, XLSX.utils.aoa_to_sheet([cabeceras, ...tabla, ...(totales.length ? [totales] : [])]), 'Reporte');
   if (exportarDatos.length) XLSX.utils.book_append_sheet(libro, XLSX.utils.aoa_to_sheet([COLUMNAS_PREVENTAS, ...exportarDatos]), 'Datos');
@@ -627,6 +697,9 @@ const FUENTE = 'Calibri, "Segoe UI", Arial, sans-serif';
 const TITULOS_EXCEL = { total: 'Preventa Total', disponible: 'Preventa Disponible por Canal', preventa: 'Preventa por Canal' } as const;
 const IMG = { margen: 32, ancho: 480, separacionX: 26, separacionY: 30, encabezado: 64, titulo: 30, cabecera: 26, fila: 22, escala: 2 };
 const altoTablaImagen = (t: Tabla) => IMG.titulo + IMG.cabecera + (t.filas.length + 1) * IMG.fila;
+/** Con Touchless cada tabla lleva una columna más. */
+const ANCHO_TL = 132;
+const anchoTablaImagen = () => IMG.ancho + (touchlessActual() ? ANCHO_TL : 0);
 function escribir(ctx: CanvasRenderingContext2D, texto: string, x: number, y: number, ancho: number, alinear: 'left' | 'right' | 'center', tamano: number, estilo = '400', color = '#1f1f1f') {
   let t = tamano;
   ctx.font = `${estilo} ${t}px ${FUENTE}`;
@@ -639,10 +712,11 @@ function linea(ctx: CanvasRenderingContext2D, x1: number, y1: number, x2: number
   ctx.beginPath(); ctx.moveTo(x1, y1); ctx.lineTo(x2, y2); ctx.stroke(); ctx.restore();
 }
 function dibujarTablaImagen(ctx: CanvasRenderingContext2D, t: Tabla, x: number, y: number) {
-  const { ancho, titulo, cabecera, fila } = IMG, relleno = 6;
+  const { titulo, cabecera, fila } = IMG, relleno = 6, ancho = anchoTablaImagen(), tl = columnaTouchless(t);
   const columnas = esMatriz(t) ? ['CD', ...t.canales, 'Total general'] : ['CD', 'HL Preventa', 'HL Disp Prev', 'Agotados', '% Participación SO'];
-  const resto = (ancho - 128 - 112) / Math.max(1, columnas.length - 2);
+  const resto = (IMG.ancho - 128 - 112) / Math.max(1, columnas.length - 2);
   const anchos = columnas.map((_, i) => i === 0 ? 128 : i === columnas.length - 1 ? 112 : resto);
+  if (tl) { columnas.push(TITULO_TL[esMatriz(t) ? 'matriz' : 'resumen']); anchos.push(ANCHO_TL); }
   const xs = anchos.map((_, i) => x + anchos.slice(0, i).reduce((a, b) => a + b, 0));
   const alto = altoTablaImagen(t), cuerpo = y + titulo + cabecera;
   let filas: string[][], pie: string[], pintar: (r: number, ry: number) => void = () => {};
@@ -659,18 +733,28 @@ function dibujarTablaImagen(ctx: CanvasRenderingContext2D, t: Tabla, x: number, 
       ctx.fillStyle = `rgb(${color(lista[r].so).join(',')})`; ctx.fillRect(xs[4], ry, anchos[4], fila);
     };
   }
+  // La columna del Touchless, en azul claro para que se distinga de lo que ya traía la tabla.
+  const ultima = columnas.length - 1;
+  if (tl) {
+    filas.forEach((valores, r) => valores.push(celdaHl(tl.filas[r])));
+    pie.push(celdaHl(tl.total));
+    const antes = pintar;
+    pintar = (r, ry) => { antes(r, ry); ctx.fillStyle = '#ddebf7'; ctx.fillRect(xs[ultima], ry, anchos[ultima], fila); };
+  }
   ctx.fillStyle = '#f2f2f2'; ctx.fillRect(x, y, ancho, titulo);
   escribir(ctx, `${t.tipo === 'canal' ? t.canal : TITULOS_EXCEL[t.tipo]} ${fechaTexto(t.fecha)}`, x + relleno, y + titulo / 2, ancho - relleno * 2, 'center', 16, '700', '#111');
   ctx.fillStyle = '#e8e8e8'; ctx.fillRect(x, y + titulo, ancho, cabecera);
+  if (tl) { ctx.fillStyle = '#bdd7ee'; ctx.fillRect(xs[ultima], y + titulo, anchos[ultima], cabecera); }
   columnas.forEach((c, i) => escribir(ctx, c, xs[i] + relleno, y + titulo + cabecera / 2, anchos[i] - relleno * 2, i ? 'right' : 'left', 12.5, '700', '#111'));
   filas.forEach((valores, r) => {
     const ry = cuerpo + r * fila;
     pintar(r, ry);
-    valores.forEach((v, i) => escribir(ctx, v, xs[i] + relleno, ry + fila / 2, anchos[i] - relleno * 2, i ? 'right' : 'left', 12.5, esMatriz(t) && i === valores.length - 1 ? '700' : '400'));
+    valores.forEach((v, i) => escribir(ctx, v, xs[i] + relleno, ry + fila / 2, anchos[i] - relleno * 2, i ? 'right' : 'left', 12.5, (tl && i === ultima) || (esMatriz(t) && i === columnas.length - (tl ? 2 : 1)) ? '700' : '400'));
     linea(ctx, x, ry + fila, x + ancho, ry + fila, '#c9c9c9', 1, true);
   });
   const piey = cuerpo + filas.length * fila;
   ctx.fillStyle = '#fff2cc'; ctx.fillRect(x, piey, ancho, fila);
+  if (tl) { ctx.fillStyle = '#bdd7ee'; ctx.fillRect(xs[ultima], piey, anchos[ultima], fila); }
   pie.forEach((v, i) => escribir(ctx, v, xs[i] + relleno, piey + fila / 2, anchos[i] - relleno * 2, i ? 'right' : 'left', 12.5, '700', '#111'));
   for (let i = 1; i < xs.length; i++) linea(ctx, xs[i], y + titulo, xs[i], y + alto, '#d4d4d4', 1, true);
   linea(ctx, x, y + titulo + cabecera, x + ancho, y + titulo + cabecera, '#bf9000', 2);
@@ -732,7 +816,8 @@ function exportarImagen() {
   // Tres tablas por fila, como en la hoja: arriba el resumen y abajo TAT, KA y T4.
   const filasTablas: Tabla[][] = [];
   for (const grupo of porFecha.values()) for (let i = 0; i < grupo.length; i += 3) filasTablas.push(grupo.slice(i, i + 3));
-  const { margen, ancho, separacionX, separacionY, encabezado, escala } = IMG;
+  const leyendaTl = touchlessActual() ? `Columna azul: preventa + 1 día de Touchless (semana ${touchless?.semana} ÷ ${DIAS_TOUCHLESS})` : '';
+  const { margen, separacionX, separacionY, escala } = IMG, ancho = anchoTablaImagen(), encabezado = IMG.encabezado + (leyendaTl ? 22 : 0);
   const columnas = Math.max(...filasTablas.map(f => f.length)), altos = filasTablas.map(f => Math.max(...f.map(altoTablaImagen)));
   const W = margen * 2 + columnas * ancho + (columnas - 1) * separacionX;
   const H = margen + encabezado + altos.reduce((a, b) => a + b, 0) + separacionY * (altos.length - 1) + margen;
@@ -743,6 +828,7 @@ function exportarImagen() {
   ctx.fillStyle = '#ffffff'; ctx.fillRect(0, 0, W, H);
   ctx.fillStyle = '#f2f2f2'; ctx.fillRect(margen, margen, W - margen * 2, 42);
   escribir(ctx, 'PREVENTA REGIONAL NORTE', margen, margen + 21, W - margen * 2, 'center', 23, 'italic 700', '#111');
+  if (leyendaTl) escribir(ctx, leyendaTl, margen, margen + 42 + 14, W - margen * 2, 'center', 12.5, '600', '#1f4e79');
   let y = margen + encabezado;
   filasTablas.forEach((grupo, i) => { grupo.forEach((t, j) => dibujarTablaImagen(ctx, t, margen + j * (ancho + separacionX), y)); y += altos[i] + separacionY; });
   const fechas = [...porFecha.keys()].map(fechaIso).join('_');
@@ -765,6 +851,40 @@ imagenSo.addEventListener('click', exportarImagenSo); accionesSo.append(imagenSo
 el('exportPv').addEventListener('click', exportar);
 el('exportCanal').addEventListener('click', exportar);
 el('exportImagen').addEventListener('click', exportarImagen);
+
+// Subir el Touchless, elegir la semana o quitarlo.
+const entradaTl = el<HTMLInputElement>('pvTouchless'), semanaTl = select('pvTlSemana');
+function pintarControlesTouchless() {
+  el('pvTlControles').hidden = !touchless;
+  el('pvTlSubir').title = touchless ? `Cargado: ${touchless.archivo}. Toca para cambiarlo.` : 'Sube el «Operativa Touchless» para sumarlo a la preventa';
+  el('pvTlTexto').textContent = touchless ? 'Cambiar Touchless' : 'Sumar Touchless';
+  if (!touchless) return;
+  semanaTl.replaceChildren(...touchless.semanas.map(s => {
+    const total = Object.values(touchless!.porSemana[s] ?? {}).reduce((a, cats) => a + Object.values(cats).reduce((x, y) => x + y, 0), 0);
+    return new Option(`Semana ${s} · ${entero.format(total / DIAS_TOUCHLESS)} HL por día`, s, false, s === touchless!.semana);
+  }));
+}
+entradaTl.addEventListener('change', () => {
+  const archivo = entradaTl.files?.[0];
+  entradaTl.value = '';
+  if (!archivo) return;
+  mostrarCarga('Leyendo el Touchless', archivo.name);
+  const worker = new Worker('/js/touchless-worker.js', { type: 'module' });
+  const terminar = () => { worker.terminate(); ocultarCarga(); };
+  worker.onmessage = (event: MessageEvent<{ touchless?: Touchless; error?: string }>) => {
+    terminar();
+    const t = event.data.touchless;
+    if (!t) { estado(`No se pudo leer el Touchless «${archivo.name}»: ${event.data.error ?? 'el archivo no se pudo abrir.'}`, 'error'); return; }
+    touchless = { ...t, semana: t.semanas.includes(touchless?.semana ?? '') ? touchless!.semana : t.semanas[0] };
+    guardarTouchless();
+    estado(`Touchless cargado: se suma ${unDiaTl()} a la preventa.${t.sinCd.length ? ` Sin CD en la preventa (no se suman): ${t.sinCd.join(', ')}.` : ''}`);
+    render();
+  };
+  worker.onerror = () => { terminar(); estado('No se pudo leer el archivo Touchless.', 'error'); };
+  worker.postMessage(archivo);
+});
+semanaTl.addEventListener('change', () => { if (!touchless) return; touchless.semana = semanaTl.value; guardarTouchless(); render(); });
+el('pvTlQuitar').addEventListener('click', () => { touchless = null; guardarTouchless(); estado('Se quitó el Touchless: las tablas quedan solo con la preventa.'); render(); });
 el('pvTemplate').addEventListener('click', () => {
   const libro = XLSX.utils.book_new(); XLSX.utils.book_append_sheet(libro, XLSX.utils.aoa_to_sheet([COLUMNAS_PREVENTAS]), 'Datos'); XLSX.writeFile(libro, 'Plantilla_Preventas.xlsx');
 });
