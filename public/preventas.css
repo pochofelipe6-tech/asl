@@ -123,11 +123,12 @@ html[data-tema="claro"] .pv-pending{color:#8a5a00}
 .notice{margin:14px 0 0;padding:14px 16px;border:1px solid #b77c2b60;border-radius:10px;background:#eab45314;color:var(--pv-text);font-size:13px;line-height:1.6}
 
 /* Tablas de preventa por canal y CD. */
-.pv-section-head{display:flex;align-items:flex-end;justify-content:space-between;gap:16px;margin:24px 2px 14px}
+.pv-section-head{display:flex;flex-wrap:wrap;align-items:flex-end;justify-content:space-between;gap:12px 16px;margin:24px 2px 14px}
 .pv-section-head h2{display:flex;align-items:center;gap:12px;margin:0;font-size:19px;letter-spacing:-.01em}
 .pv-section-head h2 .pv-ico{width:24px;height:24px}
 .pv-section-head p{margin:5px 0 0 36px;color:var(--pv-muted);font-size:12px;line-height:1.5}
-.pv-section-meta{display:flex;flex:none;align-items:center;gap:14px;color:var(--pv-soft);font-size:13px}
+.pv-section-meta{display:flex;flex:0 1 auto;flex-wrap:wrap;justify-content:flex-end;min-width:0;margin-left:auto;align-items:center;gap:8px 14px;color:var(--pv-soft);font-size:13px}
+.pv-section-head>div:first-child{flex:1 1 280px;min-width:0}
 .pv-channel-groups{display:grid;gap:16px}
 .pv-channel-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,max(350px,calc((100% - 32px)/3))),1fr));gap:16px;align-items:start}
 .pv-card{min-width:0;padding:14px 12px 12px;border:1px solid var(--pv-line);border-radius:14px;background:linear-gradient(160deg,var(--pv-card),var(--pv-card-2));box-shadow:var(--pv-shadow)}
@@ -400,7 +401,7 @@ html[data-tema="claro"] .pv-cargando .pv-kpi strong{background-image:linear-grad
 .pv-filters-head,.pv-pending,.pv-filter-actions{grid-column:1 / -1}
 .pv-filter-actions{justify-self:end;width:min(100%,320px)}
 }
-@media(max-width:850px){.record-grid{grid-template-columns:repeat(2,1fr)}.pv-section-head{flex-direction:column;align-items:flex-start}.pv-section-head p{margin-left:0}}
+@media(max-width:850px){.record-grid{grid-template-columns:repeat(2,1fr)}.pv-section-head{flex-direction:column;align-items:flex-start}.pv-section-head>div:first-child{flex:none;width:100%}.pv-section-meta{width:100%;justify-content:flex-start}.pv-section-head p{margin-left:0}}
 @media(max-width:700px){
 .pv-page .header{padding:14px 16px}
 .pv-page .account{gap:10px}
@@ -545,3 +546,21 @@ html:not([data-tema="claro"]) body[data-vista="datos"] .pv-data-footer select{ba
 /* Aviso antes de guardar: archivo ya subido con otra fecha o día del nombre distinto a la fecha del corte. */
 .import-preview .pv-aviso-corte{padding:10px 12px;border:1px solid #f0b429;border-left-width:4px;border-radius:8px;background:rgba(240,180,41,.14);color:inherit;font-weight:600;line-height:1.45}
 .pv-aviso-consent{flex-basis:100%;display:flex;align-items:center;gap:8px;font-weight:600}
+
+/* Touchless: la columna que suma el pronóstico a la preventa, en azul para distinguirla. */
+.pv-tl-subir{cursor:pointer}
+.pv-tl-controles{display:inline-flex;align-items:center;gap:6px}
+.pv-tl-controles[hidden]{display:none}
+.pv-tl-semana{width:auto;min-width:max-content;flex:none;height:32px;padding:0 8px;border:1px solid var(--pv-line);border-radius:8px;background:var(--pv-head);color:inherit;font:inherit;font-size:12px;font-weight:700}
+.pv-mini thead th.pv-tl{background:#2f6fb02e;color:inherit;font-weight:800}
+.pv-mini tbody td.pv-tl{background:#3b82f61f;font-weight:700}
+html[data-tema="claro"] .pv-mini tbody td.pv-tl{background:#ddebf7}
+html[data-tema="claro"] .pv-mini thead th.pv-tl{background:#bdd7ee}
+/* Con la columna del Touchless las tablas son más anchas: dos por fila para que se vea completa sin deslizar. En el
+   celular, letra y relleno más pequeños y la barra de desplazamiento visible por si aun así no cabe. */
+.pv-channel-grid.pv-con-tl{grid-template-columns:repeat(auto-fill,minmax(min(100%,460px),1fr))}
+.pv-con-tl .pv-card-scroll{scrollbar-width:thin}
+.pv-con-tl .pv-card-scroll::-webkit-scrollbar{display:block;height:6px}
+.pv-con-tl .pv-card-scroll::-webkit-scrollbar-thumb{border-radius:3px;background:var(--pv-line)}
+@media(max-width:700px){.pv-con-tl .pv-mini{font-size:10px}.pv-con-tl .pv-mini :is(th,td),.pv-con-tl .pv-mini thead th,.pv-con-tl .pv-mini tfoot :is(th,td){padding:5px 2.5px}}
+@media(max-width:400px){.pv-con-tl .pv-mini :is(th,td),.pv-con-tl .pv-mini thead th,.pv-con-tl .pv-mini tfoot :is(th,td){padding:5px 1.5px}}
