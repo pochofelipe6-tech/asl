@@ -484,11 +484,49 @@ test('plan TMS guardado como .xlsx y sin Base Datos: la regional sale de la colu
 test('el acumulado TMS H2 2026, un .xlsb sin Data TMS o un Data TMS de muchos días no se toman como el plan del día', async () => {
   await assert.rejects(leerFormatoCarga(libroXlsb({ 'Data TMS': DATA_TMS, BASE: [['x']], Llave: [['x']], Consolidado: [['x']], VTTP: [['x']] }), 'TMS H2 2026.xlsb'), /acumulado del TMS/);
   await assert.rejects(leerFormatoCarga(libro({ 'Data TMS': DATA_TMS, Llave: [['x']], 'Plan Diario': [['x']] }), 'TMS H2 2026.xlsx'), /acumulado del TMS/);
-  await assert.rejects(leerFormatoCarga(libroXlsb({ Hoja1: [['x']] }), 'otro.xlsb'), /no trae la hoja Data TMS/);
+  // Un .xlsb sin Data TMS ya no se rechaza por ser .xlsb: se convierte y se lee (esta Hoja1 no es ningún formato).
+  await assert.rejects(leerFormatoCarga(libroXlsb({ Hoja1: [['x']] }), 'otro.xlsb'), /^Error: No reconozco este archivo/);
   const muchos = [filaTms(TITULOS_TMS), ...Array.from({ length: 12 }, (_, i) => viaje('BA26', 'AV10', 3617, D9 - i, 1, 'PT', 'Norte'))];
   await assert.rejects(leerFormatoCarga(libro({ 'Data TMS': muchos }), 'otro.xlsx'), /muchos días/);
   const sinHl = DATA_TMS.map((f, i) => (i === 0 ? f.map((t, k) => (k === 55 ? 'Hectolitros' : t)) : f));
   await assert.rejects(leerFormatoCarga(libro({ 'Data TMS': sinHl }), 'plan.xlsx'), /«HL» \(columna BD\)/);
+});
+
+/** El mismo libro guardado en otro formato de Excel (biff8 = .xls de Excel 97-2003). */
+function libroComo(hojas: Record<string, Celda[][]>, bookType: 'xlsx' | 'xlsm' | 'xlsb' | 'biff8'): Blob {
+  const l = XLSX.utils.book_new();
+  for (const [nombre, filas] of Object.entries(hojas)) XLSX.utils.book_append_sheet(l, XLSX.utils.aoa_to_sheet(filas), nombre);
+  return new Blob([XLSX.write(l, { type: 'buffer', bookType, compression: true })]);
+}
+
+test('las tablas, Base Datos y el VTTP se leen igual de un .xlsx, .xlsm, .xls (Excel 97-2003) o .xlsb', async () => {
+  const casos: [string, Record<string, Celda[][]>][] = [
+    ['Tránsito', { ZLTIC: [['Llave 2', 'Fecha', 'Llave Tránsitos', 'Hl'], ['AV10758446368', 46368, 'AV107584', 2624.364], ['AV11251246368', 46368, 'AV112512', 12.5]] }],
+    ['Base Datos', { Fuente: [['Material', 'Factor'], [7584, 0.0081]], CDs: [['Ce.', 'Regional'], ['AV10', 'Norte']], Semanas: [['Fecha', 'Semana'], [46368, 50]] }],
+    ['VTTP', { Hoja1: [['Entrega', 'Sec.', 'Transporte'], ['2810323758', '0002', '16003231']] }],
+  ];
+  for (const [nombre, hojas] of casos) {
+    const xlsx = await leerFormatoCarga(libroComo(hojas, 'xlsx'), `${nombre}.xlsx`);
+    for (const [bookType, ext] of [['xlsm', 'xlsm'], ['biff8', 'xls'], ['xlsb', 'xlsb']] as const) {
+      assert.deepEqual(await leerFormatoCarga(libroComo(hojas, bookType), `${nombre}.${ext}`), xlsx, `${nombre} en .${ext}`);
+    }
+  }
+});
+
+test('un .xlsb muy grande para convertirlo, o un Excel que no se puede abrir, se explica en español', async () => {
+  // Un .xlsb cuyo directorio dice que sus hojas pesan 25 MB sin comprimir: se rechaza antes de abrirlo con SheetJS.
+  const b = new Uint8Array(await libroComo({ ZLTIC: [['Llave 2', 'Fecha', 'Llave Tránsitos', 'Hl']] }, 'xlsb').arrayBuffer());
+  const v = new DataView(b.buffer);
+  for (let i = 0; i + 46 <= b.length; i++) {
+    if (v.getUint32(i, true) !== 0x02014b50) continue;
+    if (/^xl\/worksheets\/[^/]+\.bin$/.test(new TextDecoder().decode(b.subarray(i + 46, i + 46 + v.getUint16(i + 28, true))))) v.setUint32(i + 24, 25e6, true);
+  }
+  await assert.rejects(leerFormatoCarga(new Blob([b]), 'grande.xlsb'), /Este Excel \.xlsb es muy grande para abrirlo en el navegador \(25 MB de datos\)\. Ábrelo en Excel, guárdalo como «Libro de Excel \(\.xlsx\)»/);
+  // Un archivo OLE2 que SheetJS no abre (así llega un Excel con contraseña): el aviso en español, no el de SheetJS.
+  const cifrado = XLSX.CFB.utils.cfb_new();
+  XLSX.CFB.utils.cfb_add(cifrado, '/EncryptionInfo', new Uint8Array(600).fill(1));
+  XLSX.CFB.utils.cfb_add(cifrado, '/EncryptedPackage', new Uint8Array(4200).fill(2));
+  await assert.rejects(leerFormatoCarga(new Blob([XLSX.CFB.write(cifrado, { type: 'buffer' })]), 'con clave.xlsx'), /^Error: No se pudo abrir este Excel \(¿tiene contraseña o está dañado\?\)/);
 });
 
 // ---------- Hoja Tránsitos del 1.1: bloques renombrados y fechas volteadas ----------

@@ -17,7 +17,15 @@
 <!-- Fondo vivo: luces, nubes, llovizna y humo encima de la foto (src/client/inicio.ts, public/escena-inicio.css). -->
 <div class="cc-escena" aria-hidden="true"></div>
 <h1 id="ccTitulo" class="cc-oculto">Comando Central · Team WH North Regional · Torre Control Regional Norte</h1>
+<!-- Menú principal: tres módulos. Warehouse y Service Level agrupan varios y se abren en el mismo lugar del menú
+     (src/client/inicio.ts); para añadir otro módulo a un grupo, agrega su enlace en el grupo, antes de "Volver al menú". -->
 <nav class="cc-menu" id="ccMenuPrincipal" aria-label="Módulos">
+<button type="button" class="cc-boton cc-abre" data-abre="ccWarehouse">Warehouse</button>
+<button type="button" class="cc-boton cc-abre" data-abre="ccServiceLevel">Service Level</button>
+<button type="button" class="cc-boton pronto" data-modulo="FLTs (montacargas)" data-falta="definir qué información debe mostrar">FLTs<span class="cc-pronto">Pronto</span></button>
+</nav>
+<nav class="cc-menu cc-submenu" id="ccWarehouse" data-hash="warehouse" aria-labelledby="ccWarehouseTitulo" hidden>
+<p class="cc-grupo" id="ccWarehouseTitulo">Warehouse</p>
 <a class="cc-boton" href="/t1">Seguimiento T1</a>
 <a class="cc-boton" href="/wip">Seguimiento WIP</a>
 <a class="cc-boton" href="/activos">Inventario activos</a>
@@ -26,12 +34,10 @@
 <a class="cc-boton" href="/estibas">Control estibas</a>
 <button type="button" class="cc-boton pronto" data-modulo="Seguimiento averías" data-falta="definir qué información debe mostrar">Seguimiento averías<span class="cc-pronto">Pronto</span></button>
 <a class="cc-boton" href="/solicitudes">Solicitudes de material</a>
-<button type="button" class="cc-boton cc-abre" data-abre="ccServiceLevel">Service level</button>
+<button type="button" class="cc-boton cc-volver">Volver al menú</button>
 </nav>
-<!-- Service level: agrupa varios módulos y se abre en el mismo lugar del menú (src/client/inicio.ts).
-     Para añadir otro módulo al grupo, agrega su enlace aquí, antes de "Volver al menú". -->
 <nav class="cc-menu cc-submenu" id="ccServiceLevel" data-hash="service-level" aria-labelledby="ccServiceLevelTitulo" hidden>
-<p class="cc-grupo" id="ccServiceLevelTitulo">Service level</p>
+<p class="cc-grupo" id="ccServiceLevelTitulo">Service Level</p>
 <a class="cc-boton" href="/panel">Índice de frescura</a>
 <a class="cc-boton" href="/preventas">Preventas</a>
 <a class="cc-boton" href="/inventario">Inventario Regional Norte</a>

@@ -4,6 +4,7 @@
 import * as XLSX from 'xlsx';
 import { CDS_APP, diasReporte, leerAtct, leerEspera, mesDe, soloCdsApp, tipoDeEncabezado } from '../shared/t1';
 import type { ColumnasT1, Lectura, ResumenCd, UbicacionExcluida } from '../shared/t1';
+import { mensajeSheetJs } from '../shared/hoja-sheetjs';
 
 export interface RespuestaWorkerT1 {
   error?: string;
@@ -21,13 +22,36 @@ async function comprimir(texto: string): Promise<ArrayBuffer> {
   return new Response(flujo).arrayBuffer();
 }
 
+/**
+ * Qué es el archivo por sus primeros bytes: ZIP (.xlsx, .xlsm, .xlsb), .xls binario (Excel 97-2003 o anterior),
+ * XML 2003 o texto (tabla HTML o texto con tabulaciones guardados con extensión de Excel).
+ */
+function formatoDe(datos: ArrayBuffer): 'zip' | 'xls' | 'xml' | 'texto' {
+  const b = new Uint8Array(datos.slice(0, 2048));
+  if (b[0] === 0x50 && b[1] === 0x4b) return 'zip';
+  if (b[0] === 0xd0 && b[1] === 0xcf && b[2] === 0x11 && b[3] === 0xe0) return 'xls';
+  if (b[0] === 0x09 && b[1] <= 0x08) return 'xls'; // BIFF sin contenedor (Excel 5.0 o anterior)
+  return new TextDecoder().decode(b).includes('urn:schemas-microsoft-com:office:spreadsheet') ? 'xml' : 'texto';
+}
+
 self.onmessage = async (evento: MessageEvent<{ file: File }>) => {
   try {
-    const libro = XLSX.read(await evento.data.file.arrayBuffer(), { dense: true, cellDates: false, cellFormula: false, cellHTML: false, cellText: false });
+    const datos = await evento.data.file.arrayBuffer();
+    const formato = formatoDe(datos);
+    // ATCT y ESPERA salen del Power BI como libros de Excel. Un .xls que en realidad es texto (tabla HTML o texto con
+    // tabulaciones) se lee con las fechas corridas (un día antes, o día y mes cruzados) o no se lee: mejor no subirlo.
+    if (formato === 'texto') throw new Error('no es un libro de Excel sino texto guardado como Excel. Ábrelo en Excel, guárdalo como «Libro de Excel (.xlsx)» y súbelo de nuevo.');
+    const libro = XLSX.read(datos, { dense: true, cellDates: false, cellFormula: false, cellHTML: false, cellText: false });
     for (const nombre of libro.SheetNames) {
-      const filas = XLSX.utils.sheet_to_json<unknown[]>(libro.Sheets[nombre], { header: 1, raw: true, defval: null });
+      const hoja = libro.Sheets[nombre];
+      const filas = XLSX.utils.sheet_to_json<unknown[]>(hoja, { header: 1, raw: true, defval: null });
       const tipo = tipoDeEncabezado(filas[0] ?? []);
       if (!tipo) continue;
+      // Excel 97-2003 guarda hasta 65.536 filas: un .xls que llega a la última es un reporte cortado, y como cada
+      // reporte reemplaza su mes completo, dejaría meses a medias.
+      if (formato === 'xls' && XLSX.utils.decode_range(hoja['!ref'] ?? 'A1').e.r >= 65_535) {
+        throw new Error('llega al límite de 65.536 filas del formato .xls (Excel 97-2003), así que el reporte quedó cortado. Sube el reporte original en .xlsx, .xlsm o .xlsb.');
+      }
       const lectura: Lectura<ColumnasT1> = tipo === 'atct' ? leerAtct(filas) : leerEspera(filas);
       const { columnas, cds, excluidas } = soloCdsApp(lectura.columnas);
       if (!cds.length) {
@@ -54,6 +78,6 @@ self.onmessage = async (evento: MessageEvent<{ file: File }>) => {
     }
     throw new Error('No encontré una hoja con las columnas de ATCT (Fecha, Registro, Placa, Ubicación, Zona…) ni de ESPERA (Placa, Hora programada, Enturnamiento…).');
   } catch (error) {
-    (self as unknown as Worker).postMessage({ error: (error as Error).message } satisfies RespuestaWorkerT1);
+    (self as unknown as Worker).postMessage({ error: mensajeSheetJs(error) } satisfies RespuestaWorkerT1);
   }
 };

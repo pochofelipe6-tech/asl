@@ -60,7 +60,7 @@ export async function leerFormatoCarga(archivo: Blob, nombreArchivo: string, alA
   const zip = await entradasZip(archivo).catch((error: Error) => { if (error.message === EXCEL_CORTADO) throw error; return null; });
   // Excel binario (.xlsb): así llega el plan TMS del correo, de donde salen TMS CD y TMS Plantas.
   const libroBinario = zip?.find(e => e.nombre === 'xl/workbook.bin');
-  if (libroBinario) return leerXlsb(archivo, libroBinario, opciones, alAvance);
+  if (libroBinario) return leerXlsb(archivo, libroBinario, zip ?? [], nombreArchivo, opciones, alAvance);
   if (!zip || !zip.some(e => e.nombre === 'xl/workbook.xml')) {
     const datos = await archivo.arrayBuffer();
     const filas: ValorCelda[][] = esXlsOHtml(datos) ? filasConXlsx(datos) : filasDeTexto(datos);
@@ -74,7 +74,10 @@ export async function leerFormatoCarga(archivo: Blob, nombreArchivo: string, alA
       if (sap.filas.length) return sapLeido(sap);
       throw new Error('El archivo tiene los títulos de SAP (Material, Ce., Alm., Libre Util, UM…) pero ninguna fila con material y centro.');
     }
-    throw new Error(`El archivo no es un Excel (.xlsx) ni un listado de SAP que la app conozca. ${NO_RECONOCIDO}`);
+    // Un Excel 97-2003 (.xls) que no es un listado de SAP (Base Datos, 4. Tránsitos, Capacidades, las tablas…): se pasa a
+    // .xlsx y se lee como cualquier Excel.
+    if (esXlsBinario(datos)) return leerFormatoCarga(await comoXlsx(archivo, '.xls'), nombreArchivo, despuesDeConvertir(alAvance), opciones);
+    throw new Error(`El archivo no es un Excel (.xlsx, .xlsm, .xls o .xlsb) ni un listado de SAP que la app conozca. ${NO_RECONOCIDO}`);
   }
   const partes = new Map(zip.map(e => [e.nombre, e]));
   const hojas = await hojasDelLibro(archivo, partes);
@@ -208,14 +211,18 @@ const COLUMNAS_PLAN_TMS = 80;
 const PLAN_DEL_CORREO = 'Sube el plan del día que llega por correo: asunto «Programa de Carga Cerveza T1 dd de <Mes> aaaa», adjunto «TMS Shipment Plan T1 dd de <Mes>.xlsb».';
 
 /**
- * Un Excel binario (.xlsb). Solo llega así el plan TMS del correo: se lee su hoja Data TMS (con SheetJS, que abre el
+ * Un Excel binario (.xlsb). Así llega el plan TMS del correo: se lee solo su hoja Data TMS (con SheetJS, que abre el
  * libro entero; el plan pesa unos 10 MB). Los nombres de las hojas se sacan antes del libro (xl/workbook.bin) para no
- * abrir de más el acumulado «TMS H2 2026» (más de 100 MB) si lo suben por error.
+ * abrir de más el acumulado «TMS H2 2026» (más de 100 MB) si lo suben por error. Cualquier otro .xlsb se pasa a .xlsx.
  */
-async function leerXlsb(archivo: Blob, libro: EntradaZip, opciones: OpcionesLectura, alAvance?: (f: number) => void): Promise<LecturaFormato> {
+async function leerXlsb(archivo: Blob, libro: EntradaZip, partes: readonly EntradaZip[], nombreArchivo: string, opciones: OpcionesLectura, alAvance?: (f: number) => void): Promise<LecturaFormato> {
   const hojas = nombresHojasXlsb(await bytesEntrada(archivo, libro));
   const dataTms = hojas.find(h => normal(h) === 'data tms');
-  if (!dataTms) throw new Error(`Este archivo es un Excel binario (.xlsb) y no trae la hoja Data TMS. En .xlsb la app solo lee el plan TMS del correo («TMS Shipment Plan T1 dd de <Mes>.xlsb»). Si es otro formato, ábrelo en Excel, guárdalo como «Libro de Excel (.xlsx)» y súbelo de nuevo. ${NO_RECONOCIDO}`);
+  // Otro libro guardado como .xlsb (Base Datos, 4. Tránsitos, ZEXI…): se pasa a .xlsx y se lee como cualquier Excel.
+  if (!dataTms) {
+    const pesoHojas = partes.filter(e => /^xl\/worksheets\/[^/]+\.bin$/.test(e.nombre)).reduce((t, e) => t + e.tamano, 0);
+    return leerFormatoCarga(await comoXlsx(archivo, '.xlsb', pesoHojas), nombreArchivo, despuesDeConvertir(alAvance), opciones);
+  }
   if (esAcumuladoTms(hojas)) throw new Error(ACUMULADO_TMS);
   if (archivo.size > 60e6) throw new Error(`El archivo pesa ${Math.round(archivo.size / 1e6)} MB, mucho más que el plan TMS del día (unos 10 MB): parece el libro acumulado del TMS. ${PLAN_DEL_CORREO}`);
   alAvance?.(0.05);
@@ -273,6 +280,34 @@ async function planTmsLeido(filas: readonly (readonly ValorCelda[])[], opciones:
   return { formato: 'tablas_jefa', tablas };
 }
 
+/**
+ * Hasta este tamaño de hojas (sin comprimir) un .xls o un .xlsb se pasa a .xlsx en el navegador: SheetJS arma el libro
+ * entero en memoria y al escribirlo usa decenas de veces eso (el plan TMS del correo, 54 MB de hojas, pasó de 2,8 GB).
+ */
+const MAX_CONVERTIR = 10e6;
+const GUARDAR_XLSX = 'Ábrelo en Excel, guárdalo como «Libro de Excel (.xlsx)» y súbelo de nuevo.';
+/** Excel 97-2003 de verdad (archivo OLE2), no el texto ni el HTML que SAP guarda con extensión .XLS. */
+const esXlsBinario = (d: ArrayBuffer) => { const b = new Uint8Array(d, 0, Math.min(4, d.byteLength)); return b[0] === 0xd0 && b[1] === 0xcf && b[2] === 0x11 && b[3] === 0xe0; };
+/** El avance de la lectura después de convertir: la conversión cuenta como la primera mitad. */
+const despuesDeConvertir = (alAvance?: (f: number) => void) => (alAvance ? (f: number) => alAvance(0.5 + f / 2) : undefined);
+/**
+ * Un .xls o un .xlsb pasado a .xlsx en memoria con SheetJS, para leerlo con lo mismo que un .xlsx: valores y formatos
+ * de número, sin colores ni tablas dinámicas (SheetJS no los escribe: el 3.1 y TD Unidades del 1.1 solo se leen de un
+ * .xlsx o .xlsm). Sin comprimir: solo se usa aquí y así sale más rápido.
+ */
+async function comoXlsx(archivo: Blob, tipo: '.xls' | '.xlsb', pesoHojas = archivo.size): Promise<Blob> {
+  if (pesoHojas > MAX_CONVERTIR) throw new Error(`Este Excel ${tipo} es muy grande para abrirlo en el navegador (${Math.round(pesoHojas / 1e6)} MB de datos). ${GUARDAR_XLSX}`);
+  const datos = new Uint8Array(await archivo.arrayBuffer());
+  const xlsx = (() => {
+    try {
+      const libro = XLSX.read(datos, { type: 'array', cellNF: true, cellFormula: false, cellHTML: false, cellText: false, cellStyles: false, cellDates: false });
+      return XLSX.write(libro, { type: 'array', bookType: 'xlsx' }) as ArrayBuffer;
+    } catch { return null; }
+  })();
+  if (!xlsx) throw new Error(`No se pudo abrir este Excel ${tipo} (¿tiene contraseña o está dañado?). ${GUARDAR_XLSX}`);
+  return new Blob([xlsx]);
+}
+
 /** Excel viejo (.xls binario) o una tabla HTML guardada como .xls (así exporta SAP a veces). */
 function esXlsOHtml(datos: ArrayBuffer): boolean {
   const b = new Uint8Array(datos.slice(0, 2048));
@@ -282,7 +317,14 @@ function esXlsOHtml(datos: ArrayBuffer): boolean {
 }
 /** Las filas de la hoja con más datos, como textos (sin adivinar números: se leen después con el separador del archivo). */
 function filasConXlsx(datos: ArrayBuffer): ValorCelda[][] {
-  const libro = XLSX.read(new Uint8Array(datos), { type: 'array', raw: true, cellDates: false, dense: true });
+  let libro: XLSX.WorkBook;
+  try {
+    libro = XLSX.read(new Uint8Array(datos), { type: 'array', raw: true, cellDates: false, dense: true });
+  } catch (error) {
+    // Un archivo OLE2 que SheetJS no abre (un .xls dañado, o un Excel con contraseña): el aviso en español, no el suyo.
+    if (esXlsBinario(datos)) throw new Error(`No se pudo abrir este Excel (¿tiene contraseña o está dañado?). ${GUARDAR_XLSX}`);
+    throw error;
+  }
   let mejor: ValorCelda[][] = [];
   for (const nombre of libro.SheetNames) {
     const filas = XLSX.utils.sheet_to_json<ValorCelda[]>(libro.Sheets[nombre], { header: 1, raw: true, defval: null, blankrows: false });

@@ -9,6 +9,7 @@
 //   sus envases no se cuentan dos veces.
 // - Estibas vacías (madera suelta): estibas de madera facturadas − (estibas de envases + plástico cola), si sobran.
 // - Las cantidades de SAP vienen en negativo: se usan en valor absoluto.
+import { numeroSap, separadorDecimal } from './numeros-sap.ts';
 
 /** Tipo de cada referencia del maestro. */
 export type TipoMaterial = 'Barril' | 'Envase' | 'Caja' | 'Cilindro' | 'Madera' | 'Estiba plástica';
@@ -125,10 +126,12 @@ function indexador() {
   return { lista, indice(v: string) { let i = mapa.get(v); if (i === undefined) { i = lista.length; lista.push(v); mapa.set(v, i); } return i; } };
 }
 const cadena = (v: unknown) => (v === null || v === undefined ? '' : String(v).trim());
-const numero = (v: unknown): number | null => {
+/** Número de una celda. Si llega como texto (.xls de texto o HTML de SAP, .csv), con el separador decimal del archivo:
+ *  «-1.800», «54,000-», «-1800». */
+const numero = (v: unknown, decimal: ',' | '.' | null = ','): number | null => {
   if (v === null || v === undefined || v === '') return null;
-  const n = typeof v === 'number' ? v : Number(String(v).trim().replace(/\./g, '').replace(',', '.'));
-  return Number.isFinite(n) ? n : null;
+  const n = typeof v === 'number' ? v : numeroSap(String(v), decimal);
+  return n !== null && Number.isFinite(n) ? n : null;
 };
 /** Día de Excel desde un número, una fecha o un texto "dd/mm/aaaa" (o "aaaa-mm-dd"). */
 function diaExcel(v: unknown): number | null {
@@ -155,6 +158,10 @@ export function leerEstibas(filas: readonly (readonly unknown[])[]): Lectura<Col
     tipo: 'estibas', version: 1, fecha: [], documento: [], cantidad: [],
     material: [], materiales: materiales.lista, centro: [], centros: centros.lista, destino: [], destinos: destinos.lista,
   };
+  // Separador decimal de las cantidades que llegan como texto (en .xlsx, .xlsm, .xlsb y .xls binario llegan como números).
+  const textos: string[] = [];
+  for (let i = 1; i < filas.length; i++) { const v = filas[i]?.[col.cantidad]; if (typeof v === 'string') textos.push(v); }
+  const decimal = textos.length ? separadorDecimal(textos) : ',';
   const omitidas: { fila: number; motivo: string }[] = [];
   let desde: number | null = null, hasta: number | null = null;
   for (let i = 1; i < filas.length; i++) {
@@ -164,7 +171,7 @@ export function leerEstibas(filas: readonly (readonly unknown[])[]): Lectura<Col
     // Como el tablero original: las filas sin documento o sin material (totales, renglones vacíos) no cuentan.
     if (!documento || !material) continue;
     const dia = diaExcel(de(r, col.fecha));
-    const cantidad = numero(de(r, col.cantidad));
+    const cantidad = numero(de(r, col.cantidad), decimal);
     if (dia === null) { omitidas.push({ fila: i + 1, motivo: 'Fecha contable no válida' }); continue; }
     if (cantidad === null) { omitidas.push({ fila: i + 1, motivo: 'Cantidad no válida' }); continue; }
     if (c.fecha.length >= MAX_FILAS_ESTIBAS) throw new Error(`El archivo supera ${MAX_FILAS_ESTIBAS.toLocaleString('es-CO')} filas.`);

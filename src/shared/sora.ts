@@ -6,6 +6,7 @@
 import { MESES, diaDeIso, fechaDeDia, isoDeDia } from './t1.ts';
 import { semanaDeDia } from './inventario.ts';
 import { tiposNombrados } from './sora-archivos.ts';
+import type { DetalleResumen } from './sora-explicacion.ts';
 
 // ---------- Texto ----------
 
@@ -40,6 +41,7 @@ export function distancia(a: string, b: string): number {
 const tolerancia = (p: string) => (p.length >= 8 ? 2 : p.length >= 5 ? 1 : 0);
 
 /** Palabras que no dicen qué dato se pide. */
+// (Los renglones se juntan antes de partir: si no, la última palabra de cada renglón quedaba pegada al salto de línea.)
 export const VACIAS = new Set(palabras(`de del la las el los en y o a al que cual cuales cuanto cuanta cuantos cuantas como es son hay tiene tienen tenemos
   tengo esta estan estamos estaba fue fueron hubo va van para por con sin me mi dime dame decime muestrame muestra ensename quiero saber
   sobre un una unos unas lo le les se su sus todo toda todos todas favor porfa porfavor walle sora oye hola buenas buenos dias tardes noches
@@ -48,7 +50,8 @@ export const VACIAS = new Set(palabras(`de del la las el los en y o a al que cua
   mayor menor top primeros primeras ultimos ultimas dia fecha semana mes ano entre desde hasta cada respecto segun donde cuando quien
   please gracias ok okey bueno entonces tambien igual misma mismo aqui alla facturaron facturo facturamos facturado facturada
   salieron salio llegaron llego registraron registro dieron dio queda quedan quedo lleva llevamos llevan vamos ha han habia
-  hubieron tuvieron tenian cerramos cerro manejamos maneja manejan muestran mirar revisar consultar dimelo porfis plis urgente rapido`));
+  hubieron tuvieron tenian cerramos cerro manejamos maneja manejan muestran mirar revisar consultar dimelo porfis plis urgente rapido
+  regalame regalanos pasame pasanos pasas das mandame mandanos enviame cuentame`.replace(/\s+/g, ' ')));
 
 // ---------- Fechas ----------
 
@@ -802,6 +805,8 @@ export interface Respuesta {
   voz?: string;
   /** Es el resumen general: la página trae lo de los demás módulos (Contexto.resumenes) antes de responder. */
   resumen?: boolean;
+  /** El resumen general completo, módulo por módulo, para mostrarlo a pantalla completa (src/client/walle-resumen.ts). */
+  detalleResumen?: DetalleResumen;
 }
 
 /** «Usabilidad WIP» → «usabilidad WIP» (las siglas se quedan en mayúscula). */
@@ -1289,7 +1294,8 @@ function resumenDeModulo(r: ResumenModulo): Respuesta {
  * Resumen general de toda la app: una fila por módulo con lo principal de sus últimos datos y lo que hay que revisar
  * (las alertas del seguimiento de cada módulo y lo que WALL-E notó fuera de lo normal), y primero lo más urgente.
  */
-function resumenGeneral(ctx: Contexto): Respuesta {
+/** grande: trae además el detalle para abrir el resumen en grande (src/client/walle-resumen.ts). */
+function resumenGeneral(ctx: Contexto, grande = true): Respuesta {
   const modulos: { modulo: string; ruta: string; lineas: Linea[] }[] = [];
   for (const v of ctx.vistas) {
     let lineas: Linea[] = [];
@@ -1316,6 +1322,7 @@ function resumenGeneral(ctx: Contexto): Respuesta {
   ];
   return {
     titulo: 'Resumen general de la operación', texto, voz: ['Resumen general', ...texto].join('. '), resumen: true,
+    ...(grande ? { detalleResumen: { modulos, sinDatos } } : {}),
     tabla: { columnas: ['Módulo', 'Lo principal', 'Estado'], numericas: [false, false, false], filas: modulos.map(m => [m.modulo, corto(m.lineas), estadoLineas(m.lineas)]) },
     sugerencias: ['¿Algo raro?', 'Resumen de inventario', '¿Qué aprendiste?', '¿Qué CD tiene más ocupación?'],
   };
@@ -1500,7 +1507,10 @@ export function responder(mensaje: string, ctx: Contexto): Respuesta {
     const vista = vistaNombrada();
     if (vista) return seguimiento(ctx, vista);
     const otro = (ctx.resumenes ?? []).find(r => r.claves.some(k => ` ${n} `.includes(` ${normalizar(k)} `)));
-    return otro ? resumenDeModulo(otro) : resumenGeneral(ctx);
+    // Solo cuando piden el resumen de la operación («dame un resumen», «¿cómo va la operación?») se abre en grande; las
+    // alertas, novedades o «qué debo revisar» van en el chat.
+    const grande = /\b(resumen|resumeme|resume|panorama general|vision general|como vamos|como va la operacion|como esta la operacion|como van las operaciones|como estamos|estado de la operacion)\b/.test(n);
+    return otro ? resumenDeModulo(otro) : resumenGeneral(ctx, grande);
   }
 
   // Respuestas enseñadas que se parecen mucho a la pregunta.

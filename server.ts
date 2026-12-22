@@ -43,6 +43,8 @@ app.use('/api/formularios/respuestas/reemplazar', express.json({ limit: '5mb' })
 app.use('/api/inventario/hojas', express.json({ limit: '40mb' }));
 // La foto de perfil llega ya recortada (unas decenas de KB).
 app.use('/api/perfil/foto', express.json({ limit: '600kb' }));
+// La pregunta a WALL-E con Claude lleva el resumen de los datos de la app (hasta unos 40.000 caracteres).
+app.use('/api/sora/claude', express.json({ limit: '200kb' }));
 app.use(express.json());
 app.use(cookieParser());
 app.use('/api', (_req, res, next) => {

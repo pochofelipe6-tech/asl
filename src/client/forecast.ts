@@ -1502,7 +1502,7 @@ async function leerArchivo(a: File) {
     avance('');
     revisarArchivo(l, a.name);
   } catch (error) {
-    avance(error instanceof TypeError ? 'No se pudo leer el archivo. ¿Es un Excel (.xlsx)?' : (error as Error).message, 'error');
+    avance(error instanceof TypeError ? 'No se pudo leer el archivo. ¿Es un Excel (.xlsx, .xlsm, .xls o .xlsb)?' : (error as Error).message, 'error');
   } finally { ocupado = false; }
 }
 

@@ -13,10 +13,11 @@
 //   35-45 (35 a 45), 45-60 (46 a 59), 60-90 (60 a 89) y >90 (90 o más).
 // - Hectolitros = Cantidad × HL por unidad; Cajas = Cantidad ÷ Factor (de la hoja Fuente de Base Datos).
 import type { EntradaZip } from './zip.ts';
-import { entradasZip, recorrerTexto } from './zip.ts';
+import { EXCEL_CORTADO, entradasZip, recorrerTexto } from './zip.ts';
 import { compartidos, hojasDelLibro } from './inventario-excel.ts';
 import { LectorHoja } from './hoja-xml.ts';
 import type { ValorCelda } from './hoja-xml.ts';
+import { DEMASIADO_PESADO, MAX_SHEETJS, filasSheetJs, libroSheetJs, mensajeSheetJs, pesoSheetJs } from './hoja-sheetjs.ts';
 import { hojasBaseDatos, maestrosBaseDatos } from './base-datos.ts';
 import type { ColumnasBaseDatos } from './base-datos.ts';
 
@@ -117,12 +118,19 @@ export function leerFilasIf(filas: readonly (readonly ValorCelda[])[], archivo: 
 
 /**
  * Lee el archivo de un CD (.xlsx o .xlsm) sin abrir el libro entero: busca la hoja con los títulos del IF (primero
- * «IndiceFrescuraAlmacen») y recorre solo esa, solo hasta la última columna que usa.
+ * «IndiceFrescuraAlmacen») y recorre solo esa, solo hasta la última columna que usa. Un .xls o un .xlsb se lee con
+ * SheetJS (leerIfConSheetJs).
  */
 export async function leerArchivoIf(archivo: Blob, nombre: string): Promise<LecturaIf> {
-  let partes: Map<string, EntradaZip>;
+  let partes: Map<string, EntradaZip> | null;
   try { partes = new Map((await entradasZip(archivo)).map(e => [e.nombre, e])); }
-  catch { throw new Error(`«${nombre}» no es un Excel .xlsx o .xlsm: ábrelo y guárdalo como «Libro de Excel» (.xlsx).`); }
+  catch (error) {
+    // Bajado a medias (le falta el final): no es el formato, hay que volver a bajarlo.
+    if ((error as Error).message === EXCEL_CORTADO) throw new Error(`«${nombre}»: ${EXCEL_CORTADO}`);
+    partes = null;
+  }
+  // .xls (Excel 97-2003, o la tabla que SAP guarda como .xls) y .xlsb (binario) no traen xl/workbook.xml.
+  if (!partes?.has('xl/workbook.xml')) return leerIfConSheetJs(archivo, nombre, partes);
   const hojas = await hojasDelLibro(archivo, partes);
   const textos = await compartidos(archivo, partes);
   const orden = [...hojas.entries()].sort(([a], [b]) => Number(b === 'indicefrescuraalmacen') - Number(a === 'indicefrescuraalmacen'));
@@ -141,6 +149,41 @@ export async function leerArchivoIf(archivo: Blob, nombre: string): Promise<Lect
     await recorrerTexto(archivo, parte, t => lector.agregar(t));
     const r = leerFilasIf(filas, nombre, hoja);
     if (r) return r;
+  }
+  throw new Error(`«${nombre}» no trae la hoja del IF (con CODIGO CD, CODIGO PRODUCTO, CANTIDAD y FECHA DE VENCIMIENTO).`);
+}
+
+/**
+ * Un .xls o .xlsb, con SheetJS: primero solo la hoja «IndiceFrescuraAlmacen» (en un .xlsb las demás no se abren; en el
+ * libro de Apartadó son enormes) y, si no está o no trae los títulos, todas. Un .xls siempre se abre entero.
+ */
+async function leerIfConSheetJs(archivo: Blob, nombre: string, partes: Map<string, EntradaZip> | null): Promise<LecturaIf> {
+  // Un .xls (o texto) se abre entero: muy pesado congela o tumba la página.
+  if (!partes?.size && archivo.size > MAX_SHEETJS) throw new Error(`«${nombre}» ${DEMASIADO_PESADO}`);
+  const datos = new Uint8Array(await archivo.arrayBuffer());
+  for (const solo of [['IndiceFrescuraAlmacen'], undefined]) {
+    // En un .xlsb la primera vuelta abre solo la hoja del IF; abrir todas solo si no pesan demasiado.
+    if (!solo && partes?.size && pesoSheetJs(archivo, partes) > MAX_SHEETJS) {
+      throw new Error(`«${nombre}» no trae la hoja «IndiceFrescuraAlmacen» y ${DEMASIADO_PESADO.replace('es muy pesado', 'es muy pesado para revisar todas sus hojas')}`);
+    }
+    let libro: ReturnType<typeof libroSheetJs>;
+    try { libro = libroSheetJs(datos, solo, true); }
+    catch (error) {
+      const m = mensajeSheetJs(error);
+      throw new Error(m !== (error as Error)?.message ? `«${nombre}»: ${m}` : `«${nombre}» no es un Excel que la app pueda leer (.xlsx, .xlsm, .xls o .xlsb): ábrelo y guárdalo como «Libro de Excel» (.xlsx).`);
+    }
+    const leidas = libro.SheetNames.filter(h => libro.Sheets[h]).sort((a, b) => Number(normal(b) === 'indicefrescuraalmacen') - Number(normal(a) === 'indicefrescuraalmacen'));
+    for (const hoja of leidas) {
+      const filas: ValorCelda[][] = [];
+      let titulos = false;
+      filasSheetJs(libro.Sheets[hoja], 40, (_n, v) => {
+        filas.push([...v]);
+        if (!titulos) { titulos = !!columnasIf(v); if (!titulos && filas.length >= 10) return false; }
+      });
+      const r = leerFilasIf(filas, nombre, normal(hoja));
+      if (r) return r;
+    }
+    if (leidas.length === libro.SheetNames.length) break;
   }
   throw new Error(`«${nombre}» no trae la hoja del IF (con CODIGO CD, CODIGO PRODUCTO, CANTIDAD y FECHA DE VENCIMIENTO).`);
 }

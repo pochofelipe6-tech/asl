@@ -19,6 +19,9 @@ import { estudiarOperacion } from '../shared/sora-autoestudio';
 import { GLOSARIO, PAGINAS, vistaBajas, vistaEstibas, vistaInventario, vistaOfe, vistaWip } from '../shared/sora-modulos';
 import { prepararSubida } from './subida-sora';
 import { leerResumenes, pedirGuardado } from './sora-resumenes';
+import { LIMITES_CLAUDE, borradorLocal, contextoDeDatos, pideClaude, sinAutoria, type TurnoClaude } from '../shared/sora-claude';
+import { PREGUNTA_EXPLICAR_RESUMEN, estadoModulo, explicarResumenLocal, textoResumen } from '../shared/sora-explicacion';
+import { abrirResumen, type VentanaResumen } from './walle-resumen';
 
 const mensajes = porId('soMensajes');
 const formulario = porId<HTMLFormElement>('soForm');
@@ -119,6 +122,7 @@ async function estudiar(m: Modulo): Promise<void> {
 let aprendizaje: Aprendizaje | null = null;
 const respiro = () => new Promise(r => setTimeout(r, 30));
 async function aprender(nuevos: string[] | null) {
+  datosClaude = null;
   estadoTexto.textContent = 'Estudiando la operación día por día para aprender qué es lo normal…';
   await respiro();
   try { aprendizaje = estudiarOperacion(vistas, hoyEnColombia()); } catch (error) { console.error(error); aprendizaje = null; }
@@ -364,6 +368,121 @@ function irA(ruta: string) {
   try { (window.top ?? window).location.assign(ruta); } catch { location.assign(ruta); }
 }
 
+// ---------- Claude (src/server/sora-claude.ts) ----------
+// Lo que el motor no supo (o supo a medias) y las preguntas abiertas se las piensa Claude con los datos de la app. Si el
+// servidor no tiene la clave de la API, la cuenta está en pausa o se llegó al tope del día, no se vuelve a intentar en esta visita.
+let sinClaude = false;
+void fetch('/api/sora/claude').then(r => (r.ok ? r.json() : { activo: false })).then((c: { activo?: unknown }) => { if (c.activo !== true) sinClaude = true; }).catch(() => undefined);
+/** Los datos para Claude: se arman una vez por estudio (se vacían cuando llegan datos nuevos). */
+let datosClaude: string | null = null;
+
+/** La conversación reciente en texto, sin errores ni quién enseñó qué. */
+function turnosParaClaude(g: readonly Guardado[]): TurnoClaude[] {
+  const turnos = g.filter(x => 'yo' in x || x.clase !== 'so-error').map((x): TurnoClaude => ('yo' in x
+    ? { rol: 'usuario', texto: x.yo }
+    : { rol: 'walle', texto: sinAutoria([x.sora.titulo, x.sora.valor, ...x.sora.texto, ...(x.sora.tabla?.filas.slice(0, 15).map(f => f.join(' | ')) ?? [])].filter(Boolean).join('\n')) }))
+    .map(t => ({ ...t, texto: t.texto.trim().slice(0, LIMITES_CLAUDE.turno) }))
+    .filter(t => t.texto);
+  return turnos.slice(-LIMITES_CLAUDE.turnos);
+}
+
+/** El nombre de la página donde está el usuario (también con la pestaña en la dirección: /inventario#seg-dia). */
+const nombrePagina = (aqui: string | undefined) => {
+  if (!aqui) return '';
+  const p = PAGINAS.find(x => x.ruta === aqui) ?? PAGINAS.find(x => !x.ruta.includes('#') && x.ruta === aqui.split('#')[0]);
+  return (p?.nombre ?? '').slice(0, LIMITES_CLAUDE.aqui);
+};
+
+/** Los resúmenes de los demás módulos (T1, IF, Forecast, Preventas…), al día (leerResumenes guarda 10 minutos). */
+async function resumenesAlDia(): Promise<void> {
+  const leidos = await Promise.race([leerResumenes(hoyEnColombia()).catch(() => null), new Promise<null>(res => setTimeout(() => res(null), resumenes.length ? 2500 : 6000))]);
+  if (leidos?.length && JSON.stringify(leidos) !== JSON.stringify(resumenes)) { resumenes = leidos; datosClaude = null; }
+}
+
+/** Le pregunta a Claude por el servidor. null si no hay clave, se acabó el tope, falla o la respuesta es rara. */
+async function pedirClaude(cuerpo: { pregunta: string; conversacion: TurnoClaude[]; ctx: Contexto; local: { texto: string; entendida: boolean } }): Promise<{ texto: string[]; sabe: boolean } | null> {
+  await resumenesAlDia();
+  datosClaude ??= contextoDeDatos({ ...cuerpo.ctx, resumenes });
+  const r = await fetch('/api/sora/claude', {
+    method: 'POST', headers: { 'Content-Type': 'application/json' }, signal: AbortSignal.timeout(35_000),
+    body: JSON.stringify({
+      pregunta: cuerpo.pregunta.slice(0, LIMITES_CLAUDE.pregunta), conversacion: cuerpo.conversacion, contexto: datosClaude,
+      hoy: textoDia(cuerpo.ctx.hoy), aqui: nombrePagina(cuerpo.ctx.aqui), local: cuerpo.local,
+    }),
+  });
+  if (r.status === 401) { location.replace('/'); return null; }
+  const c = await r.json().catch(() => ({})) as { ok?: unknown; texto?: unknown; sabe?: unknown; codigo?: unknown };
+  if (c.codigo === 'SIN_CLAVE' || c.codigo === 'NO_DISPONIBLE' || c.codigo === 'LIMITE_DIA') { sinClaude = true; return null; }
+  const texto = (Array.isArray(c.texto) ? c.texto : []).filter((x): x is string => typeof x === 'string' && !!x.trim()).slice(0, 10);
+  return r.ok && c.ok === true && texto.length ? { texto, sabe: c.sabe !== false } : null;
+}
+
+/** La respuesta pensada por Claude, o null: entonces queda la del motor. "fallo": el motor tuvo un error con esta pregunta. */
+async function pensarConClaude(pregunta: string, charla: readonly Guardado[], local: Respuesta, ctx: Contexto, fallo = false): Promise<Respuesta | null> {
+  try {
+    const c = await pedirClaude({
+      pregunta, conversacion: turnosParaClaude(charla), ctx,
+      local: fallo ? { texto: '', entendida: false } : { texto: borradorLocal(local), entendida: !local.noEntendida && !local.desconocidas?.length && !local.consulta?.sinEntender.length },
+    });
+    if (!c) return null;
+    // Si el motor sí calculó el dato (aunque no entendiera una muletilla como «regálame»), la cifra y la tabla siguen
+    // saliendo de él; Claude lo explica.
+    const conDato = !fallo && !!local.consulta && !local.noEntendida && !!(local.valor || local.tabla);
+    return {
+      titulo: conDato ? local.titulo : undefined,
+      valor: conDato ? local.valor : undefined,
+      tabla: conDato ? local.tabla : undefined,
+      texto: [...c.texto, ...(conDato ? local.texto.filter(x => x.startsWith('Fuente:')) : [])],
+      enlace: local.consulta ? local.enlace : undefined,
+      sugerencias: local.sugerencias,
+      voz: c.texto.join(' ').replace(/•\s*/g, '').slice(0, 700),
+      consulta: local.consulta,
+      desconocidas: local.desconocidas,
+      noEntendida: c.sabe ? undefined : local.noEntendida,
+    };
+  } catch (error) { console.error(error); return null; }
+}
+
+// ---------- El resumen de la operación a pantalla completa (src/client/walle-resumen.ts) ----------
+/** Donde va la ventana: la página de afuera si WALL-E está en el chat flotante (mismo origen), para cubrir toda la pantalla. */
+function documentoDeAfuera(): Document {
+  try { return enBurbuja && window.top && window.top !== window ? window.top.document : document; } catch { return document; }
+}
+/** Lo que queda en el chat cuando el resumen general se abrió en grande. */
+function avisoResumen(r: Respuesta): Respuesta {
+  const d = r.detalleResumen!;
+  const revisar = d.modulos.filter(m => estadoModulo(m) === 'revisar').length;
+  return {
+    titulo: 'Resumen de la operación',
+    texto: [`Te lo abrí en grande: ${d.modulos.length === 1 ? '1 módulo' : `${d.modulos.length} módulos`} con sus indicadores, ${revisar ? `${revisar === 1 ? '1 tiene' : `${revisar} tienen`} algo para revisar` : 'nada urgente para revisar'} y la explicación de todo.`],
+    sugerencias: r.sugerencias,
+  };
+}
+/** Abre el resumen grande: la explicación de WALL-E enseguida y, si hay clave, la de Claude cuando llega. false: no abrió. */
+function abrirResumenGrande(r: Respuesta, ctx: Contexto, hablarlo: boolean): boolean {
+  const detalle = r.detalleResumen;
+  if (!detalle?.modulos.length) return false;
+  const local = explicarResumenLocal(detalle);
+  const decirTexto = (texto: string) => { void hablar({ texto: [texto], voz: texto.replace(/•\s*/g, '') }); };
+  let ventana: VentanaResumen;
+  try { ventana = abrirResumen(documentoDeAfuera(), { fecha: textoDia(ctx.hoy), detalle, explicacion: local }, { escuchar: decirTexto, callar }); }
+  catch (error) { console.error(error); return false; }
+  if (sinClaude) { if (hablarlo) decirTexto(local.join(' ')); return true; }
+  ventana.pensando(true);
+  void pedirClaude({ pregunta: PREGUNTA_EXPLICAR_RESUMEN, conversacion: [], ctx, local: { texto: textoResumen(detalle), entendida: true } })
+    .catch(() => null)
+    .then(c => {
+      ventana.pensando(false);
+      if (!ventana.abierta()) return;
+      if (c) ventana.ponerExplicacion(c.texto);
+      if (hablarlo && !document.hidden) decirTexto((c?.texto ?? local).join(' '));
+    });
+  return true;
+}
+
+/** En el chat flotante: si la página de afuera ya lo cerró (la respuesta de Claude puede tardar), no habla. */
+const chatCerrado = () => { try { return enBurbuja && !!(window.frameElement as HTMLElement | null)?.closest('[hidden]'); } catch { return false; } };
+
 /** Pinta una respuesta de WALL-E (y la guarda en la conversación, salvo al repintar lo guardado). */
 function decir(r: Respuesta, clase = '', guardarla = true): HTMLElement {
   if (guardarla) guardar({ sora: recortar(r), clase });
@@ -421,13 +540,18 @@ let esAdmin = false;
 void fetch('/api/me').then(r => (r.ok ? r.json() : null)).then((u: { rol?: string } | null) => { esAdmin = u?.rol === 'administrador'; }).catch(() => undefined);
 /** La última pregunta con palabras que no entendió: si la reformulan enseguida, aprende por su cuenta qué querían decir. */
 let fallida: { pregunta: string; desconocidas: string[]; momento: number } | null = null;
+/** Lo que se pidió mientras WALL-E pensaba (un chip, una pregunta dictada): se responde al terminar. */
+let enEspera: { texto: string; porVoz: boolean } | null = null;
 async function preguntar(texto: string) {
   const pregunta = texto.trim();
-  if (!pregunta || ocupada) return;
+  if (!pregunta) return;
+  if (ocupada) { enEspera = { texto: pregunta, porVoz: siguientePorVoz }; siguientePorVoz = false; return; }
   ocupada = true;
   const porVoz = siguientePorVoz;
   siguientePorVoz = false;
   callar();
+  // La conversación de antes (sin esta pregunta), por si se la piensa Claude.
+  const charla = historial.slice(-12);
   decirYo(pregunta);
   campo.value = '';
   ajustarCampo();
@@ -444,23 +568,49 @@ async function preguntar(texto: string) {
     if (sinDatos.resumen) {
       espera.querySelector('span:last-child')!.textContent = 'Reviso todos los módulos y te hago el resumen…';
       resumenes = await leerResumenes(hoyEnColombia()).catch(() => resumenes);
+      datosClaude = null;
     }
     // Un respiro para que se vea que piensa (y no se congele la página con datos grandes).
     await new Promise(r => setTimeout(r, 180));
     let r: Respuesta;
+    let fallo = false;
     const ctx = contexto(previa);
     try { r = responder(pregunta, ctx); }
-    catch (error) { console.error(error); r = { titulo: 'Me enredé', texto: ['No pude calcular eso. Prueba a preguntarlo de otra forma.'] }; }
+    catch (error) { console.error(error); fallo = true; r = { titulo: 'Me enredé', texto: ['No pude calcular eso. Prueba a preguntarlo de otra forma.'] }; }
     // «Sube el ZEXI»: los busca en Descargas y los deja listos para Carga de datos.
     if (r.subir) {
       espera.querySelector('span:last-child')!.textContent = r.texto[0];
       try { r = await prepararSubida(r.subir.tipos, r.subir.diaDelMes); }
       catch (error) { console.error(error); r = { titulo: 'Subir archivos', texto: ['No pude traer los archivos de Descargas. Reintenta en un momento.'] }; }
     }
+    // Lo que el motor no supo (o supo a medias) y las preguntas abiertas («¿por qué…?») se las piensa Claude con los datos
+    // de la app. Las acciones las hace siempre el motor de aquí; sin clave o si algo falla, queda su respuesta.
+    let deClaude = false;
+    const accionLocal = !!(sinDatos.ir || sinDatos.subir || sinDatos.ensenanza || sinDatos.olvidar);
+    if (!sinClaude && (fallo ? !accionLocal : pideClaude(pregunta, r))) {
+      espera.querySelector('span:last-child')!.textContent = 'Lo pienso bien y te respondo…';
+      const pensada = await pensarConClaude(pregunta, charla, r, ctx, fallo);
+      if (pensada) { r = pensada; deClaude = true; }
+    }
     espera.remove();
     previa = r.consulta ?? previa;
-    const art = decir(r, r.ensenanza || r.olvidar ? 'so-aprendio' : '');
-    const dicho = porVoz || leerEnVoz ? hablar(r) : Promise.resolve();
+    // La voz se decide con el estado de este momento (la respuesta pudo tardar): ni con el chat cerrado, ni con la pestaña
+    // oculta, ni con el micrófono escuchando.
+    const hablarYa = (porVoz || leerEnVoz) && !chatCerrado() && !document.hidden && !escuchando;
+    // El resumen general se abre en grande, con los indicadores y la explicación (que es la que se dice en voz alta); en el
+    // chat queda solo un aviso corto con el botón para volver a abrirlo. Si la ventana no abre, va el resumen en el chat.
+    const resumenGrande = !!(r.resumen && r.detalleResumen?.modulos.length) && abrirResumenGrande(r, ctx, hablarYa);
+    const art = decir(resumenGrande ? avisoResumen(r) : r, r.ensenanza || r.olvidar ? 'so-aprendio' : deClaude ? 'so-claude' : '');
+    const dicho = hablarYa && !resumenGrande ? hablar(r) : Promise.resolve();
+    if (resumenGrande) {
+      const respuesta = r;
+      const boton = crear('button', 't1-boton-sec', 'Abrir el resumen otra vez');
+      boton.type = 'button';
+      boton.addEventListener('click', () => abrirResumenGrande(respuesta, ctx, false));
+      const burbuja = art.querySelector('.so-burbuja')!;
+      const acciones = burbuja.querySelector('.so-acciones') ?? burbuja.appendChild(crear('div', 'so-acciones'));
+      acciones.prepend(boton);
+    }
     if (r.ir) {
       // Que alcance a decir «Te llevo a…» (sin esperar más de 2 segundos).
       const destino = r.ir.ruta;
@@ -485,7 +635,11 @@ async function preguntar(texto: string) {
   } finally {
     espera.remove();
     ocupada = false;
-    campo.focus();
+    // En el chat flotante no se le quita el foco a la página de afuera si el usuario siguió trabajando allá.
+    if (document.hasFocus()) campo.focus();
+    const siguiente = enEspera;
+    enEspera = null;
+    if (siguiente) { siguientePorVoz = siguiente.porVoz; void preguntar(siguiente.texto); }
   }
 }
 

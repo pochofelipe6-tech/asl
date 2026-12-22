@@ -95,7 +95,7 @@ export function prepararExcel() {
   archivo.addEventListener('change', async () => {
     const seleccionado = archivo.files?.[0]; if (!seleccionado) return;
     const turno = ++generacion; confirmar.disabled = true; resumen.hidden = true; procesador?.cerrar();
-    if (!/\.(xlsx|xlsb)$/i.test(seleccionado.name) || seleccionado.size > MAX_ARCHIVO) { avisar('Usa un archivo .xlsx o .xlsb de hasta 100 MB.', true); return; }
+    if (!/\.(xlsx|xlsm|xlsb|xls)$/i.test(seleccionado.name) || seleccionado.size > MAX_ARCHIVO) { avisar('Usa un archivo de Excel (.xlsx, .xlsm, .xls o .xlsb) de hasta 100 MB.', true); return; }
     bloquear(true); avisar('Revisando columnas, fechas y valores del archivo…');
     try {
       procesador = new ProcesadorExcel();

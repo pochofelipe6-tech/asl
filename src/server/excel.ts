@@ -73,7 +73,7 @@ export function rutasExcel(pool: pg.Pool | null, sesion: (req: Request) => Sesio
 
   router.post('/importaciones', async (req, res) => {
     const { archivo, filas, columnas } = req.body ?? {};
-    if (typeof archivo !== 'string' || archivo.length > 180 || !/\.(xlsx|xlsb)$/i.test(archivo) || /[\/\\\x00-\x1f]/.test(archivo)) throw new ErrorCarga(400, 'Selecciona un archivo .xlsx o .xlsb válido.');
+    if (typeof archivo !== 'string' || archivo.length > 180 || !/\.(xlsx|xlsm|xlsb|xls)$/i.test(archivo) || /[\/\\\x00-\x1f]/.test(archivo)) throw new ErrorCarga(400, 'Selecciona un archivo de Excel (.xlsx, .xlsm, .xls o .xlsb) válido.');
     if (!Number.isSafeInteger(filas) || filas < 1 || filas > MAX_FILAS) throw new ErrorCarga(400, `El archivo debe contener entre 1 y ${MAX_FILAS} filas.`);
     try { validarColumnas(columnas); } catch (error) { throw new ErrorCarga(400, (error as Error).message); }
     const usuario = sesion(req)!.sub;

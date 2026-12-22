@@ -406,7 +406,7 @@ export async function leerPlantillaLibro(archivo: Blob, nombreArchivo: string, h
   const partes = new Map(zip.map(e => [e.nombre, e]));
   const texto = async (n: string) => { const e = partes.get(n); return e ? textoEntrada(archivo, e) : ''; };
   const libro = await texto('xl/workbook.xml');
-  if (!libro) throw new Error('El archivo no es un libro de Excel (.xlsx).');
+  if (!libro) throw new Error('El archivo no es un libro de Excel (.xlsx o .xlsm).');
   const rels = await relaciones(archivo, partes, 'xl/workbook.xml');
   const porId = new Map(rels.map(r => [r.id, r]));
   const tema = temaColores(await texto(rels.find(r => r.tipo === 'theme')?.destino ?? 'xl/theme/theme1.xml'));
