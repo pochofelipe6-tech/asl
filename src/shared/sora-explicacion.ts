@@ -57,35 +57,134 @@ export function gruposDe(d: DetalleResumen): { id: GrupoModulo; nombre: string; 
   })).filter(g => g.modulos.length || g.sinDatos.length);
 }
 
-// ---------- Recomendaciones ----------
+// ---------- Qué mide cada módulo, qué significa cada línea y qué hacer ----------
 
-/** Qué hacer según lo que hay que revisar: la primera regla del módulo que encaje con la alerta y, si ninguna, la general. */
-const REGLAS: { rutas?: readonly string[]; si?: RegExp; hacer: string }[] = [
-  { rutas: ['/inventario'], si: /ocupaci/i, hacer: 'Libera espacio en los CD con ocupación alta: adelanta despachos o mueve descargas a los CD que tienen capacidad.' },
-  { rutas: ['/inventario'], si: /quiebre|safety/i, hacer: 'Prioriza el abastecimiento de los SKU en quiebre y bajo safety con el plan TMS del día.' },
-  { rutas: ['/inventario'], si: /debajo de lo normal/i, hacer: 'Revisa con producción y el plan TMS por qué el inventario viene más bajo de lo normal.' },
-  { rutas: ['/inventario'], hacer: 'Revisa la ocupación y la cobertura por CD antes de programar los despachos.' },
-  { rutas: ['/estibas'], si: /vac[ií]a/i, hacer: 'Valida con los CD la madera adicional facturada (estibas vacías) y corrige la facturación donde no corresponda.' },
-  { rutas: ['/estibas'], hacer: 'Revisa la facturación de estibas de los CD que se salen de lo normal.' },
-  { rutas: ['/bajas'], hacer: 'Revisa los motivos que más pesan en las bajas y confirma que las bajas excepcionales tengan su soporte.' },
-  { rutas: ['/wip'], si: /\bDT\b/, hacer: 'Revisa con el CD por qué bajaron los DT finalizados frente a lo normal.' },
-  { rutas: ['/wip'], hacer: 'Refuerza el uso del WIP (armado, verificación y montacargas) en los CD que están por debajo de la meta.' },
-  { rutas: ['/ofe'], hacer: 'Revisa los montacargas con OFE baja o mucho ralentí y reasigna equipos o turnos donde sobren.' },
-  { rutas: ['/t1'], hacer: 'Revisa los tiempos de atención de vehículos (ATCT) en los CD que pasan la meta y su programación de citas.' },
-  { rutas: ['/activos', '/formularios'], hacer: 'Programa los conteos pendientes en los CD que no tienen registro reciente.' },
-  { rutas: ['/solicitudes'], hacer: 'Revisa y atiende las solicitudes de material pendientes de los centros.' },
-  { rutas: ['/panel', '/if'], hacer: 'Prioriza la salida del producto más viejo (FEFO) en los CD con frescura baja.' },
-  { rutas: ['/preventas'], hacer: 'Revisa la preventa de los CD que más se salen de lo normal y ajusta el abastecimiento.' },
-  { rutas: ['/forecast'], si: /sin datos|no tiene datos|hasta el/i, hacer: 'Sube el forecast nuevo: el pronóstico se está quedando sin días.' },
-  { si: /no tiene datos desde|hace \d+ d[ií]as/i, hacer: 'Sube los datos que faltan para que el seguimiento quede al día.' },
+const CONTEOS = 'los conteos que registran los CD: estibas, estibas plásticas, isotanques y el producto por verter.';
+/** Qué mide cada módulo, en palabras sencillas (lo primero que WALL-E explica de cada uno). */
+const QUE_MIDE: Record<string, string> = {
+  '/inventario': 'cuánto inventario hay en los CD de la regional (sin plantas), qué tan llenos están frente a su capacidad (ocupación), para cuántos días alcanza (DC) y cuántos SKU están en quiebre o fuera de rango.',
+  '/estibas': 'las estibas que se facturan en el mes (Z45 de SAP) y las estibas vacías, que son madera facturada de más frente a la carga.',
+  '/bajas': 'el valor neto en pesos de las bajas de producto del mes en SAP, por CD y por motivo (las anulaciones restan).',
+  '/wip': 'qué tanto usan el WIP los CD: el promedio de armado, verificación y montacargas sobre los DT del día. La meta es 99 %.',
+  '/ofe': 'cuánto trabajan los montacargas: las horas de movimiento y de carga sobre 24 h. El ralentí son las horas encendidos sin trabajar.',
+  '/t1': 'los vehículos atendidos en los CD en el mes y cuánto tardan en promedio la atención y la espera (reporte ATCT).',
+  '/activos': CONTEOS,
+  '/formularios': CONTEOS,
+  '/solicitudes': 'las solicitudes de material que hacen los centros: cuántas son, cuántas unidades piden y de cuántos centros.',
+  '/panel': 'la frescura del producto en los CD, con el último archivo que se subió.',
+  '/preventas': 'la preventa del día en HL: cuánto se puede despachar (disponible) y cuánto quedó agotado (SO).',
+  '/if': 'la frescura del inventario que reportan los CD (IF): cuánto producto está vencido y cuánto tiene menos de 30 días de vida.',
+  '/forecast': 'el pronóstico de venta (FRC) que se sube cada semana y hasta qué día alcanza.',
+};
+
+/** Qué significa cada línea del seguimiento: la primera regla que encaje con su texto. */
+const SIGNIFICA: { si: RegExp; es: string }[] = [
+  { si: /^Inventario regional/i, es: 'Es todo el inventario de los CD de la regional, sin contar las plantas.' },
+  { si: /^Ocupación regional/i, es: 'Es qué tan llenos están los CD, sumados, frente a su capacidad.' },
+  { si: /^CD en rojo de ocupación/i, es: 'Un CD en rojo está muy lleno: se le complica recibir más producto.' },
+  { si: /^Ningún CD en rojo/i, es: 'Ningún CD está demasiado lleno.' },
+  { si: /^DC regional/i, es: 'DC son los días de cobertura: para cuántos días alcanza el inventario según el pronóstico de venta.' },
+  { si: /^SKU en quiebre/i, es: 'En quiebre es un SKU con venta pronosticada y sin producto en piso; bajo safety, uno con menos días de cobertura que su mínimo; y sobre el máximo, uno con más días de los que debería.' },
+  { si: /^Tránsitos:/i, es: 'Tránsitos es el producto que va en camino a los CD, FRC es el pronóstico de venta del día y TMS es el plan de transporte.' },
+  { si: /estibas facturadas/i, es: 'Es lo que va del mes hasta esa fecha.' },
+  { si: /^Estibas vacías/i, es: 'Son estibas de madera facturadas de más frente a la carga (madera adicional).' },
+  { si: /netos en .*movimientos/i, es: 'Es el valor de las bajas que va del mes; las anulaciones ya están restadas.' },
+  { si: /^CD con más bajas/i, es: 'Es el CD con más valor dado de baja en el mes; el motivo principal es el que más pesa en toda la regional.' },
+  { si: /^Usabilidad WIP/i, es: 'Es el promedio de todos los CD ese día; la meta es 99 %.' },
+  { si: /^CD por debajo de 99/i, es: 'Por debajo de la meta quiere decir que no todos sus DT pasaron por armado, verificación y montacargas.' },
+  { si: /^Todos los CD en 99/i, es: 'Todos cumplen la meta.' },
+  { si: /^OFE del/i, es: 'La OFE es el promedio de uso de los montacargas; el ralentí, las horas que estuvieron encendidos sin trabajar.' },
+  { si: /^OFE más bajo/i, es: 'Es el CD con los montacargas menos aprovechados ese día.' },
+  { si: /vehículos atendidos/i, es: 'Son los promedios del mes por vehículo.' },
+  { si: /^Atención más lenta/i, es: 'Es el CD que más se demora en atender los vehículos en el mes.' },
+  { si: /^IF del/i, es: 'Son los HL que reportaron los CD en el IF ese día.' },
+  { si: /^Vencido:/i, es: 'Es el producto ya vencido y el que se vence en menos de 30 días: es el que hay que sacar primero.' },
+  { si: /^Preventa del/i, es: 'Disponible es lo que se puede despachar; agotados (SO), lo que no tiene producto para cumplir.' },
+  { si: /^CD con más agotados/i, es: 'Es el CD donde más pesa lo agotado frente a su preventa.' },
+  { si: /^Forecast subido/i, es: 'El pronóstico se sube cada semana; cuando se acaba, el inventario se queda sin FRC para calcular la cobertura.' },
+  { si: /^Conteo del/i, es: 'Es el último día en que los CD registraron conteos.' },
+  { si: /contaron \d+ de \d+ CD/i, es: 'Faltaron CD por registrar su conteo ese día.' },
+  { si: /no tiene datos de .+ el último que tiene/i, es: 'Ese CD no subió sus datos de ese día.' },
+  { si: /no tiene datos desde/i, es: 'Mientras no se suba, este módulo sigue con datos viejos.' },
 ];
-export interface Recomendacion { modulo: string; ruta: string; hacer: string; porque: string }
-/** Una recomendación por cada módulo con algo para revisar: qué hacer y por qué (su primera alerta). */
+
+/** Lo que se sale de lo normal y el cambio frente al día anterior, dichos en palabras. */
+function enPalabras(texto: string): string[] {
+  const p: string[] = [];
+  const normal = /por (debajo|encima) de lo normal \(([^()]+?) a ([^()]+?)\)/.exec(texto);
+  if (normal) p.push(`Lo normal para este dato es entre ${normal[2]} y ${normal[3]}; está por ${normal[1]}.`);
+  const dia = /\(([+−-])\s?([\d.,]+) (pts|%) vs\. el día anterior\)/.exec(texto);
+  if (dia) {
+    p.push(Number(dia[2].replace(/\./g, '').replace(',', '.')) === 0 ? 'Quedó igual que el día anterior.'
+      : `Frente al día anterior ${dia[1] === '+' ? 'subió' : 'bajó'} ${dia[2]} ${dia[3] === 'pts' ? 'puntos' : '%'}.`);
+  }
+  return p;
+}
+
+/** Qué significa una línea del seguimiento, en una o dos frases (vacío si no hay nada que agregar). */
+export function significado(texto: string): string {
+  return [SIGNIFICA.find(r => r.si.test(texto))?.es, ...enPalabras(texto)].filter(Boolean).join(' ');
+}
+
+const NOMBRE = String.raw`[\p{Lu}][\p{L}.]*(?: [\p{L}.]+)*?`;
+const EN_LISTA = new RegExp(String.raw`(?:^|, )(${NOMBRE}) \(?[−+-]?\$?\d`, 'gu');
+const OTROS_LUGARES = [
+  new RegExp(String.raw`más en (${NOMBRE}) \(`, 'u'),
+  new RegExp(String.raw`\ben (${NOMBRE}) el \d`, 'u'),
+  new RegExp(String.raw`^(${NOMBRE}) (?:subió|bajó|no tiene datos)`, 'u'),
+];
+/** Los CD que nombra una línea («…: Valledupar 102,7 %, Curumaní 99,1 %», «más en Turbaco (…)», «en Valledupar el …»). */
+export function lugares(texto: string): string[] {
+  const l: string[] = [];
+  const i = texto.indexOf(': ');
+  if (i >= 0) for (const m of texto.slice(i + 2).matchAll(EN_LISTA)) l.push(m[1]);
+  for (const re of OTROS_LUGARES) { const m = re.exec(texto); if (m) l.push(m[1]); }
+  return [...new Set(l)].slice(0, 4);
+}
+
+/** Qué hacer con cada alerta: la primera regla del módulo que encaje con su texto (con los CD que nombra, si los hay). */
+const REGLAS: { rutas?: readonly string[]; si?: RegExp; hacer: (donde: string, texto: string) => string }[] = [
+  { si: /puede faltar subir/i, hacer: (_, t) => `Sube ${/puede faltar subir (.+?)\.?$/.exec(t)?.[1] ?? 'los archivos que faltan'} para que el seguimiento quede al día.` },
+  { si: /no tiene datos de .+ el último que tiene/i, hacer: d => `Confirma con ${d || 'el CD'} por qué no tiene datos de ese día y pídele que los suba.` },
+  { rutas: ['/inventario'], si: /ocupaci/i, hacer: d => `Libera espacio en ${d || 'los CD con ocupación alta'}: adelanta despachos o mueve descargas a los CD que tienen capacidad.` },
+  { rutas: ['/inventario'], si: /quiebre|safety/i, hacer: () => 'Prioriza el abastecimiento de los SKU en quiebre y bajo safety con el plan TMS del día; los ves en la pestaña Cobertura.' },
+  { rutas: ['/inventario'], si: /debajo de lo normal/i, hacer: () => 'Revisa con producción y el plan TMS por qué el inventario viene más bajo de lo normal.' },
+  { rutas: ['/inventario'], si: /encima de lo normal/i, hacer: () => 'Revisa por qué el inventario viene más alto de lo normal (menos despachos o más descargas) y cuida la ocupación de los CD.' },
+  { rutas: ['/inventario'], hacer: () => 'Revisa la ocupación y la cobertura por CD antes de programar los despachos.' },
+  { rutas: ['/estibas'], si: /vac[ií]a/i, hacer: d => `Valida con ${d || 'los CD'} la madera adicional facturada (estibas vacías) y corrige la facturación donde no corresponda.` },
+  { rutas: ['/estibas'], hacer: () => 'Revisa la facturación de estibas de los CD que se salen de lo normal.' },
+  { rutas: ['/bajas'], hacer: d => `Revisa con ${d || 'los CD'} los motivos que más pesan en las bajas y confirma que las bajas excepcionales tengan su soporte.` },
+  { rutas: ['/wip'], si: /\bDT\b.*debajo/, hacer: d => `Revisa con ${d || 'el CD'} por qué bajaron los DT finalizados frente a lo normal.` },
+  { rutas: ['/wip'], si: /\bDT\b/, hacer: d => `Revisa con ${d || 'el CD'} por qué los DT finalizados se salen de lo normal.` },
+  { rutas: ['/wip'], hacer: d => `Refuerza el uso del WIP (armado, verificación y montacargas) en ${d || 'los CD que están por debajo de la meta'}.` },
+  { rutas: ['/ofe'], si: /ralent/i, hacer: d => `Revisa por qué los montacargas${d ? ` de ${d}` : ''} pasan tanto tiempo encendidos sin trabajar; apágalos o reasígnalos.` },
+  { rutas: ['/ofe'], hacer: () => 'Revisa los montacargas con OFE baja o mucho ralentí y reasigna equipos o turnos donde sobren.' },
+  { rutas: ['/t1'], hacer: d => `Revisa los tiempos de atención de vehículos en ${d || 'los CD que pasan la meta'} y su programación de citas.` },
+  { rutas: ['/activos', '/formularios'], hacer: () => 'Pide a los CD que faltan que registren su conteo y programa los pendientes.' },
+  { rutas: ['/solicitudes'], hacer: () => 'Revisa y atiende las solicitudes de material pendientes de los centros.' },
+  { rutas: ['/if'], si: /Base Datos/i, hacer: () => 'Sube la Base Datos en IF para que los HL salgan bien.' },
+  { rutas: ['/panel', '/if'], hacer: () => 'Prioriza la salida del producto más viejo (FEFO) y gestiona con calidad el vencido y el que tiene menos de 30 días.' },
+  { rutas: ['/preventas'], si: /agotad/i, hacer: d => `Revisa el abastecimiento de ${d || 'los CD con más agotados'}: tránsitos, plan TMS e inventario disponible, para cumplir la preventa.` },
+  { rutas: ['/preventas'], hacer: () => 'Revisa la preventa de los CD que más se salen de lo normal y ajusta el abastecimiento.' },
+  { rutas: ['/forecast'], hacer: () => 'Sube el forecast nuevo: el pronóstico se está quedando sin días.' },
+];
+/** Qué hacer con una alerta de un módulo. */
+export function consejo(m: { modulo: string; ruta: string }, texto: string): string {
+  const regla = REGLAS.find(r => (!r.rutas || r.rutas.includes(rutaBase(m.ruta))) && (!r.si || r.si.test(texto)));
+  return regla ? regla.hacer(lista(lugares(texto)), texto) : `Abre ${m.modulo} y revisa lo que está fuera de lo normal.`;
+}
+
+export interface Accion { hacer: string; porque: string }
+export interface Recomendacion { modulo: string; ruta: string; acciones: Accion[] }
+/** Lo que WALL-E recomienda en cada módulo con algo para revisar: qué hacer con cada alerta y por qué (las que piden lo mismo, juntas). */
 export function recomendaciones(modulos: readonly ModuloResumen[]): Recomendacion[] {
   return modulos.filter(m => estadoModulo(m) === 'revisar').map(m => {
-    const porque = sinPunto(m.lineas.find(l => l.nivel === 'alerta')!.texto);
-    const regla = REGLAS.find(r => (!r.rutas || r.rutas.includes(rutaBase(m.ruta))) && (!r.si || r.si.test(porque)));
-    return { modulo: m.modulo, ruta: m.ruta, hacer: regla?.hacer ?? `Abre ${m.modulo} y revisa lo que está fuera de lo normal.`, porque };
+    const acciones: Accion[] = [];
+    for (const l of m.lineas.filter(x => x.nivel === 'alerta')) {
+      const hacer = consejo(m, l.texto), porque = sinPunto(l.texto), igual = acciones.find(a => a.hacer === hacer);
+      if (igual) igual.porque += `; ${porque}`; else acciones.push({ hacer, porque });
+    }
+    return { modulo: m.modulo, ruta: m.ruta, acciones };
   });
 }
 
@@ -136,35 +235,75 @@ export function partirCifras(texto: string): { texto: string; cifra: boolean }[]
   return partes;
 }
 
-/** La explicación de WALL-E por su cuenta: cómo va, y grupo por grupo (primero Warehouse) qué revisar, qué hacer y qué va bien. */
+// ---------- La explicación de WALL-E ----------
+
+const ORDEN_ESTADO: Record<EstadoModulo, number> = { revisar: 0, bien: 1, normal: 2 };
+/** Los módulos como van en la ventana: primero los que tienen algo para revisar, después los que van bien y al final el resto. */
+export const enOrden = (modulos: readonly ModuloResumen[]) => [...modulos].sort((a, b) => ORDEN_ESTADO[estadoModulo(a)] - ORDEN_ESTADO[estadoModulo(b)]);
+/** El título de cada módulo en la explicación: «Seguimiento WIP (para revisar):». */
+export const tituloModulo = (m: ModuloResumen) => `${m.modulo} (${NOMBRE_ESTADO[estadoModulo(m)].toLowerCase()}):`;
+
+/** Todo lo que muestra un módulo, línea por línea: qué mide, qué significa cada dato y qué hacer con cada alerta. */
+export function explicarModulo(m: ModuloResumen): string[] {
+  const p = [tituloModulo(m)];
+  const mide = QUE_MIDE[rutaBase(m.ruta)];
+  if (mide) p.push(`Qué mide: ${mide}`);
+  const dados = new Set<string>();
+  for (const l of m.lineas) {
+    const es = significado(l.texto);
+    p.push(`• ${sinPunto(l.texto)}.${es ? ` ${es}` : ''}${l.nivel === 'bien' ? ' Esto va bien.' : ''}`);
+    if (l.nivel !== 'alerta') continue;
+    const c = consejo(m, l.texto);
+    if (!dados.has(c)) { dados.add(c); p.push(`Consejo: ${c}`); }
+  }
+  const e = estadoModulo(m);
+  if (e === 'bien') p.push('Consejo: Va bien; sigue así y vuelve a mirarlo con los datos nuevos.');
+  if (e === 'normal') p.push('Consejo: Todo dentro de lo normal; por ahora no hace falta hacer nada aquí.');
+  return p;
+}
+
+/**
+ * La explicación de WALL-E por su cuenta, grupo por grupo (primero Warehouse): cada módulo con todo lo que muestra, qué
+ * significa y un consejo por cada alerta; al final, por dónde empezar.
+ */
 export function explicarResumenLocal(d: DetalleResumen): string[] {
   const alcance = d.grupo ? ` de ${NOMBRE_GRUPO[d.grupo]}` : '';
   if (!d.modulos.length) return [`Todavía no tengo datos cargados${alcance} para explicarte cómo va. Cuando subas los archivos del día, te hago el resumen.`];
-  const grupos = gruposDe(d).filter(g => g.modulos.length);
+  const grupos = gruposDe(d), conModulos = grupos.filter(g => g.modulos.length);
   const conteo = (modulos: readonly ModuloResumen[], vacio: string) => {
     const revisar = modulos.filter(m => estadoModulo(m) === 'revisar').length, bien = modulos.filter(m => estadoModulo(m) === 'bien').length;
     return `${revisar ? cuantos(revisar, '1 tiene algo para revisar', '# tienen algo para revisar') : vacio}${bien ? ` y ${cuantos(bien, '1 va bien', '# van bien')}` : ''}`;
   };
-  const de = d.grupo || grupos.length < 2 ? ` de ${grupos[0].nombre}` : ` (${grupos.map(g => `${g.modulos.length} de ${g.nombre}`).join(' y ')})`;
-  const p: string[] = [`Revisé los últimos datos de ${cuantos(d.modulos.length, '1 módulo', '# módulos')}${de}: ${conteo(d.modulos, 'no hay nada urgente para revisar')}.`];
+  const de = d.grupo || conModulos.length < 2 ? ` de ${conModulos[0].nombre}` : ` (${conModulos.map(g => `${g.modulos.length} de ${g.nombre}`).join(' y ')})`;
+  const p: string[] = [`Revisé los últimos datos de ${cuantos(d.modulos.length, '1 módulo', '# módulos')}${de}: ${conteo(d.modulos, 'no hay nada urgente para revisar')}. Te explico cada uno: qué mide, qué significa cada dato y qué hacer.`];
   const primeros: { grupo: string; modulo: string }[] = [];
   for (const g of grupos) {
-    const rec = recomendaciones(g.modulos);
-    const bien = g.modulos.filter(m => estadoModulo(m) === 'bien');
     p.push(`${g.nombre}:`);
-    if (grupos.length > 1) p.push(`${cuantos(g.modulos.length, '1 módulo', '# módulos')}: ${conteo(g.modulos, 'ninguno tiene algo urgente')}.`);
-    for (const r of rec.slice(0, 4)) p.push(`• ${r.modulo}: ${r.porque}. ${r.hacer}`);
-    if (rec.length > 4) p.push(`• Para revisar también: ${lista(rec.slice(4).map(r => r.modulo))}.`);
-    if (bien.length) p.push(`Va bien: ${lista(bien.map(m => `${m.modulo} (${sinPunto(m.lineas.find(l => l.nivel === 'bien')!.texto)})`))}.`);
-    if (!rec.length && !bien.length) p.push('Sin novedades: todo dentro de lo normal.');
+    if (conModulos.length > 1 && g.modulos.length) p.push(`${cuantos(g.modulos.length, '1 módulo', '# módulos')}: ${conteo(g.modulos, 'ninguno tiene algo urgente')}.`);
+    for (const m of enOrden(g.modulos)) p.push(...explicarModulo(m));
+    if (g.sinDatos.length) p.push(`Sin datos cargados todavía en ${g.nombre}: ${g.sinDatos.join(', ')}. Cuando los subas, los incluyo.`);
+    const rec = recomendaciones(g.modulos);
     if (rec.length) primeros.push({ grupo: g.nombre, modulo: rec[0].modulo });
   }
-  if (d.sinDatos.length) p.push(`Sin datos cargados todavía: ${d.sinDatos.join(', ')}. Cuando los subas, los incluyo.`);
-  const en = (x: { grupo: string; modulo: string }) => (grupos.length > 1 ? `${x.modulo} en ${x.grupo}` : x.modulo);
+  const en = (x: { grupo: string; modulo: string }) => (conModulos.length > 1 ? `${x.modulo} en ${x.grupo}` : x.modulo);
   p.push(!primeros.length ? 'Mi recomendación: sigue con la operación normal y vuelve a pedirme el resumen cuando subas datos nuevos.'
     : primeros.length === 1 ? `Mi recomendación: empieza por ${en(primeros[0])}. En su tarjeta tienes el botón para abrirlo.`
       : `Mi recomendación: empieza por ${en(primeros[0])} y después sigue con ${en(primeros[1])}. En cada tarjeta tienes el botón para abrirlo.`);
   return p;
+}
+
+/** Cómo se pinta cada párrafo de la explicación (la de WALL-E y la de Claude). */
+export type TipoParrafo = 'grupo' | 'modulo' | 'vineta' | 'consejo' | 'mide' | 'texto';
+/** El título que separa el análisis de Claude de la explicación de WALL-E. */
+export const TITULO_ANALISIS = 'Mi análisis con más detalle:';
+const TITULOS_GRUPO = new Set([...GRUPOS.map(g => `${g.nombre}:`), TITULO_ANALISIS].map(t => t.toLowerCase()));
+export function tipoParrafo(t: string): TipoParrafo {
+  const x = t.trim();
+  if (TITULOS_GRUPO.has(x.toLowerCase())) return 'grupo';
+  if (x.startsWith('• ')) return 'vineta';
+  if (x.startsWith('Consejo:')) return 'consejo';
+  if (x.startsWith('Qué mide:')) return 'mide';
+  return x.endsWith(':') && x.length < 80 ? 'modulo' : 'texto';
 }
 
 /** Todo el resumen en texto, grupo por grupo y módulo por módulo, para que Claude lo explique (con el tope del borrador). */
@@ -179,9 +318,12 @@ export function textoResumen(d: DetalleResumen, max = 6_000): string {
   ]).join('\n').slice(0, max);
 }
 
-/** Lo que se le pide a Claude para explicar el resumen: de toda la operación (primero Warehouse) o de un solo grupo. */
+/**
+ * Lo que se le pide a Claude: WALL-E ya explicó todo módulo por módulo, así que Claude agrega un análisis corto de lo más
+ * urgente y de cómo se relacionan los módulos (de toda la operación, primero Warehouse, o de un solo grupo).
+ */
 export function preguntaExplicarResumen(d: DetalleResumen): string {
   return d.grupo
-    ? `Explícame este resumen de ${NOMBRE_GRUPO[d.grupo]} como a alguien que tiene que decidir hoy: qué va bien, qué preocupa y por qué, y tus recomendaciones para sus módulos, empezando por lo más urgente. Usa solo estas cifras.`
-    : 'Explícame este resumen de la operación como a alguien que tiene que decidir hoy. Ve por partes: primero Warehouse (qué va bien, qué preocupa y por qué, y tus recomendaciones para sus módulos) y después Service Level, igual. Termina con qué conviene hacer primero. Usa solo estas cifras.';
+    ? `Ya expliqué este resumen de ${NOMBRE_GRUPO[d.grupo]} módulo por módulo, con un consejo por cada alerta. Ahora dame tu análisis para decidir hoy: qué es lo más urgente y por qué, qué relación ves entre sus módulos y qué harías primero. Máximo 6 puntos que empiecen con «• ». Usa solo estas cifras.`
+    : 'Ya expliqué este resumen de la operación módulo por módulo, con un consejo por cada alerta. Ahora dame tu análisis para decidir hoy, primero Warehouse y después Service Level: qué es lo más urgente y por qué, qué relación ves entre los módulos y qué harías primero. Máximo 8 puntos que empiecen con «• ». Usa solo estas cifras.';
 }

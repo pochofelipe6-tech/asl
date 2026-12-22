@@ -1167,6 +1167,21 @@ var GERENCIA_DE_CD = {
 };
 var LIMITES_OCUPACION = [0.85, 0.9];
 
+// src/shared/sora-explicacion.ts
+var GRUPOS = [
+  { id: "warehouse", nombre: "Warehouse", rutas: ["/t1", "/wip", "/activos", "/formularios", "/ofe", "/bajas", "/estibas", "/solicitudes"] },
+  { id: "service-level", nombre: "Service Level", rutas: ["/panel", "/preventas", "/inventario", "/carga-datos", "/if", "/forecast"] }
+];
+var NOMBRE = String.raw`[\p{Lu}][\p{L}.]*(?: [\p{L}.]+)*?`;
+var EN_LISTA = new RegExp(String.raw`(?:^|, )(${NOMBRE}) \(?[−+-]?\$?\d`, "gu");
+var OTROS_LUGARES = [
+  new RegExp(String.raw`más en (${NOMBRE}) \(`, "u"),
+  new RegExp(String.raw`\ben (${NOMBRE}) el \d`, "u"),
+  new RegExp(String.raw`^(${NOMBRE}) (?:subió|bajó|no tiene datos)`, "u")
+];
+var TITULO_ANALISIS = "Mi an\xE1lisis con m\xE1s detalle:";
+var TITULOS_GRUPO = new Set([...GRUPOS.map((g) => `${g.nombre}:`), TITULO_ANALISIS].map((t) => t.toLowerCase()));
+
 // src/shared/sora.ts
 function normalizar(texto4) {
   return texto4.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase().replace(/\bd\s*\+\s*1\b/g, "d1").replace(/(\d)\s*[-.]\s*(\d)/g, "$1/$2").replace(/%/g, " porciento ").replace(/\b(?:wall[^a-z0-9]*e|wally|wallie|wali|guali|uoli)\b/g, "walle").replace(/[^a-z0-9/ñ]+/g, " ").replace(/\s+/g, " ").trim();
