@@ -167,14 +167,31 @@ test('resumen general de toda la app: una fila por módulo, lo urgente primero y
   for (const p of ['dame un resumen', 'resumen general de todo el aplicativo', 'dame un resumen de todas las operaciones', '¿cómo vamos?']) {
     const r = responder(p, c);
     assert.equal(r.titulo, 'Resumen general de la operación', p);
-    assert.deepEqual(r.tabla!.filas.map(f => f[0]), ['Inventario Regional Norte', 'Control de estibas', 'Bajas', 'Seguimiento T1'], p);
+    // Como el menú: primero Warehouse y después Service Level.
+    assert.deepEqual(r.tabla!.filas.map(f => f[0]), ['Seguimiento T1', 'Bajas', 'Control de estibas', 'Inventario Regional Norte'], p);
   }
   const r = responder('dame un resumen', c);
-  assert.ok(r.tabla!.filas[0][1].includes('SKU en quiebre: 1'));
-  assert.equal(r.tabla!.filas[3][2], 'Revisar');
+  assert.ok(r.tabla!.filas[3][1].includes('SKU en quiebre: 1'));
+  assert.equal(r.tabla!.filas[0][2], 'Revisar');
   assert.match(r.texto.join(' '), /Lo más urgente: .*Seguimiento T1, Corozal pasó de 60 min/);
   assert.match(r.texto.join(' '), /Sin datos cargados todavía: Forecast\./);
   assert.ok(r.voz!.startsWith('Resumen general. Así va la operación'));
+  // Solo Warehouse o solo Service Level (también mal escritos); si nombra los dos, toda la operación.
+  for (const p of ['dame un resumen de solo warehouse', 'resumen de wharehouse', 'resumen de whare house', 'resumen del almacén']) {
+    const w = responder(p, c);
+    assert.equal(w.titulo, 'Resumen de Warehouse', p);
+    assert.deepEqual(w.tabla!.filas.map(f => f[0]), ['Seguimiento T1', 'Bajas', 'Control de estibas'], p);
+    assert.deepEqual(w.detalleResumen!.grupo, 'warehouse', p);
+  }
+  for (const p of ['dame un resumen de solo service level', 'resumen de servcielevel', 'resumen de servicel level', 'resumen del nivel de servicio']) {
+    const s = responder(p, c);
+    assert.equal(s.titulo, 'Resumen de Service Level', p);
+    assert.deepEqual(s.tabla!.filas.map(f => f[0]), ['Inventario Regional Norte'], p);
+    assert.deepEqual(s.detalleResumen!.sinDatos, ['Forecast'], p);
+    assert.match(s.texto[0], /^Así va Service Level con los últimos datos de 1 módulo/, p);
+  }
+  assert.equal(responder('resumen de warehouse y service level', c).titulo, 'Resumen general de la operación');
+  assert.equal(responder('muéstrame el resumen de warehouse', c).titulo, 'Resumen de Warehouse');
   // El resumen de un módulo: su seguimiento completo.
   assert.equal(responder('resumen de bajas', c).titulo, 'Seguimiento de Bajas');
   assert.deepEqual(responder('resumen de T1', c).texto, ['ATCT del 17/12/2026: 45 min.', 'Corozal pasó de 60 min.']);

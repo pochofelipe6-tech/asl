@@ -20,7 +20,7 @@ import { GLOSARIO, PAGINAS, vistaBajas, vistaEstibas, vistaInventario, vistaOfe,
 import { prepararSubida } from './subida-sora';
 import { leerResumenes, pedirGuardado } from './sora-resumenes';
 import { LIMITES_CLAUDE, borradorLocal, contextoDeDatos, pideClaude, sinAutoria, type TurnoClaude } from '../shared/sora-claude';
-import { PREGUNTA_EXPLICAR_RESUMEN, estadoModulo, explicarResumenLocal, textoResumen } from '../shared/sora-explicacion';
+import { NOMBRE_GRUPO, estadoModulo, explicarResumenLocal, preguntaExplicarResumen, textoResumen } from '../shared/sora-explicacion';
 import { abrirResumen, type VentanaResumen } from './walle-resumen';
 
 const mensajes = porId('soMensajes');
@@ -448,13 +448,14 @@ async function pensarConClaude(pregunta: string, charla: readonly Guardado[], lo
 function documentoDeAfuera(): Document {
   try { return enBurbuja && window.top && window.top !== window ? window.top.document : document; } catch { return document; }
 }
-/** Lo que queda en el chat cuando el resumen general se abrió en grande. */
+/** Lo que queda en el chat cuando el resumen (de la operación, de Warehouse o de Service Level) se abrió en grande. */
 function avisoResumen(r: Respuesta): Respuesta {
   const d = r.detalleResumen!;
   const revisar = d.modulos.filter(m => estadoModulo(m) === 'revisar').length;
+  const de = d.grupo ? NOMBRE_GRUPO[d.grupo] : 'la operación';
   return {
-    titulo: 'Resumen de la operación',
-    texto: [`Te lo abrí en grande: ${d.modulos.length === 1 ? '1 módulo' : `${d.modulos.length} módulos`} con sus indicadores, ${revisar ? `${revisar === 1 ? '1 tiene' : `${revisar} tienen`} algo para revisar` : 'nada urgente para revisar'} y la explicación de todo.`],
+    titulo: `Resumen de ${de}`,
+    texto: [`Te lo abrí en grande: ${d.modulos.length === 1 ? '1 módulo' : `${d.modulos.length} módulos`}${d.grupo ? '' : ', primero Warehouse y después Service Level,'} con sus indicadores y mis recomendaciones; ${revisar ? `${revisar === 1 ? '1 tiene' : `${revisar} tienen`} algo para revisar` : 'nada urgente para revisar'}.`],
     sugerencias: r.sugerencias,
   };
 }
@@ -469,7 +470,7 @@ function abrirResumenGrande(r: Respuesta, ctx: Contexto, hablarlo: boolean): boo
   catch (error) { console.error(error); return false; }
   if (sinClaude) { if (hablarlo) decirTexto(local.join(' ')); return true; }
   ventana.pensando(true);
-  void pedirClaude({ pregunta: PREGUNTA_EXPLICAR_RESUMEN, conversacion: [], ctx, local: { texto: textoResumen(detalle), entendida: true } })
+  void pedirClaude({ pregunta: preguntaExplicarResumen(detalle), conversacion: [], ctx, local: { texto: textoResumen(detalle), entendida: true } })
     .catch(() => null)
     .then(c => {
       ventana.pensando(false);

@@ -6,7 +6,8 @@
 import { MESES, diaDeIso, fechaDeDia, isoDeDia } from './t1.ts';
 import { semanaDeDia } from './inventario.ts';
 import { tiposNombrados } from './sora-archivos.ts';
-import type { DetalleResumen } from './sora-explicacion.ts';
+import { NOMBRE_GRUPO, grupoDeRuta, grupoPedido, ordenDeRuta } from './sora-explicacion.ts';
+import type { DetalleResumen, GrupoModulo } from './sora-explicacion.ts';
 
 // ---------- Texto ----------
 
@@ -1294,10 +1295,15 @@ function resumenDeModulo(r: ResumenModulo): Respuesta {
  * Resumen general de toda la app: una fila por módulo con lo principal de sus últimos datos y lo que hay que revisar
  * (las alertas del seguimiento de cada módulo y lo que WALL-E notó fuera de lo normal), y primero lo más urgente.
  */
-/** grande: trae además el detalle para abrir el resumen en grande (src/client/walle-resumen.ts). */
-function resumenGeneral(ctx: Contexto, grande = true): Respuesta {
+/**
+ * grande: trae además el detalle para abrir el resumen en grande (src/client/walle-resumen.ts). grupo: solo los módulos de
+ * Warehouse o de Service Level; sin grupo, toda la operación, primero Warehouse y después Service Level (como el menú).
+ */
+function resumenGeneral(ctx: Contexto, grande = true, grupo: GrupoModulo | null = null): Respuesta {
+  const delGrupo = (ruta: string) => !grupo || grupoDeRuta(ruta) === grupo;
   const modulos: { modulo: string; ruta: string; lineas: Linea[] }[] = [];
   for (const v of ctx.vistas) {
+    if (!delGrupo(v.ruta)) continue;
     let lineas: Linea[] = [];
     try { lineas = v.seguimiento?.() ?? []; } catch { /* Un módulo con datos raros no tumba el resumen. */ }
     if (!lineas.length) continue;
@@ -1305,9 +1311,14 @@ function resumenGeneral(ctx: Contexto, grande = true): Respuesta {
     const raro = (ctx.estudio?.hallazgos ?? []).find(h => h.vista === v.id && h.nivel === 'alerta' && h.tipo !== 'tendencia');
     modulos.push({ modulo: v.nombre, ruta: v.ruta, lineas: raro ? [...lineas, { texto: raro.texto, nivel: 'alerta' }] : lineas });
   }
-  const sinDatos: string[] = [];
-  for (const r of ctx.resumenes ?? []) (r.lineas.length ? modulos.push(r) : sinDatos.push(r.modulo));
-  if (!modulos.length) return { titulo: 'Resumen general', texto: ['Todavía no tengo datos cargados para hacer el resumen.'], resumen: true };
+  const sinDatos: string[] = [], rutasSinDatos: string[] = [];
+  for (const r of ctx.resumenes ?? []) {
+    if (!delGrupo(r.ruta)) continue;
+    if (r.lineas.length) modulos.push(r); else { sinDatos.push(r.modulo); rutasSinDatos.push(r.ruta); }
+  }
+  modulos.sort((a, b) => ordenDeRuta(a.ruta) - ordenDeRuta(b.ruta));
+  const nombre = grupo ? NOMBRE_GRUPO[grupo] : '';
+  if (!modulos.length) return { titulo: grupo ? `Resumen de ${nombre}` : 'Resumen general', texto: [`Todavía no tengo datos cargados${grupo ? ` de ${nombre}` : ''} para hacer el resumen.`], resumen: true };
   // De cada módulo: sus líneas principales (o la primera) y sus alertas, sin pasar de cuatro.
   const corto = (l: readonly Linea[]) => {
     const principales = l.some(x => x.principal) ? l.filter(x => x.principal) : l.slice(0, 1);
@@ -1316,15 +1327,17 @@ function resumenGeneral(ctx: Contexto, grande = true): Respuesta {
   const revisar = modulos.filter(m => m.lineas.some(l => l.nivel === 'alerta'));
   const urgente = revisar.slice(0, 4).map(m => `${m.modulo}, ${sinPunto(m.lineas.find(l => l.nivel === 'alerta')!.texto)}`);
   const texto = [
-    `Así va la operación con los últimos datos de ${modulos.length} módulos: ${revisar.length ? `${revisar.length === 1 ? '1 tiene' : `${revisar.length} tienen`} algo para revisar` : 'nada urgente para revisar'}.`,
+    `Así va ${grupo ? nombre : 'la operación'} con los últimos datos de ${modulos.length === 1 ? '1 módulo' : `${modulos.length} módulos`}: ${revisar.length ? `${revisar.length === 1 ? '1 tiene' : `${revisar.length} tienen`} algo para revisar` : 'nada urgente para revisar'}.`,
     ...(urgente.length ? [`Lo más urgente: ${urgente.join('; ')}.`] : []),
     ...(sinDatos.length ? [`Sin datos cargados todavía: ${sinDatos.join(', ')}.`] : []),
   ];
   return {
-    titulo: 'Resumen general de la operación', texto, voz: ['Resumen general', ...texto].join('. '), resumen: true,
-    ...(grande ? { detalleResumen: { modulos, sinDatos } } : {}),
+    titulo: grupo ? `Resumen de ${nombre}` : 'Resumen general de la operación', texto, voz: [grupo ? `Resumen de ${nombre}` : 'Resumen general', ...texto].join('. '), resumen: true,
+    ...(grande ? { detalleResumen: { modulos, sinDatos, rutasSinDatos, grupo } } : {}),
     tabla: { columnas: ['Módulo', 'Lo principal', 'Estado'], numericas: [false, false, false], filas: modulos.map(m => [m.modulo, corto(m.lineas), estadoLineas(m.lineas)]) },
-    sugerencias: ['¿Algo raro?', 'Resumen de inventario', '¿Qué aprendiste?', '¿Qué CD tiene más ocupación?'],
+    sugerencias: grupo === 'warehouse' ? ['Resumen de Service Level', 'Resumen general', '¿Algo raro?']
+      : grupo ? ['Resumen de Warehouse', 'Resumen general', '¿Qué CD tiene más ocupación?']
+        : ['Resumen de Warehouse', 'Resumen de Service Level', '¿Algo raro?', '¿Qué CD tiene más ocupación?'],
   };
 }
 
@@ -1504,12 +1517,15 @@ export function responder(mensaje: string, ctx: Contexto): Respuesta {
   if (/\b(algo raro|que esta raro|que hay raro|cosas raras|anomalia|anomalias|fuera de lo normal|que ves raro|inusual|atipico|atipicos|algo fuera de lo comun)\b/.test(n)) return aprendido(ctx, vistaNombrada(), true);
   if (corta && /\b(ayuda|que sabes|que puedes|que haces|como funcionas|que te puedo preguntar)\b/.test(n)) return ayuda(ctx);
   if (/\b(como vamos|como va la operacion|como esta la operacion|como van las operaciones|resumen|resumeme|resume|panorama general|vision general|novedades|seguimiento|alertas|que hay de nuevo|como estamos|estado de la operacion|que debo revisar|que hay que revisar)\b/.test(n)) {
+    // Solo cuando piden el resumen («dame un resumen», «¿cómo va la operación?») se abre en grande; las alertas, novedades
+    // o «qué debo revisar» van en el chat.
+    const grande = /\b(resumen|resumeme|resume|panorama general|vision general|como vamos|como va la operacion|como esta la operacion|como van las operaciones|como estamos|estado de la operacion)\b/.test(n);
+    // «Resumen de Warehouse» o «de Service Level»: solo ese grupo (si nombra los dos, toda la operación).
+    const grupo = grupoPedido(n);
+    if (grupo) return resumenGeneral(ctx, grande, grupo);
     const vista = vistaNombrada();
     if (vista) return seguimiento(ctx, vista);
     const otro = (ctx.resumenes ?? []).find(r => r.claves.some(k => ` ${n} `.includes(` ${normalizar(k)} `)));
-    // Solo cuando piden el resumen de la operación («dame un resumen», «¿cómo va la operación?») se abre en grande; las
-    // alertas, novedades o «qué debo revisar» van en el chat.
-    const grande = /\b(resumen|resumeme|resume|panorama general|vision general|como vamos|como va la operacion|como esta la operacion|como van las operaciones|como estamos|estado de la operacion)\b/.test(n);
     return otro ? resumenDeModulo(otro) : resumenGeneral(ctx, grande);
   }
 
