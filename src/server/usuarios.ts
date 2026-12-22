@@ -8,6 +8,7 @@ import {
   type Estado, type Rol, type UsuarioPanel,
 } from '../shared/usuarios.ts';
 import { TABLA_FOTOS, versionesFotos } from './perfil.ts';
+import type { Actividad } from './actividad.ts';
 
 // Acceso con usuario y contraseña (hasta diciembre de 2026 se entraba con la cédula).
 // - Cada persona se registra con su usuario, su nombre y la contraseña que elija: queda "pendiente".
@@ -104,7 +105,7 @@ const MINUTOS_BLOQUEO = 15;
 /** Cada cuánto se vuelve a confirmar en la base que una sesión sigue activa (y con qué rol). */
 const VIGENCIA_MS = 60_000;
 
-export function crearAcceso(pool: pg.Pool | null, abrirSesion: (res: Response, s: SesionUsuario) => void, sesion: (req: Request) => SesionUsuario | null, cofre: CofreClaves) {
+export function crearAcceso(pool: pg.Pool | null, abrirSesion: (res: Response, s: SesionUsuario) => void, sesion: (req: Request) => SesionUsuario | null, cofre: CofreClaves, actividad?: Actividad) {
   let tablaLista: Promise<void> | null = null;
   const crearTabla = (db: pg.Pool) => (tablaLista ??= (async () => {
     const client = await db.connect();
@@ -199,6 +200,7 @@ export function crearAcceso(pool: pg.Pool | null, abrirSesion: (res: Response, s
       await pool.query('update public.usuarios_acceso set intentos_fallidos = 0, bloqueado_hasta = null, ultimo_ingreso = now() where id = $1', [fila.id]);
       vigentes.set(String(fila.id), { hasta: Date.now() + VIGENCIA_MS, usuario: { usuario: String(fila.usuario), nombre: String(fila.nombre), rol: fila.rol as Rol } });
       abrirSesion(res, { sub: String(fila.id), usuario: String(fila.usuario), nombre: String(fila.nombre), rol: String(fila.rol) });
+      await actividad?.anotar(String(fila.id), 'ingreso');
       // Con la contraseña asignada o la temporal se entra normal, y ya adentro se le pide cambiarla (hasta que la cambie).
       res.json({ nombre: fila.nombre, claveInicial: fila.clave_inicial === true || fila.debe_cambiar === true });
     } catch (error) {
@@ -279,6 +281,17 @@ export function crearAcceso(pool: pg.Pool | null, abrirSesion: (res: Response, s
       ]);
       res.json({ usuarios: (rows as UsuarioPanel[]).map(u => ({ ...u, foto: fotos.get(u.id) ?? null })), puedeCambiar: esPrincipal((res.locals.admin as SesionUsuario).usuario) });
     } catch (error) { fallo(res, error, 'No se pudieron consultar los usuarios.'); }
+  });
+
+  // Lo que ha hecho una cuenta en la app (botón del reloj): cualquier administrador lo consulta (src/server/actividad.ts).
+  admin.get('/:id/actividad', async (req, res) => {
+    const id = String(req.params.id);
+    if (!/^[0-9a-f-]{36}$/i.test(id) || !actividad) { res.status(404).json({ error: 'Ese usuario no existe.' }); return; }
+    try {
+      const historial = await actividad.historial(id, req.query.dias);
+      if (!historial) { res.status(404).json({ error: 'Ese usuario no existe.' }); return; }
+      res.json(historial);
+    } catch (error) { fallo(res, error, 'No se pudo consultar el historial.'); }
   });
 
   // La contraseña de una cuenta, solo cuando el administrador toca «Ver» (no viaja en la lista).
