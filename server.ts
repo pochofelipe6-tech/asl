@@ -16,6 +16,8 @@ import { rutasSora } from './src/server/sora.ts';
 import { rutasBajas, rutasEstibas, rutasForecast, rutasIf, rutasInventario, rutasOfe, rutasT1, rutasWip } from './src/server/t1.ts';
 import { crearPerfil } from './src/server/perfil.ts';
 import { crearAcceso, crearCofre, type SesionUsuario } from './src/server/usuarios.ts';
+import { crearActividad } from './src/server/actividad.ts';
+import { MODULO_DE_PAGINA } from './src/shared/actividad.ts';
 
 // Se entra con usuario y contraseña (src/server/usuarios.ts); los usuarios viven en la base (SUPABASE_DB_URL).
 const { JWT_SECRET = '', PORT = '3001' } = process.env;
@@ -119,7 +121,9 @@ const abrirSesion = (res: Response, sesion: Sesion) => {
     maxAge: DURACION_SESION,
   });
 };
-const acceso = crearAcceso(dbFrescura, abrirSesion, leerSesion, crearCofre(JWT_SECRET));
+// Historial de cada usuario: ingresos, salidas y módulos que abre (src/server/actividad.ts).
+const actividad = crearActividad(dbFrescura);
+const acceso = crearAcceso(dbFrescura, abrirSesion, leerSesion, crearCofre(JWT_SECRET), actividad);
 const perfil = crearPerfil(dbFrescura, abrirSesion, leerSesion, acceso);
 
 // Ingreso con usuario y contraseña; registro (queda pendiente hasta que un administrador lo apruebe).
@@ -132,7 +136,9 @@ app.post('/api/registro', limiteRegistro, acceso.registro);
 // Panel de usuarios: solo administradores (el rol se confirma en la base en cada petición).
 app.use('/api/usuarios', acceso.admin);
 
-app.post('/api/logout', (req, res) => {
+app.post('/api/logout', async (req, res) => {
+  const s = leerSesion(req);
+  if (s) await actividad.anotar(s.sub, 'salida');
   res.clearCookie(COOKIE);
   res.status(204).end();
 });
@@ -323,6 +329,9 @@ const paginaProtegida = (archivo: string, soloAdmin = false): RequestHandler => 
     res.redirect('/modulos');
     return;
   }
+  // Se anota en el historial del usuario (WALL-E dentro del chat flotante de otra página no cuenta como módulo).
+  const modulo = MODULO_DE_PAGINA[req.path];
+  if (modulo && !('burbuja' in req.query)) await actividad.anotar(sesion.sub, 'modulo', modulo);
   res.sendFile(path.join(import.meta.dirname, 'views', archivo));
 };
 

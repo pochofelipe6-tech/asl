@@ -165,23 +165,23 @@ function rutasExcel(pool, sesion, alImportar) {
   });
   router.get("/datos", async (req, res) => {
     const { lote, despues = "1", desde, hasta } = req.query;
-    let rango;
+    let rango2;
     if (desde !== void 0 || hasta !== void 0) {
       if (typeof desde !== "string" || typeof hasta !== "string" || !/^\d{4}-\d{2}-\d{2}$/.test(desde) || !/^\d{4}-\d{2}-\d{2}$/.test(hasta)) throw new ErrorCarga(400, "Selecciona la fecha inicial y final.");
       try {
-        rango = [fechaExcel(desde), fechaExcel(hasta)];
+        rango2 = [fechaExcel(desde), fechaExcel(hasta)];
       } catch {
         throw new ErrorCarga(400, "El rango contiene una fecha inv\xE1lida.");
       }
-      if (rango[0] > rango[1]) throw new ErrorCarga(400, "La fecha inicial debe ser anterior o igual a la final.");
+      if (rango2[0] > rango2[1]) throw new ErrorCarga(400, "La fecha inicial debe ser anterior o igual a la final.");
     }
     if (typeof lote !== "string" || lote.length > 200 || typeof despues !== "string" || !/^\d{1,7}$/.test(despues)) throw new ErrorCarga(400, "La descarga solicitada no es v\xE1lida.");
     const existe = await pool.query("select id from frescura_consolidado_lotes where id=$1", [lote]);
     if (!existe.rows.length) throw new ErrorCarga(404, "No se encontr\xF3 el archivo solicitado.");
-    const filtro = rango ? " and (valores->>0)::numeric >= $3 and (valores->>0)::numeric < $4" : "";
-    const parametros = [lote, Number(despues), ...rango ? [rango[0], rango[1] + 1] : []];
+    const filtro = rango2 ? " and (valores->>0)::numeric >= $3 and (valores->>0)::numeric < $4" : "";
+    const parametros = [lote, Number(despues), ...rango2 ? [rango2[0], rango2[1] + 1] : []];
     const result = await pool.query("select fila_excel, valores from frescura_consolidado where lote_id=$1 and fila_excel>$2" + filtro + " order by fila_excel limit 2001", parametros);
-    const total = Number(despues) === 1 && rango ? (await pool.query("select count(*)::int as n from frescura_consolidado where lote_id=$1 and fila_excel>$2" + filtro, parametros)).rows[0].n : void 0;
+    const total = Number(despues) === 1 && rango2 ? (await pool.query("select count(*)::int as n from frescura_consolidado where lote_id=$1 and fila_excel>$2" + filtro, parametros)).rows[0].n : void 0;
     const filas = [];
     let bytes = 0;
     for (const fila of result.rows.slice(0, 2e3)) {
@@ -1097,11 +1097,11 @@ function validarColumnas2(datos, tipo) {
     const a = d[k];
     if (!Array.isArray(a) || a.length > MAX_FILAS_T1 || !a.every((v) => typeof v === "string" && v.length <= 120)) return `La lista ${k} no es v\xE1lida.`;
   }
-  const rango = (col, dic) => {
+  const rango2 = (col, dic) => {
     const max = d[dic].length;
     return d[col].every((i) => Number.isInteger(i) && i >= 0 && i < max);
   };
-  const ok = tipo === "atct" ? rango("placa", "placas") && rango("ubicacion", "ubicaciones") && rango("zona", "zonas") && d.minutos.every((m) => m >= 0 && m < 1440) : rango("placa", "placas") && rango("ubi", "ubis");
+  const ok = tipo === "atct" ? rango2("placa", "placas") && rango2("ubicacion", "ubicaciones") && rango2("zona", "zonas") && d.minutos.every((m) => m >= 0 && m < 1440) : rango2("placa", "placas") && rango2("ubi", "ubis");
   return ok ? null : "Hay \xEDndices fuera de rango.";
 }
 var orden = new Intl.Collator("es", { numeric: true }).compare;
@@ -3056,7 +3056,7 @@ var INCORRECTO = "Usuario o contrase\xF1a incorrectos.";
 var MAX_INTENTOS = 5;
 var MINUTOS_BLOQUEO = 15;
 var VIGENCIA_MS = 6e4;
-function crearAcceso(pool, abrirSesion2, sesion, cofre) {
+function crearAcceso(pool, abrirSesion2, sesion, cofre, actividad2) {
   let tablaLista = null;
   const crearTabla = (db) => tablaLista ??= (async () => {
     const client = await db.connect();
@@ -3169,6 +3169,7 @@ function crearAcceso(pool, abrirSesion2, sesion, cofre) {
       await pool.query("update public.usuarios_acceso set intentos_fallidos = 0, bloqueado_hasta = null, ultimo_ingreso = now() where id = $1", [fila.id]);
       vigentes.set(String(fila.id), { hasta: Date.now() + VIGENCIA_MS, usuario: { usuario: String(fila.usuario), nombre: String(fila.nombre), rol: fila.rol } });
       abrirSesion2(res, { sub: String(fila.id), usuario: String(fila.usuario), nombre: String(fila.nombre), rol: String(fila.rol) });
+      await actividad2?.anotar(String(fila.id), "ingreso");
       res.json({ nombre: fila.nombre, claveInicial: fila.clave_inicial === true || fila.debe_cambiar === true });
     } catch (error) {
       fallo(res, error, "No se pudo iniciar sesi\xF3n. Int\xE9ntalo m\xE1s tarde.");
@@ -3289,6 +3290,23 @@ function crearAcceso(pool, abrirSesion2, sesion, cofre) {
       res.json({ usuarios: rows.map((u) => ({ ...u, foto: fotos.get(u.id) ?? null })), puedeCambiar: esPrincipal(res.locals.admin.usuario) });
     } catch (error) {
       fallo(res, error, "No se pudieron consultar los usuarios.");
+    }
+  });
+  admin.get("/:id/actividad", async (req, res) => {
+    const id = String(req.params.id);
+    if (!/^[0-9a-f-]{36}$/i.test(id) || !actividad2) {
+      res.status(404).json({ error: "Ese usuario no existe." });
+      return;
+    }
+    try {
+      const historial = await actividad2.historial(id, req.query.dias);
+      if (!historial) {
+        res.status(404).json({ error: "Ese usuario no existe." });
+        return;
+      }
+      res.json(historial);
+    } catch (error) {
+      fallo(res, error, "No se pudo consultar el historial.");
     }
   });
   admin.get("/:id/clave", async (req, res) => {
@@ -3423,6 +3441,214 @@ function crearAcceso(pool, abrirSesion2, sesion, cofre) {
   } };
 }
 
+// src/shared/actividad.ts
+var DIAS_HISTORIAL = [7, 30, 90];
+var DIAS_HISTORIAL_DEFECTO = 30;
+var MAX_EVENTOS = 1500;
+var MODULO_DE_PAGINA = {
+  "/modulos": "Inicio",
+  "/panel": "\xCDndice de frescura",
+  "/preventas": "Preventas",
+  "/formularios": "Control de inventarios",
+  "/solicitudes": "Solicitudes de material",
+  "/activos": "Inventario de activos",
+  "/t1": "Seguimiento T1",
+  "/wip": "Seguimiento WIP",
+  "/ofe": "OFE",
+  "/bajas": "Bajas",
+  "/estibas": "Control de estibas",
+  "/if": "IF",
+  "/forecast": "Forecast",
+  "/inventario": "Inventario Regional Norte",
+  "/carga-datos": "Carga de datos",
+  "/wall-e": "WALL-E",
+  "/usuarios": "Usuarios"
+};
+var NOMBRE_CARGA = {
+  atct: "ATCT (Seguimiento T1)",
+  espera: "Tiempos de espera (Seguimiento T1)",
+  bajas: "Bajas",
+  base_datos: "Base Datos",
+  estibas: "Estibas",
+  fms: "FMS (OFE)",
+  forecast: "Forecast",
+  frc_dia: "FRC del d\xEDa",
+  frc_semanal: "FRC Semanal",
+  if_cd: "IF por CD",
+  inventario: "Inventario (ZEXI)",
+  plantas: "Inventario de plantas",
+  tms_cd: "TMS CD",
+  tms_plantas: "TMS Plantas",
+  transitos: "Tr\xE1nsitos",
+  transitos_llave: "Llave de tr\xE1nsitos",
+  transitos_tablas: "Tablas de tr\xE1nsitos",
+  viajes: "Viajes",
+  vttp: "VTTP",
+  wip: "WIP",
+  zltic: "ZLTIC"
+};
+var nombreCarga = (tipo) => NOMBRE_CARGA[tipo] ?? tipo.replace(/_/g, " ").toUpperCase();
+var NOMBRE_FORMULARIO = {
+  "control-inventarios": "Control de inventarios",
+  "solicitudes-material": "Solicitud de material"
+};
+function nombreHoja(id) {
+  if (id === "sku:pendientes") return "SKU pendientes (Inventario)";
+  if (id === "transitos:libro") return "libro de Tr\xE1nsitos";
+  const hoja = /^transitos:hoja:(.+)$/.exec(id);
+  if (hoja) return `hoja ${hoja[1]} de Tr\xE1nsitos`;
+  return id;
+}
+function ordenarEventos(eventos, max = MAX_EVENTOS) {
+  const lista = eventos.filter((e) => Number.isFinite(Date.parse(e.momento))).sort((a, b) => Date.parse(b.momento) - Date.parse(a.momento));
+  return { eventos: lista.slice(0, max), recortado: lista.length > max };
+}
+
+// src/server/actividad.ts
+var DIAS_GUARDADOS = 90;
+var MINUTOS_REPETIDO = 10;
+var ESPERA_MS = 1500;
+var LIMPIAR_CADA_MS = 60 * 6e4;
+var UUID3 = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+var faltaTabla2 = (error) => {
+  const e = error;
+  return e.code === "42P01" && String(e.message).includes("usuarios_actividad");
+};
+function crearActividad(pool, ahora = () => Date.now()) {
+  let limpiado = 0;
+  let sinTabla = false;
+  async function anotar(usuarioId, tipo, detalle = "") {
+    if (!pool || sinTabla || !UUID3.test(usuarioId)) return;
+    const trabajo = (async () => {
+      if (tipo === "modulo") {
+        await pool.query(
+          `insert into public.usuarios_actividad (usuario_id, tipo, detalle)
+             select $1::uuid, 'modulo', $2::text
+             where not exists (select 1 from public.usuarios_actividad
+               where usuario_id = $1::uuid and tipo = 'modulo' and detalle = $2::text and creado_en > now() - interval '${MINUTOS_REPETIDO} minutes')`,
+          [usuarioId, detalle]
+        );
+      } else await pool.query("insert into public.usuarios_actividad (usuario_id, tipo, detalle) values ($1::uuid, $2, $3)", [usuarioId, tipo, detalle]);
+      if (ahora() - limpiado > LIMPIAR_CADA_MS) {
+        limpiado = ahora();
+        await pool.query(`delete from public.usuarios_actividad where creado_en < now() - interval '${DIAS_GUARDADOS} days'`);
+      }
+    })().catch((error) => {
+      if (faltaTabla2(error)) {
+        sinTabla = true;
+        return;
+      }
+      console.error("Actividad:", error.message);
+    });
+    await Promise.race([trabajo, new Promise((r) => setTimeout(r, ESPERA_MS))]);
+  }
+  async function historial(usuarioId, diasPedidos) {
+    if (!pool || !UUID3.test(usuarioId)) return null;
+    const dias = DIAS_HISTORIAL.includes(Number(diasPedidos)) ? Number(diasPedidos) : DIAS_HISTORIAL_DEFECTO;
+    const cuenta = (await pool.query("select usuario, nombre, creado_en, aprobado_por, aprobado_en from public.usuarios_acceso where id = $1", [usuarioId])).rows[0];
+    if (!cuenta) return null;
+    const desde = `now() - interval '${dias} days'`;
+    const leer3 = async (nombre, sql, valores, armar) => {
+      try {
+        const { rows } = await pool.query(sql, valores);
+        return rows.flatMap((f) => armar(f) ?? []);
+      } catch (error) {
+        if (!faltaTabla2(error)) console.error(`Historial (${nombre}):`, error.message);
+        return [];
+      }
+    };
+    const iso = (v) => new Date(v).toISOString();
+    const usuario = String(cuenta.usuario ?? "");
+    const partes = await Promise.all([
+      leer3(
+        "actividad",
+        `select tipo, detalle, creado_en from public.usuarios_actividad where usuario_id = $1::uuid and creado_en > ${desde} order by creado_en desc limit 3000`,
+        [usuarioId],
+        (f) => ({
+          tipo: f.tipo,
+          momento: iso(f.creado_en),
+          titulo: f.tipo === "ingreso" ? "Ingres\xF3 a la app" : f.tipo === "salida" ? "Cerr\xF3 sesi\xF3n" : `Abri\xF3 ${f.detalle}`
+        })
+      ),
+      leer3(
+        "cargas",
+        `select tipo, archivo, filas, desde, hasta, creado_en from public.t1_cargas where usuario_id = $1 and creado_en > ${desde} order by creado_en desc limit 1000`,
+        [usuarioId],
+        (f) => ({
+          tipo: "carga",
+          momento: iso(f.creado_en),
+          titulo: `Carg\xF3 ${nombreCarga(String(f.tipo))}`,
+          detalle: [f.archivo ? `\xAB${f.archivo}\xBB` : "", f.filas ? `${Number(f.filas).toLocaleString("es-CO")} filas` : "", rango(f.desde, f.hasta)].filter(Boolean).join(" \xB7 ") || void 0
+        })
+      ),
+      leer3(
+        "preventas",
+        `select archivo, creado_en from public.preventas_lotes where usuario_id = $1 and creado_en > ${desde} order by creado_en desc limit 500`,
+        [usuarioId],
+        (f) => ({ tipo: "carga", momento: iso(f.creado_en), titulo: "Carg\xF3 la preventa", detalle: f.archivo ? `\xAB${f.archivo}\xBB` : void 0 })
+      ),
+      leer3(
+        "frescura",
+        `select archivo, filas, creado_en from public.frescura_importaciones where usuario_id = $1 and estado = 'completa' and creado_en > ${desde} order by creado_en desc limit 500`,
+        [usuarioId],
+        (f) => ({ tipo: "carga", momento: iso(f.creado_en), titulo: "Carg\xF3 el Excel del \xCDndice de frescura", detalle: [f.archivo ? `\xAB${f.archivo}\xBB` : "", f.filas ? `${Number(f.filas).toLocaleString("es-CO")} filas` : ""].filter(Boolean).join(" \xB7 ") || void 0 })
+      ),
+      leer3(
+        "formularios",
+        `select formulario, respuestas->>'cd' as cd, creado_en from public.formularios_respuestas where usuario_id = $1 and creado_en > ${desde} order by creado_en desc limit 1000`,
+        [usuarioId],
+        (f) => ({ tipo: "formulario", momento: iso(f.creado_en), titulo: `Envi\xF3 ${NOMBRE_FORMULARIO[String(f.formulario)] ? `el formulario ${NOMBRE_FORMULARIO[String(f.formulario)]}` : `el formulario ${f.formulario}`}`, detalle: f.cd ? `CD ${f.cd}` : void 0 })
+      ),
+      leer3(
+        "hojas",
+        `select id, actualizado_en from public.t1_hojas_manuales where usuario_id = $1 and id not like 'sora:%' and actualizado_en > ${desde}`,
+        [usuarioId],
+        (f) => ({ tipo: "hoja", momento: iso(f.actualizado_en), titulo: `Guard\xF3 cambios en ${nombreHoja(String(f.id))}`, detalle: "\xDAltimo cambio que hizo en esa hoja" })
+      ),
+      leer3(
+        "montacargas",
+        `select placa, cd, chasis, actualizado_en from public.ofe_montacargas where usuario_id = $1 and actualizado_en > ${desde}`,
+        [usuarioId],
+        (f) => ({ tipo: "montacargas", momento: iso(f.actualizado_en), titulo: "Registr\xF3 un montacargas", detalle: [f.placa ? `Placa ${f.placa}` : "", f.chasis ? `chasis ${f.chasis}` : "", f.cd ? `CD ${f.cd}` : ""].filter(Boolean).join(" \xB7 ") || void 0 })
+      ),
+      // Cuentas que aprobó (lo que se guarda es «Nombre (usuario)»).
+      usuario ? leer3(
+        "aprobaciones",
+        `select nombre, aprobado_en from public.usuarios_acceso where aprobado_por like $1 and aprobado_en > ${desde}`,
+        [`%(${usuario.replace(/[%_\\]/g, (m) => `\\${m}`)})`],
+        (f) => ({ tipo: "cuenta", momento: iso(f.aprobado_en), titulo: `Aprob\xF3 la cuenta de ${f.nombre}` })
+      ) : Promise.resolve([]),
+      // Preguntas a WALL-E que se pensaron con Claude (se cuentan por día).
+      leer3(
+        "walle",
+        `select id, (datos->'cuentas'->>$1)::int as n from public.t1_hojas_manuales where id like 'sora:uso:%' and id >= 'sora:uso:' || to_char((now() at time zone 'America/Bogota') - interval '${dias} days', 'YYYY-MM-DD') and datos->'cuentas' ? $1`,
+        [usuarioId],
+        (f) => {
+          const dia = /^sora:uso:(\d{4}-\d{2}-\d{2})$/.exec(String(f.id))?.[1];
+          return dia && f.n ? { tipo: "walle", momento: `${dia}T23:59:00-05:00`, sinHora: true, titulo: `Le hizo ${f.n === 1 ? "1 pregunta" : `${f.n} preguntas`} a WALL-E que pens\xF3 con Claude` } : null;
+        }
+      ),
+      leer3("registro", "select min(creado_en) as desde from public.usuarios_actividad", [], (f) => f.desde ? iso(f.desde) : null)
+    ]);
+    const registroDesde = partes.pop()[0] ?? null;
+    const eventos = partes.flat();
+    const limite = ahora() - dias * 864e5;
+    if (cuenta.creado_en && Date.parse(iso(cuenta.creado_en)) > limite) eventos.push({ tipo: "cuenta", momento: iso(cuenta.creado_en), titulo: "Se registr\xF3 en la app" });
+    if (cuenta.aprobado_en && Date.parse(iso(cuenta.aprobado_en)) > limite) eventos.push({ tipo: "cuenta", momento: iso(cuenta.aprobado_en), titulo: "Le aprobaron la cuenta", detalle: cuenta.aprobado_por ? `Por ${cuenta.aprobado_por}` : void 0 });
+    return { ...ordenarEventos(eventos), dias, registroDesde };
+  }
+  return { anotar, historial };
+}
+var fechaCorta = (v) => {
+  const d = new Date(v);
+  return Number.isNaN(d.getTime()) ? "" : d.toLocaleDateString("es-CO", { timeZone: "UTC", day: "2-digit", month: "2-digit", year: "numeric" });
+};
+function rango(desde, hasta) {
+  const a = desde ? fechaCorta(desde) : "", b = hasta ? fechaCorta(hasta) : "";
+  if (!a && !b) return "";
+  return a && b && a !== b ? `del ${a} al ${b}` : `del ${a || b}`;
+}
+
 // server.ts
 var { JWT_SECRET = "", PORT = "3001" } = process.env;
 var variablesFaltantes = Object.entries({ JWT_SECRET }).filter(([, valor]) => !valor.trim()).map(([nombre]) => nombre);
@@ -3500,14 +3726,17 @@ var abrirSesion = (res, sesion) => {
     maxAge: DURACION_SESION
   });
 };
-var acceso = crearAcceso(dbFrescura, abrirSesion, leerSesion, crearCofre(JWT_SECRET));
+var actividad = crearActividad(dbFrescura);
+var acceso = crearAcceso(dbFrescura, abrirSesion, leerSesion, crearCofre(JWT_SECRET), actividad);
 var perfil = crearPerfil(dbFrescura, abrirSesion, leerSesion, acceso);
 app.post("/api/login", limiteLogin, acceso.login);
 app.post("/api/clave", acceso.cambiarClave);
 app.use("/api/perfil", perfil.rutas);
 app.post("/api/registro", limiteRegistro, acceso.registro);
 app.use("/api/usuarios", acceso.admin);
-app.post("/api/logout", (req, res) => {
+app.post("/api/logout", async (req, res) => {
+  const s = leerSesion(req);
+  if (s) await actividad.anotar(s.sub, "salida");
   res.clearCookie(COOKIE);
   res.status(204).end();
 });
@@ -3566,14 +3795,14 @@ app.get("/api/frescura/indice.json", async (req, res) => {
       return;
     }
     const sheets = resultado.rows.map((hoja) => {
-      const rango = XLSX2.utils.decode_range(hoja.rango_excel || "A1:A1");
+      const rango2 = XLSX2.utils.decode_range(hoja.rango_excel || "A1:A1");
       return {
         id: hoja.id,
         name: hoja.nombre,
-        startRow: rango.s.r + 1,
-        startColumn: rango.s.c,
-        rows: rango.e.r - rango.s.r + 1,
-        columns: rango.e.c - rango.s.c + 1
+        startRow: rango2.s.r + 1,
+        startColumn: rango2.s.c,
+        rows: rango2.e.r - rango2.s.r + 1,
+        columns: rango2.e.c - rango2.s.c + 1
       };
     });
     const lote = await dbFrescura.query("select id from public.frescura_consolidado_lotes order by cargado_en desc limit 1");
@@ -3749,6 +3978,8 @@ var paginaProtegida = (archivo, soloAdmin = false) => async (req, res) => {
     res.redirect("/modulos");
     return;
   }
+  const modulo = MODULO_DE_PAGINA[req.path];
+  if (modulo && !("burbuja" in req.query)) await actividad.anotar(sesion.sub, "modulo", modulo);
   res.sendFile(path.join(import.meta.dirname, "views", archivo));
 };
 app.get("/usuarios", paginaProtegida("usuarios.html", true));

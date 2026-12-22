@@ -1,8 +1,10 @@
-// Panel de usuarios (solo administradores). Todos consultan las cuentas y sus contraseñas; solo el administrador principal
-// ve los botones para aprobar, cambiar el rol, restablecer, editar o eliminar (el servidor lo exige igual).
+// Panel de usuarios (solo administradores). Todos consultan las cuentas, sus contraseñas y el historial de cada una (el
+// botón del reloj); solo el administrador principal ve los botones para aprobar, cambiar el rol, restablecer, editar o
+// eliminar (el servidor lo exige igual).
 // Los datos y las reglas están en el servidor (src/server/usuarios.ts); aquí solo se muestran y se piden los cambios.
 import { ponerAvatar } from './avatar';
 import { porId } from './dom';
+import { abrirHistorial } from './usuarios-historial';
 import { EVENTO_PERFIL, type CambioPerfil } from './mi-perfil';
 import { DETALLE_ROL, NOMBRE_ESTADO, NOMBRE_ROL, ROLES, errorNombre, errorUsuario, esPrincipal, normalizarNombre, normalizarUsuario, type Estado, type Rol, type UsuarioPanel } from '../shared/usuarios';
 
@@ -215,6 +217,7 @@ function selectorRol(u: UsuarioPanel, alCambiar?: (rol: Rol) => void): HTMLSelec
 // Íconos de las acciones (trazos de 24 × 24).
 const ICONOS = {
   restablecer: '<path d="M20 12a8 8 0 1 1-2.4-5.7"/><path d="M20 4.5v4h-4"/>',
+  historial: '<path d="M3.5 12a8.5 8.5 0 1 0 2.6-6.1"/><path d="M3.5 4.5v4h4"/><path d="M12 7.5V12l3 2"/>',
   editar: '<path class="us-ico-lleno" d="M3.5 20.5l1-4.6L15.4 5l3.6 3.6L8.1 19.5zM16.7 3.7l.9-.9a1.7 1.7 0 0 1 2.4 0l1.2 1.2a1.7 1.7 0 0 1 0 2.4l-.9.9z"/>',
   eliminar: '<path d="M4.5 6.5h15M9 6.5V4h6v2.5M6.5 6.5l.9 13.5h9.2l.9-13.5M10 10.5v6M14 10.5v6"/>',
   aprobar: '<path d="m5 12.5 4.5 4.5L19 7.5"/>',
@@ -285,8 +288,10 @@ function accionesDe(u: UsuarioPanel, esYo: boolean): { rol: Node; acciones: Node
     restablecer.title = 'Tu contraseña se cambia en tu perfil';
     caneca.title = 'No puedes eliminar tu propia cuenta';
   }
-  return { rol, acciones: [restablecer, lapiz, caneca] };
+  return { rol, acciones: [botonHistorial(u), restablecer, lapiz, caneca] };
 }
+/** El reloj: lo que ha hecho esa cuenta en la app (lo ve cualquier administrador). */
+const botonHistorial = (u: UsuarioPanel) => botonIcono(`Ver lo que ha hecho ${u.nombre} en la app`, 'us-i-azul', 'historial', () => abrirHistorial(u));
 
 /** Celda de la contraseña: tapada, con el botón para verla. Las de antes de guardar la copia no se pueden mostrar. */
 function celdaClave(u: UsuarioPanel): HTMLTableCellElement {
@@ -350,7 +355,15 @@ function fila(u: UsuarioPanel): HTMLTableRowElement {
     const grupo = crear('span', 'us-acciones-caja');
     grupo.append(...acciones);
     celdaAcciones.append(grupo);
-  } else celdaRol.append(crear('span', 'us-rol-fijo', NOMBRE_ROL[u.rol]));
+  } else {
+    celdaRol.append(crear('span', 'us-rol-fijo', NOMBRE_ROL[u.rol]));
+    // Los demás administradores no hacen cambios, pero sí ven el historial de las cuentas.
+    if (u.estado === 'activo' || u.estado === 'inactivo') {
+      const grupo = crear('span', 'us-acciones-caja');
+      grupo.append(botonHistorial(u));
+      celdaAcciones.append(grupo);
+    }
+  }
   tr.append(crear('td', 'us-usuario', u.usuario ?? '—'), nombre, celdaClave(u), estado, celdaRol, celdaFecha(u.creado_en), celdaFecha(u.ultimo_ingreso), celdaAcciones);
   return tr;
 }

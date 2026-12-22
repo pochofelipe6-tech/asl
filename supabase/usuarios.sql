@@ -50,6 +50,18 @@ create table if not exists public.usuarios_fotos (
 );
 alter table public.usuarios_fotos enable row level security;
 revoke all on public.usuarios_fotos from anon, authenticated;
+
+-- Historial de cada usuario: ingresos, salidas y módulos que abre (src/server/actividad.ts). Se guardan 90 días.
+create table if not exists public.usuarios_actividad (
+  id bigserial primary key,
+  usuario_id uuid not null references public.usuarios_acceso (id) on delete cascade,
+  tipo text not null check (tipo in ('ingreso', 'salida', 'modulo')),
+  detalle text not null default '',
+  creado_en timestamptz not null default now()
+);
+create index if not exists usuarios_actividad_usuario on public.usuarios_actividad (usuario_id, creado_en desc);
+alter table public.usuarios_actividad enable row level security;
+revoke all on public.usuarios_actividad from anon, authenticated;
 commit;
 
 
