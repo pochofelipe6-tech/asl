@@ -924,7 +924,7 @@ el<HTMLInputElement>('pvFile').addEventListener('change', async event => {
   const control = event.target as HTMLInputElement, file = control.files?.[0]; control.value = '';
   if (!file) return;
   if (ocupado) { estado('Espera a que termine la operación actual.'); return; }
-  if (!/\.(xlsx|xlsb)$/i.test(file.name) || file.size > 60 * 1024 * 1024) { mostrarAlertaImportacion('Selecciona un Excel .xlsx o .xlsb de hasta 60 MB.', file.name); return; }
+  if (!/\.(xlsx|xlsm|xlsb|xls)$/i.test(file.name) || file.size > 60 * 1024 * 1024) { mostrarAlertaImportacion('Selecciona un Excel (.xlsx, .xlsm, .xls o .xlsb) de hasta 60 MB.', file.name); return; }
   pendiente = null; el('importPreview').hidden = true; ocupado = true;
   el<HTMLInputElement>('acceptExcluded').checked = false;
   el('excludedConsent').hidden = true;

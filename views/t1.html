@@ -1,6 +1,6 @@
 <!doctype html><html lang="es"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><link rel="icon" type="image/png" sizes="32x32" href="/img/comando/favicon-32.png"><link rel="icon" type="image/png" sizes="64x64" href="/img/comando/favicon-64.png"><link rel="apple-touch-icon" href="/img/comando/apple-touch-icon.png"><title>Seguimiento T1 · Comando Central</title><script>try { document.documentElement.dataset.tema = localStorage.getItem('frescura-tema') || 'oscuro'; } catch (_) {}</script><link rel="stylesheet" href="/modulos.css"><link rel="stylesheet" href="/control-design.css"><link rel="stylesheet" href="/comando.css"><link rel="stylesheet" href="/preventas.css"><link rel="stylesheet" href="/formularios.css"><link rel="stylesheet" href="/t1.css"><script type="module" src="/js/modulos.js"></script><script type="module" src="/js/t1.js"></script></head><body class="pv-page t1-page">
 <header class="header pv-header"><a class="brand" href="/modulos"><img class="cc-logo" src="/img/comando/logo-comando.png" alt="Comando Central · Team WH North Regional"><span><strong>TORRE CONTROL</strong><small>Regional Norte</small></span></a>
-<div class="account"><a class="cc-boton-inicio" href="/modulos"><svg class="pv-ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 11.5 12 4l9 7.5"/><path d="M5.5 10v10h4.5v-6h4v6h4.5V10"/></svg>Inicio</a><button id="themeToggle" class="theme-toggle" type="button" aria-pressed="false"><span class="theme-bulb" aria-hidden="true"><svg viewBox="0 0 32 32"><g class="bulb-rays"><path d="M16 1v3M5.4 5.5l2.1 2.1M1.5 15h3M26.5 15h3M24.5 7.6l2.1-2.1"/></g><path class="bulb-glass" d="M10 20c0-1.8-2.4-3.1-2.4-6.7a8.4 8.4 0 0 1 16.8 0C24.4 16.9 22 18.2 22 20z"/><path class="bulb-base" d="M10.5 23h11M11.5 26h9M14 29h4"/><path class="bulb-filament" d="M13 20v-5l3 2 3-2v5"/></svg></span><span id="themeLabel">Modo claro</span></button><span class="pv-user"><svg class="pv-ico" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="8" r="3.6"/><path d="M5 20.5v-1a7 7 0 0 1 14 0v1"/></svg><span id="userName">Usuario</span></span><button class="logout" id="logout" type="button">Cerrar sesión</button></div></header><p id="sessionStatus" class="session-status" role="status"></p>
+<div class="account"><a class="cc-boton-inicio" href="/modulos#warehouse"><svg class="pv-ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 11.5 12 4l9 7.5"/><path d="M5.5 10v10h4.5v-6h4v6h4.5V10"/></svg>Inicio</a><button id="themeToggle" class="theme-toggle" type="button" aria-pressed="false"><span class="theme-bulb" aria-hidden="true"><svg viewBox="0 0 32 32"><g class="bulb-rays"><path d="M16 1v3M5.4 5.5l2.1 2.1M1.5 15h3M26.5 15h3M24.5 7.6l2.1-2.1"/></g><path class="bulb-glass" d="M10 20c0-1.8-2.4-3.1-2.4-6.7a8.4 8.4 0 0 1 16.8 0C24.4 16.9 22 18.2 22 20z"/><path class="bulb-base" d="M10.5 23h11M11.5 26h9M14 29h4"/><path class="bulb-filament" d="M13 20v-5l3 2 3-2v5"/></svg></span><span id="themeLabel">Modo claro</span></button><span class="pv-user"><svg class="pv-ico" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="8" r="3.6"/><path d="M5 20.5v-1a7 7 0 0 1 14 0v1"/></svg><span id="userName">Usuario</span></span><button class="logout" id="logout" type="button">Cerrar sesión</button></div></header><p id="sessionStatus" class="session-status" role="status"></p>
 <main class="preventa-app pv-anim t1-app">
 <section class="pv-hero t1-hero" aria-labelledby="t1Titulo"><h1 id="t1Titulo">Seguimiento T1</h1><div class="t1-hero-datos"><button type="button" id="t1Subir" data-escribe class="t1-boton"><svg class="t1-ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 15V4M7.5 8.5 12 4l4.5 4.5M5 19.5h14"/></svg>Subir Excel</button><p id="t1HeroDatos" class="t1-hero-fuente"></p></div></section>
 
@@ -23,7 +23,7 @@
 </section>
 
 <!-- Aviso: la espera llega hasta una fecha anterior al rango elegido (pasa en noviembre, igual que en Power BI). -->
-<div id="t1AvisoEspera" class="t1-aviso" hidden><span class="t1-aviso-icono" aria-hidden="true"><svg class="t1-ico" viewBox="0 0 24 24"><path d="M6.5 3.5h11M6.5 20.5h11M8 3.5v2.2c0 2.3 4 4.1 4 6.3 0-2.2 4-4 4-6.3V3.5M8 20.5v-2.2c0-2.3 4-4.1 4-6.3 0 2.2 4 4 4 6.3v2.2"/></svg></span><p id="t1AvisoEsperaTexto"></p><div class="t1-aviso-acciones"><button type="button" id="t1AvisoVer" class="t1-boton-sec" hidden></button><button type="button" id="t1AvisoSubir" data-escribe class="t1-boton-sec">Subir ESPERA.xlsx</button></div></div>
+<div id="t1AvisoEspera" class="t1-aviso" hidden><span class="t1-aviso-icono" aria-hidden="true"><svg class="t1-ico" viewBox="0 0 24 24"><path d="M6.5 3.5h11M6.5 20.5h11M8 3.5v2.2c0 2.3 4 4.1 4 6.3 0-2.2 4-4 4-6.3V3.5M8 20.5v-2.2c0-2.3 4-4.1 4-6.3 0 2.2 4 4 4 6.3v2.2"/></svg></span><p id="t1AvisoEsperaTexto"></p><div class="t1-aviso-acciones"><button type="button" id="t1AvisoVer" class="t1-boton-sec" hidden></button><button type="button" id="t1AvisoSubir" data-escribe class="t1-boton-sec">Subir ESPERA</button></div></div>
 
 <section class="t1-kpis t1-kpis-compactas" aria-labelledby="t1KpisTitulo">
 <h2 id="t1KpisTitulo" class="cc-oculto">Totales del periodo</h2>
@@ -36,7 +36,7 @@
 <!-- Sin datos cargados: aparece en lugar del tablero. -->
 <section id="t1Vacio" class="t1-card t1-vacio" aria-labelledby="t1VacioTitulo" hidden>
 <span class="t1-vacio-icono" aria-hidden="true"><svg viewBox="0 0 64 52"><path class="t1-vacio-lado" d="M32 24 50 15v19L32 45z"/><path class="t1-vacio-frente" d="M32 24 14 15v19l18 11z"/><path class="t1-vacio-tapa" d="M14 15 32 6l18 9-18 9z"/></svg></span>
-<h2 id="t1VacioTitulo">Aún no hay datos de Seguimiento T1</h2><p id="t1VacioTexto">Sube ATCT.xlsx y ESPERA.xlsx para ver los tiempos de atención y espera.</p>
+<h2 id="t1VacioTitulo">Aún no hay datos de Seguimiento T1</h2><p id="t1VacioTexto">Sube los Excel de ATCT y ESPERA (.xlsx, .xlsm, .xlsb o .xls) para ver los tiempos de atención y espera.</p>
 <div class="t1-vacio-acciones"><button type="button" id="t1VacioSubir" data-escribe class="t1-boton">Subir Excel</button></div>
 </section>
 
@@ -84,7 +84,7 @@
 </div>
 
 <!-- Carga de datos (botón "Subir Excel" de arriba): ATCT.xlsx y ESPERA.xlsx. El tipo se reconoce por las columnas. -->
-<input id="t1Archivo" type="file" accept=".xlsx,.xls,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" multiple hidden>
+<input id="t1Archivo" type="file" accept=".xlsx,.xlsm,.xlsb,.xls,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet,application/vnd.ms-excel.sheet.macroEnabled.12,application/vnd.ms-excel.sheet.binary.macroEnabled.12,application/vnd.ms-excel" multiple hidden>
 </main>
 <!-- Antes de guardar (t1.ts): lo que se guarda de cada CD, los CD excluidos por no ser de la app, lo que trae cada archivo por mes, lo que hay guardado y el aviso de que eso se borra. -->
 <dialog id="t1Confirmar" class="fm-lienzo fm-dialogo t1-confirmar" aria-labelledby="t1ConfirmarTitulo" aria-describedby="t1ConfirmarDetalle">
@@ -96,5 +96,5 @@
 </dialog>
 <div id="t1Tip" class="t1-tip" aria-hidden="true" hidden></div>
 <p id="t1Anuncio" class="cc-oculto" aria-live="polite"></p>
-<footer>BAVARIA · TORRE CONTROL · REGIONAL NORTE</footer>
+<footer>BAVARIA · REGIONAL NORTE</footer>
 </body></html>

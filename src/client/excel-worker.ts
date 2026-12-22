@@ -1,6 +1,7 @@
 import * as XLSX from 'xlsx';
 import { COLUMNAS_EXCEL, MAX_ARCHIVO, MAX_FILAS, MAX_FILAS_BLOQUE, normalizarFila, validarColumnas } from '../shared/excel';
 import type { FilaExcel, ValorExcel } from '../shared/excel';
+import { mensajeSheetJs } from '../shared/hoja-sheetjs';
 
 type HojaDensa = XLSX.WorkSheet & XLSX.CellObject[][];
 let filas: FilaExcel[] = [];
@@ -25,7 +26,7 @@ function escribir(hoja: XLSX.WorkSheet, plantilla = false): ArrayBuffer {
       ['Las columnas Venta aparecen dos veces porque corresponden al formato de origen.'],
       ['Se importan los valores guardados: recalcula las fórmulas y guarda el archivo antes de subirlo.'],
       ['El archivo completo será el nuevo informe. Incluye el histórico que quieras consultar.'],
-      ['Máximo 300.000 filas y 100 MB. Formatos admitidos para subir: .xlsx y .xlsb.'],
+      ['Máximo 300.000 filas y 100 MB. Formatos admitidos para subir: .xlsx, .xlsm, .xls (hasta 65.536 filas) y .xlsb.'],
     ]);
     instrucciones['!cols'] = [{ wch: 110 }];
     XLSX.utils.book_append_sheet(libro, instrucciones, 'Instrucciones');
@@ -42,10 +43,19 @@ self.addEventListener('message', (event: MessageEvent) => {
       filas = [];
       const buffer = datos as ArrayBuffer;
       if (buffer.byteLength > MAX_ARCHIVO) throw new Error('El archivo supera el máximo de 100 MB.');
+      // El .XLS que guarda SAP es texto UTF-16, no un libro: no puede traer la hoja Data (y SheetJS fallaría en inglés).
+      const inicio = new Uint8Array(buffer, 0, Math.min(2, buffer.byteLength));
+      if (inicio[0] === 0xff && inicio[1] === 0xfe) throw new Error('Este archivo es un texto exportado (por ejemplo, de SAP), no un libro de Excel con la hoja Data. Ábrelo en Excel y guárdalo como libro de Excel.');
       const libro = XLSX.read(buffer, { dense: true, sheets: 'Data', cellFormula: true, cellText: false, cellNF: false });
       const hoja = libro.Sheets.Data as HojaDensa | undefined;
       if (!hoja?.['!ref']) throw new Error('El archivo debe contener una hoja llamada Data. Descarga la plantilla.');
       const rango = XLSX.utils.decode_range(hoja['!ref']);
+      // Un .xls (Excel 97-2003) guarda hasta 65.536 filas: si la hoja llega ahí, Excel la cortó al guardarla y este archivo
+      // reemplazaría el informe completo con la parte que quedó.
+      const ole2 = new Uint8Array(buffer, 0, Math.min(4, buffer.byteLength));
+      if (ole2[0] === 0xd0 && ole2[1] === 0xcf && ole2[2] === 0x11 && ole2[3] === 0xe0 && rango.e.r >= 65_535) {
+        throw new Error('La hoja Data llega a la fila 65.536, el máximo de un .xls (Excel 97-2003): quedó cortada y faltan filas. Sube el archivo original en .xlsx, .xlsm o .xlsb.');
+      }
       if (rango.e.r > MAX_FILAS + 10000) throw new Error('La hoja contiene demasiadas filas. El máximo es 300.000 registros.');
       const cabecera = Array.from({ length: Math.max(41, rango.e.c + 1) }, (_, c) => String(hoja[0]?.[c]?.v ?? '').trim());
       while (cabecera.length > 41 && !cabecera.at(-1)) cabecera.pop();
@@ -98,6 +108,6 @@ self.addEventListener('message', (event: MessageEvent) => {
     if (resultado instanceof ArrayBuffer) self.postMessage({ id, resultado }, { transfer: [resultado] });
     else self.postMessage({ id, resultado });
   } catch (error) {
-    self.postMessage({ id, error: error instanceof Error ? error.message : 'No se pudo procesar el Excel.' });
+    self.postMessage({ id, error: error instanceof Error ? mensajeSheetJs(error) : 'No se pudo procesar el Excel.' });
   }
 });

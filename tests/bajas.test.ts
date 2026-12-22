@@ -75,3 +75,15 @@ test('dos meses se juntan sin perder nada (como en el servidor)', () => {
   assert.deepEqual(r.mensual.map(m => [m.mes, m.total]), [['2026-09', 500_000], ['2026-10', 1_130_000]]);
   assert.deepEqual(r.mapa.valores[r.mapa.cds.indexOf('Galapa')], [500_000, 800_000]);
 });
+
+test('cifras escritas como texto (.xls de texto o HTML de SAP, .csv): con el separador decimal del archivo', () => {
+  const cab = ['Ce.', 'Nombre 1', 'CMv', 'Material', 'Texto breve de material', 'Fe.contab.', 'Cantidad', 'Importe ML'];
+  const fila = (cantidad: string, importe: string, fecha: string) => ['AV76', 'CD Galapa', '965', '22269', 'AZTECA LATA 310CC X6', fecha, cantidad, importe];
+  // SAP con punto decimal y el menos al final (como los .XLS que baja la empresa).
+  const sap = leerBajas([cab, fila('6.000-', '23,254,173.60-', '26.10.2026'), fila('1,200.000-', '1,000.50-', '27.10.2026')]);
+  assert.deepEqual([sap.columnas.cantidad, sap.columnas.importe], [[-6, -1200], [-23_254_173.6, -1000.5]]);
+  assert.deepEqual([sap.desde, sap.hasta], [d('2026-10-26'), d('2026-10-27')]);
+  // Excel en español (Colombia): coma decimal y punto de miles.
+  const es = leerBajas([cab, fila('-6', '-23254173,6', '26/10/2026'), fila('-1.200', '-1.000,5', '27/10/2026')]);
+  assert.deepEqual([es.columnas.cantidad, es.columnas.importe], [[-6, -1200], [-23_254_173.6, -1000.5]]);
+});

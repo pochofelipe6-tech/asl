@@ -5,6 +5,7 @@ import type pg from 'pg';
 import { esDeTema, normalizar } from '../shared/sora.ts';
 import type { Ensenanza, Memoria, TipoEnsenanza } from '../shared/sora.ts';
 import { rutasDescargas } from './sora-descargas.ts';
+import { rutasClaude } from './sora-claude.ts';
 
 // La memoria de WALL-E (src/shared/sora.ts): lo que le enseñan los usuarios y las preguntas que no supo responder.
 // Se guarda como una fila de public.t1_hojas_manuales (id «sora:memoria»), la misma tabla de las hojas que se editan a
@@ -73,6 +74,26 @@ export function cambiarMemoria(m: Memoria, cuerpo: Record<string, unknown>, usua
   }
 }
 
+/**
+ * Cuenta una pregunta a Claude en el día (hora de Colombia), en una fila «sora:uso:aaaa-mm-dd» de la tabla de la memoria:
+ * el total y por cuenta (solo su id). Es atómico: dos preguntas a la vez no se pisan. Devuelve lo contado ya con esta.
+ */
+export async function contarUsoClaude(pool: Pick<pg.Pool, 'query'>, sub: string, ahora = new Date()): Promise<{ cuenta: number; total: number }> {
+  const dia = new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Bogota' }).format(ahora);
+  const { rows } = await pool.query(
+    `insert into public.t1_hojas_manuales (id, datos, version, usuario_id, usuario_nombre)
+       values ($1, jsonb_build_object('total', 1, 'cuentas', jsonb_build_object($2::text, 1)), 1, null, 'WALL-E')
+     on conflict (id) do update set
+       datos = jsonb_build_object(
+         'total', coalesce((public.t1_hojas_manuales.datos->>'total')::int, 0) + 1,
+         'cuentas', coalesce(public.t1_hojas_manuales.datos->'cuentas', '{}'::jsonb)
+           || jsonb_build_object($2::text, coalesce((public.t1_hojas_manuales.datos->'cuentas'->>$2::text)::int, 0) + 1)),
+       version = public.t1_hojas_manuales.version + 1, actualizado_en = now()
+     returning (datos->>'total')::int as total, (datos->'cuentas'->>$2::text)::int as cuenta`,
+    [`sora:uso:${dia}`, sub]);
+  return { cuenta: Number(rows[0]?.cuenta ?? 0), total: Number(rows[0]?.total ?? 0) };
+}
+
 /** Rutas bajo /api/sora: leer la memoria y cambiarla (cualquier usuario con sesión activa). */
 export function rutasSora(pool: pg.Pool | null, sesion: (req: Request, res: Response) => Promise<Sesion>) {
   const router = express.Router();
@@ -84,6 +105,12 @@ export function rutasSora(pool: pg.Pool | null, sesion: (req: Request, res: Resp
   });
   // La carpeta Descargas (solo con la app en el computador): para «sube los archivos del ZEXI».
   rutasDescargas(router);
+  // WALL-E con Claude (solo si hay ANTHROPIC_API_KEY): lo que el motor no entiende, con lo enseñado y los datos de la app.
+  rutasClaude(router, async () => {
+    if (!pool) return vacia();
+    const { rows } = await pool.query('select datos from public.t1_hojas_manuales where id = $1', [ID]);
+    return leer(rows[0]?.datos);
+  }, { contarUso: pool ? sub => contarUsoClaude(pool, sub) : undefined });
   const fallo = (res: Response, error: unknown) => {
     console.error('WALL-E:', (error as Error).message);
     res.status(503).json({ error: 'No pude guardar en mi memoria. Reintenta en un momento.' });

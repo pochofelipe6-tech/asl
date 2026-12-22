@@ -73,7 +73,7 @@ const horas = (v: unknown): number | null | typeof NaN => {
 function diaExcel(v: unknown): number | null {
   if (typeof v === 'number' && Number.isFinite(v) && v > 0) return Math.floor(v);
   if (v instanceof Date && !Number.isNaN(v.getTime())) return Math.floor((v.getTime() - Date.UTC(1899, 11, 30)) / 86_400_000);
-  const m = typeof v === 'string' ? /^(\d{1,2})\/(\d{1,2})\/(\d{4})/.exec(v.trim()) : null;
+  const m = typeof v === 'string' ? /^(\d{1,2})[/.-](\d{1,2})[/.-](\d{4})/.exec(v.trim()) : null;
   return m ? Math.round((Date.UTC(Number(m[3]), Number(m[2]) - 1, Number(m[1])) - Date.UTC(1899, 11, 30)) / 86_400_000) : null;
 }
 
@@ -99,7 +99,7 @@ export function leerFms(filas: readonly (readonly unknown[])[]) {
     desde = desde === null ? dia : Math.min(desde, dia);
     hasta = hasta === null ? dia : Math.max(hasta, dia);
   }
-  if (!c.fecha.length) throw new Error('La hoja de Data FMS no tiene registros.');
+  if (!c.fecha.length) throw new Error('La hoja de Data FMS no tiene registros con fecha y horas válidas.');
   return { columnas: c, filas: c.fecha.length, omitidas, desde, hasta };
 }
 

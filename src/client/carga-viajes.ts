@@ -198,7 +198,7 @@ export function pintarViajes(resumen: HTMLElement) {
   }
   if (!l) {
     avisar('');
-    barra.replaceChildren(botonSubirLibro('Subir su «4. Tránsitos» (.xlsx)'));
+    barra.replaceChildren(botonSubirLibro('Subir su «4. Tránsitos» (.xlsx o .xlsm)'));
     pestanas.replaceChildren();
     estado.textContent = aviso;
     destino.replaceChildren(crear('p', 'xl-vacia', 'Sube su archivo «4. Tránsitos Regional Norte» para ver aquí sus hojas tal cual (la app lo guarda como plantilla).'));
@@ -562,7 +562,7 @@ function formularioViaje(l: Libro, dia: Dia): HTMLElement {
 const entradaArchivo = (alElegir: (archivo: File) => void) => {
   const input = crear('input');
   input.type = 'file';
-  input.accept = '.xlsx,.xlsm,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet';
+  input.accept = '.xlsx,.xlsm,.xls,.xlsb,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet,application/vnd.ms-excel.sheet.macroEnabled.12,application/vnd.ms-excel,application/vnd.ms-excel.sheet.binary.macroEnabled.12';
   input.hidden = true;
   input.addEventListener('change', () => { const a = input.files?.[0]; if (a) alElegir(a); input.value = ''; });
   return input;
@@ -582,6 +582,8 @@ function botonSubirLibro(texto: string): HTMLElement {
 
 async function subirLibro(archivo: File) {
   try {
+    // De un .xls o un .xlsb la app no puede tomar las tablas dinámicas, segmentaciones ni colores que usa esta plantilla.
+    if (/\.(xls|xlsb)$/i.test(archivo.name)) throw new Error(`«${archivo.name}» es un Excel ${/b$/i.test(archivo.name) ? 'binario (.xlsb)' : '97-2003 (.xls)'}: de ese formato la app no puede tomar las tablas dinámicas, segmentaciones ni colores de su «4. Tránsitos». Ábrelo en Excel, guárdalo como «Libro de Excel (.xlsx)» y súbelo de nuevo.`);
     aviso = `Leyendo ${archivo.name}…`; alCambiar?.();
     const p: PlantillaLibro = await leerPlantillaLibro(archivo, archivo.name);
     if (!p.hojas.some(h => h.nombre === 'DATA')) throw new Error(`${archivo.name} no tiene la hoja DATA: no parece su «4. Tránsitos».`);

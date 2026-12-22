@@ -141,6 +141,9 @@ export class LectorHoja {
       const iv = t.indexOf('<v', finC);
       if (iv < 0 || iv > cierre) continue;
       const inicioValor = t.indexOf('>', iv) + 1;
+      // <v/>: valor vacío (así quedan las fórmulas de texto sin resultado en algunos libros). Sin esto se tomaba como
+      // valor todo lo que seguía hasta el próximo </v>, o hasta el final de la hoja.
+      if (t.charCodeAt(inicioValor - 2) === 47) { v[col] = tipo === 'str' ? '' : null; continue; }
       const crudo = t.slice(inicioValor, t.indexOf('</v>', inicioValor));
       v[col] = tipo === 's' ? this.compartidos[Number(crudo)] ?? null
         : tipo === 'str' ? desescapar(crudo)

@@ -704,7 +704,7 @@ entrada.addEventListener('change', () => {
 });
 botonAgregar.addEventListener('click', () => { if (!subiendo) entrada.click(); });
 // También se pueden arrastrar archivos a la ventana de revisión.
-const esExcel = (a: File) => /\.xls[xm]$/i.test(a.name);
+const esExcel = (a: File) => /\.(xlsx|xlsm|xlsb|xls)$/i.test(a.name);
 dialogo.addEventListener('dragover', e => { if (agregarArchivos && e.dataTransfer?.types.includes('Files')) { e.preventDefault(); dialogo.classList.add('if-soltar'); } });
 dialogo.addEventListener('dragleave', e => { if (!dialogo.contains(e.relatedTarget as Node | null)) dialogo.classList.remove('if-soltar'); });
 dialogo.addEventListener('drop', e => {

@@ -1265,7 +1265,7 @@ function cargar(): Promise<void> {
         filas = null;
         mostrarVacio(true);
         resumenTexto.dataset.tipo = '';
-        resumenTexto.textContent = 'Aún no hay datos: sube Data WIP.xlsx.';
+        resumenTexto.textContent = 'Aún no hay datos: sube el Excel de Data WIP.';
         return;
       }
       resumenTexto.textContent = `Cargando ${plural(carga.filas, 'registro', 'registros')} de WIP…`;
@@ -1323,7 +1323,7 @@ function leerEnSegundoPlano(file: File): Promise<RespuestaWorkerCargas> {
   return new Promise(resolver => {
     const trabajador = new Worker('/js/cargas-worker.js', { type: 'module' });
     trabajador.onmessage = (evento: MessageEvent<RespuestaWorkerCargas>) => { trabajador.terminate(); resolver(evento.data); };
-    trabajador.onerror = () => { trabajador.terminate(); resolver({ error: 'No se pudo leer el archivo. Verifica que sea Data WIP.xlsx y vuelve a intentar.' }); };
+    trabajador.onerror = () => { trabajador.terminate(); resolver({ error: 'No se pudo leer el archivo. Verifica que sea el Excel de Data WIP (.xlsx, .xlsm, .xlsb o .xls) y vuelve a intentar.' }); };
     trabajador.postMessage({ file, tipo: 'wip' });
   });
 }

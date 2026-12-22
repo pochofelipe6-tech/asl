@@ -1409,7 +1409,7 @@ function cargar(): Promise<void> {
         columnasFms = null;
         mostrarVacio(true);
         resumenTexto.dataset.tipo = '';
-        resumenTexto.textContent = 'Aún no hay datos: sube Data FMS.xlsx.';
+        resumenTexto.textContent = 'Aún no hay datos: sube el Excel de Data FMS.';
         ponerCambios(await cambiosPedidos);
         return;
       }

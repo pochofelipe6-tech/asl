@@ -21,6 +21,8 @@
 .so-titulo{color:var(--t1-suave);font-size:12px !important;font-weight:800;letter-spacing:.02em;text-transform:uppercase}
 .so-valor{margin:4px 0 6px !important;font-size:28px;font-weight:900;line-height:1.15;font-variant-numeric:tabular-nums;color:var(--t1-texto)}
 .so-nota{color:var(--t1-suave);font-size:12.5px}
+/* Lo que se pensó con Claude: todos los párrafos con la letra normal (no como notas). */
+.so-claude .so-nota{color:inherit;font-size:inherit}
 .so-burbuja .t1-tabla-caja{margin-top:10px;max-height:360px;overflow:auto}
 .so-burbuja .t1-tabla tfoot :is(th,td){border-top:2px solid var(--t1-borde-campo);font-weight:800}
 .so-acciones{display:flex;flex-wrap:wrap;gap:8px;margin-top:10px}

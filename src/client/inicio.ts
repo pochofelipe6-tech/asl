@@ -20,8 +20,8 @@ for (const enlace of document.querySelectorAll<HTMLAnchorElement>('.cc-menu a.cc
 // Al volver con "Atrás", el botón aparece en su lugar (la página puede venir guardada tal como se fue).
 addEventListener('pageshow', () => document.querySelectorAll('.cc-lanzar').forEach(b => b.classList.remove('cc-lanzar')));
 
-// Grupos de módulos (por ahora Service level): su botón abre la lista del grupo en el mismo lugar del menú y "Volver al
-// menú" regresa. El grupo abierto queda en la dirección (#service-level), así "Atrás" desde un módulo vuelve a él.
+// Grupos de módulos (Warehouse y Service Level): su botón abre la lista del grupo en el mismo lugar del menú y "Volver al
+// menú" regresa. El grupo abierto queda en la dirección (#warehouse, #service-level), así "Atrás" desde un módulo vuelve a él.
 const principal = porId('ccMenuPrincipal');
 const menus = [...document.querySelectorAll<HTMLElement>('.cc-menu')];
 function mostrarMenu(menu: HTMLElement, foco?: HTMLElement | null) {

@@ -123,3 +123,13 @@ test('cada Excel llena sus fechas: lo de otros días se conserva', () => {
   const otraVez = combinarColumnas(ESQUEMA_ESTIBAS, junto, junto.fecha, martes, martes.fecha) as unknown as ColumnasEstibas;
   assert.equal(otraVez.fecha.length, 29);
 });
+
+test('cantidades escritas como texto (.xls de texto o HTML de SAP, .csv): con el separador decimal del archivo', () => {
+  const cab = ['Doc.mat.', 'Material', 'Ce.', 'Destinatario', 'Cantidad', 'Fe.contab.'];
+  const fila = (material: string, cantidad: string, fecha: string) => ['6369768114', material, 'AV10', 'IBA28', cantidad, fecha];
+  const sap = leerEstibas([cab, fila('3500159', '1,620.000-', '15.12.2026'), fila('3500162', '48,600.000-', '15.12.2026'), fila('3500163', '36.000-', '15.12.2026')]);
+  assert.deepEqual(sap.columnas.cantidad, [-1620, -48600, -36]);
+  assert.equal(sap.desde, d('2026-12-15'));
+  const es = leerEstibas([cab, fila('3500159', '-1620', '15/12/2026'), fila('3500162', '-48.600', '15/12/2026'), fila('3500163', '-36', '15/12/2026')]);
+  assert.deepEqual(es.columnas.cantidad, [-1620, -48600, -36]);
+});

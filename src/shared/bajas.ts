@@ -9,6 +9,7 @@
 // - El centro SAP (AV20, AV76…) se cruza con el CD de la aplicación y, por él, con la gerencia y el OL (tabla Gerencias).
 // - Los envases retornables suelen venir con importe 0: suman unidades, no pesos.
 import { GERENCIAS, isoDeDia } from './t1.ts';
+import { numeroSap, separadorDecimal } from './numeros-sap.ts';
 
 /** Encabezado del Excel (todas las columnas que trae SAP; las que no se usan se ignoran). */
 export const COLUMNAS_BAJAS = ['Ce.', 'Nombre 1', 'CMv', 'Material', 'Texto breve de material', 'Lote', 'Alm.', 'Pos', 'Hora',
@@ -53,10 +54,12 @@ function indexador() {
   return { lista, indice(v: string) { let i = mapa.get(v); if (i === undefined) { i = lista.length; lista.push(v); mapa.set(v, i); } return i; } };
 }
 const cadena = (v: unknown) => (v === null || v === undefined ? '' : String(v).trim());
-const numero = (v: unknown): number | null => {
+/** Número de una celda. Si llega como texto (.xls de texto o HTML de SAP, .csv), con el separador decimal del archivo:
+ *  «-1.234,5», «1,234.50-», «40110». */
+const numero = (v: unknown, decimal: ',' | '.' | null = ','): number | null => {
   if (v === null || v === undefined || v === '') return null;
-  const n = typeof v === 'number' ? v : Number(String(v).replace(/\./g, '').replace(',', '.'));
-  return Number.isFinite(n) ? n : null;
+  const n = typeof v === 'number' ? v : numeroSap(String(v), decimal);
+  return n !== null && Number.isFinite(n) ? n : null;
 };
 /** Día de Excel desde un número, una fecha o un texto "dd/mm/aaaa". */
 function diaExcel(v: unknown): number | null {
@@ -84,14 +87,18 @@ export function leerBajas(filas: readonly (readonly unknown[])[]): Lectura<Colum
     centro: [], centros: centros.lista, mov: [], movs: movs.lista, material: [], materiales: materiales.lista,
     almacen: [], almacenes: almacenes.lista, ume: [], umes: umes.lista, usuario: [], usuarios: usuarios.lista, cabecera: [], cabeceras: cabeceras.lista,
   };
+  // Separador decimal de las cifras que llegan como texto (en .xlsx, .xlsm, .xlsb y .xls binario llegan como números).
+  const textos: string[] = [];
+  for (let i = 1; i < filas.length; i++) for (const j of [col.cant, col.imp]) { const v = filas[i]?.[j]; if (typeof v === 'string') textos.push(v); }
+  const decimal = textos.length ? separadorDecimal(textos) : ',';
   const omitidas: { fila: number; motivo: string }[] = [];
   let desde: number | null = null, hasta: number | null = null;
   for (let i = 1; i < filas.length; i++) {
     const r = filas[i];
     if (!r || !r.some(v => v !== null && v !== undefined && v !== '')) continue;
     const dia = diaExcel(de(r, col.fecha));
-    const cantidad = numero(de(r, col.cant));
-    const importe = numero(de(r, col.imp)) ?? 0;
+    const cantidad = numero(de(r, col.cant), decimal);
+    const importe = numero(de(r, col.imp), decimal) ?? 0;
     const ce = cadena(de(r, col.ce)), cmv = cadena(de(r, col.cmv));
     if (dia === null) { omitidas.push({ fila: i + 1, motivo: 'Fecha contable no válida' }); continue; }
     if (cantidad === null) { omitidas.push({ fila: i + 1, motivo: 'Cantidad no válida' }); continue; }

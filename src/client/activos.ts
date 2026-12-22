@@ -904,14 +904,26 @@ function pintarSubida() {
   botonGuardar.disabled = guardando;
 }
 
+/**
+ * Las hojas del archivo (.xlsx, .xlsm, .xls, .xlsb o .csv), cada una como filas. Lo que es texto (el CSV, o un .xls que
+ * en realidad es HTML o texto, como los de SAP) se lee tal cual: si no, «10/12/2026» se tomaría como 12 de octubre y
+ * «12,5» como 125. En .xlsx, .xlsm, .xls y .xlsb no cambia nada.
+ */
+function hojasDelArchivo(bytes: Uint8Array): unknown[][][] {
+  const opciones = { dense: true, cellFormula: false, cellHTML: false, raw: true };
+  // Texto UTF-16 (así guarda SAP algunos .XLS): la versión de SheetJS del navegador no lo abre sola.
+  const libro = bytes[0] === 0xff && bytes[1] === 0xfe
+    ? XLSX.read(new TextDecoder('utf-16le').decode(bytes.subarray(2)), { ...opciones, type: 'string' })
+    : XLSX.read(bytes, { ...opciones, type: 'array' });
+  return libro.SheetNames.map(n => XLSX.utils.sheet_to_json<unknown[]>(libro.Sheets[n], { header: 1, raw: true, defval: null, blankrows: false }));
+}
+
 async function abrirArchivo(archivo: File) {
   errorSubir.hidden = true;
   if (archivo.size > MAX_ARCHIVO) { avisarSubida(`El archivo pesa más de ${MAX_ARCHIVO / 1024 / 1024} MB.`); return; }
   botonSubir.disabled = true;
   try {
-    // El CSV se lee como texto: si no, «10/12/2026» se tomaría como 12 de octubre.
-    const libro = XLSX.read(await archivo.arrayBuffer(), { type: 'array', dense: true, cellFormula: false, cellHTML: false, raw: /\.csv$/i.test(archivo.name) });
-    const hojas = libro.SheetNames.map(n => XLSX.utils.sheet_to_json<unknown[]>(libro.Sheets[n], { header: 1, raw: true, defval: null, blankrows: false }));
+    const hojas = hojasDelArchivo(new Uint8Array(await archivo.arrayBuffer()));
     // Para decir qué se borra, hacen falta los conteos guardados.
     if (!registros) await cargar();
     if (!registros) { avisarSubida('No se pudieron consultar los conteos guardados, y sin ellos no se puede decir qué se borra. Pulsa Actualizar y vuelve a subir el archivo.'); return; }
@@ -920,7 +932,7 @@ async function abrirArchivo(archivo: File) {
     pintarSubida();
     dialogo.showModal();
   } catch {
-    avisarSubida('No se pudo leer el archivo. Revisa que sea un Excel (.xlsx, .xls, .xlsb) o un .csv.');
+    avisarSubida('No se pudo leer el archivo. Revisa que sea un Excel (.xlsx, .xlsm, .xls o .xlsb) o un .csv.');
   } finally {
     botonSubir.disabled = false;
   }

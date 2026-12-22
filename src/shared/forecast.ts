@@ -8,10 +8,11 @@
 // Se lee el libro completo (en flujo: FRC Día pesa ~400 MB por dentro) o solo el CuboW / la Validación exportados. Las
 // tablas dinámicas se calculan aquí con los mismos campos, filtros y orden del Excel; la página solo las dibuja.
 import type { EntradaZip } from './zip.ts';
-import { entradasZip, flujoEntrada } from './zip.ts';
+import { EXCEL_CORTADO, entradasZip, flujoEntrada } from './zip.ts';
 import { compartidos, hojasDelLibro } from './inventario-excel.ts';
 import { LectorHoja } from './hoja-xml.ts';
 import type { ValorCelda } from './hoja-xml.ts';
+import { DEMASIADO_PESADO, MAX_SHEETJS, cortadaPorXls, esTextoNoLibro, filasSheetJs, libroSheetJs, mensajeSheetJs, pesoSheetJs } from './hoja-sheetjs.ts';
 import { MESES, isoDeDia } from './t1.ts';
 import { lunesDe } from './formatos-carga.ts';
 import type { ColumnasComplemento } from './formatos-carga.ts';
@@ -209,18 +210,45 @@ async function recorrerHoja(archivo: Blob, parte: EntradaZip, textos: readonly s
   }
 }
 
+/** Una hoja que se recorre fila por fila: su tamaño (para el avance) y cómo recorrerla. */
+interface HojaLeible { tamano: number; recorrer(alFila: (fila: number, v: readonly ValorCelda[]) => boolean | void, alAvance?: (leidos: number) => void): Promise<void> }
+
 /**
  * Lee el libro «5. Forecast Diario» (FRC Día, Validación diaria y CuboW) o un archivo con solo el CuboW o la Validación
- * (se reconocen por los títulos de la primera fila). alAvance recibe qué hoja va y la parte leída (0 a 1).
+ * (se reconocen por los títulos de la primera fila). alAvance recibe qué hoja va y la parte leída (0 a 1). El .xlsx o
+ * .xlsm se lee en flujo; el .xls o .xlsb, con SheetJS (sin el orden de las tablas dinámicas: queda el ya guardado).
  */
 export async function leerArchivoForecast(archivo: Blob, alAvance?: (hoja: string, fraccion: number) => void): Promise<LecturaForecast> {
-  const partes = new Map((await entradasZip(archivo)).map(e => [e.nombre, e]));
+  const zip = await entradasZip(archivo).catch((error: Error) => { if (error.message === EXCEL_CORTADO) throw error; return null; });
+  const partes = new Map((zip ?? []).map(e => [e.nombre, e]));
   const hojas = await hojasDelLibro(archivo, partes);
-  if (!hojas.size) throw new Error('El archivo no es un Excel con hojas (.xlsx).');
-  const textos = await compartidos(archivo, partes);
+  const leibles = new Map<string, HojaLeible>();
+  if (hojas.size) {
+    const textos = await compartidos(archivo, partes);
+    for (const [n, p] of hojas) leibles.set(n, { tamano: p.tamano, recorrer: (alFila, avance) => recorrerHoja(archivo, p, textos, 40, alFila, avance) });
+  } else {
+    // .xls (Excel 97-2003, o la tabla que SAP guarda como .xls) y .xlsb (binario) no traen xl/workbook.xml.
+    if (pesoSheetJs(archivo, partes) > MAX_SHEETJS) throw new Error(`El archivo ${DEMASIADO_PESADO}`);
+    const datos = new Uint8Array(await archivo.arrayBuffer());
+    // Una tabla HTML o un texto guardado como .xls no sirve: las fechas y cifras escritas (05/01/2027, 1.234,5) no se
+    // pueden leer con seguridad y el FRC Día pasa al Inventario. Se pide el libro de Excel.
+    if (esTextoNoLibro(datos)) throw new Error('Este archivo es una página web o un texto guardado como .xls, no un libro de Excel: sus fechas y cifras no se pueden leer con seguridad. Ábrelo en Excel, guárdalo como «Libro de Excel» (.xlsx) y súbelo de nuevo.');
+    let libro: ReturnType<typeof libroSheetJs>;
+    try { libro = libroSheetJs(datos); }
+    catch (error) {
+      const m = mensajeSheetJs(error);
+      throw new Error(m !== (error as Error)?.message ? m : 'El archivo no es un Excel con hojas (.xlsx, .xlsm, .xls o .xlsb).');
+    }
+    const { Sheets } = libro;
+    // Que un FRC Día cortado por el .xls no reemplace el guardado (ni pase así al Inventario).
+    const cortada = libro.SheetNames.find(n => cortadaPorXls(datos, Sheets[n]));
+    if (cortada) throw new Error(`La hoja «${cortada}» llega a la fila 65.536, el máximo de un .xls (Excel 97-2003): quedó cortada y las filas de más se perdieron al guardarlo así. Sube el libro original en .xlsx, .xlsm o .xlsb (volver a guardar este .xls no las recupera).`);
+    for (const n of libro.SheetNames) leibles.set(normal(n), { tamano: 1, recorrer: async alFila => filasSheetJs(Sheets[n], 40, alFila) });
+  }
+  if (!leibles.size) throw new Error('El archivo no es un Excel con hojas (.xlsx, .xlsm, .xls o .xlsb).');
   const r: LecturaForecast = { hojas: [] };
   // Primero las del libro por su nombre; la tabla dinámica TD Cubo W no se lee (sale del CuboW).
-  const orden = [...hojas.entries()].filter(([n]) => n !== 'td cubo w').sort(([a], [b]) => Number(b === 'frc dia') - Number(a === 'frc dia'));
+  const orden = [...leibles.entries()].filter(([n]) => n !== 'td cubo w').sort(([a], [b]) => Number(b === 'frc dia') - Number(a === 'frc dia'));
   const total = orden.reduce((s, [, p]) => s + p.tamano, 0) || 1;
   let antes = 0;
   for (const [nombre, parte] of orden) {
@@ -232,7 +260,7 @@ export async function leerArchivoForecast(archivo: Blob, alAvance?: (hoja: strin
     const posTexto = new Map<string, number>();
     const enTextos = (t: string) => { let p = posTexto.get(t); if (p === undefined) { p = val.textos.length; val.textos.push(t); posTexto.set(t, p); } return p; };
     const cubo: FilaCubo[] = [];
-    await recorrerHoja(archivo, parte, textos, 40, (fila, v) => {
+    await parte.recorrer((fila, v) => {
       if (!tipo) {
         tipo = reconocer(v);
         // Los títulos van en la primera fila con datos; si a la fila 10 no aparecieron, la hoja no es del forecast.
@@ -288,7 +316,8 @@ export async function leerArchivoForecast(archivo: Blob, alAvance?: (hoja: strin
     else continue;
     r.hojas.push({ nombre, que: t.que, filas });
   }
-  if (r.frc) r.ordenExcel = await ordenesDelLibro(archivo, partes, hojas).catch(() => undefined);
+  // El orden de las tablas dinámicas sale de sus partes XML: un .xls o .xlsb no lo trae (y un {} borraría el guardado).
+  if (r.frc && hojas.size) r.ordenExcel = await ordenesDelLibro(archivo, partes, hojas).catch(() => undefined);
   if (!r.frc && !r.validacion && !r.cubo) {
     throw new Error('No se encontró el forecast. Sube el «5. Forecast Diario» (hojas FRC Día, Validación diaria y CuboW) o el CuboW exportado del cubo (columnas Tipo, Año, Mes, Semana, CD, SKU, hl…).');
   }

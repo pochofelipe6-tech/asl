@@ -1585,7 +1585,7 @@ function cargar(): Promise<void> {
         datos = null;
         mostrarVacio(true);
         resumenTexto.dataset.tipo = '';
-        resumenTexto.textContent = 'Aún no hay datos: sube ATCT.xlsx y ESPERA.xlsx.';
+        resumenTexto.textContent = 'Aún no hay datos: sube los Excel de ATCT y ESPERA.';
         return;
       }
       resumenTexto.textContent = `Cargando ${plural(cargas.atct.filas, 'registro', 'registros')} de ATCT${cargas.espera ? ` y ${cifra(cargas.espera.filas)} de ESPERA` : ''}…`;
