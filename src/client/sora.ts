@@ -20,7 +20,7 @@ import { GLOSARIO, PAGINAS, vistaBajas, vistaEstibas, vistaInventario, vistaOfe,
 import { prepararSubida } from './subida-sora';
 import { leerResumenes, pedirGuardado } from './sora-resumenes';
 import { LIMITES_CLAUDE, borradorLocal, contextoDeDatos, pideClaude, sinAutoria, type TurnoClaude } from '../shared/sora-claude';
-import { NOMBRE_GRUPO, estadoModulo, explicarResumenLocal, preguntaExplicarResumen, textoResumen } from '../shared/sora-explicacion';
+import { NOMBRE_GRUPO, TITULO_ANALISIS, estadoModulo, explicarResumenLocal, preguntaExplicarResumen, textoResumen } from '../shared/sora-explicacion';
 import { abrirResumen, type VentanaResumen } from './walle-resumen';
 
 const mensajes = porId('soMensajes');
@@ -459,7 +459,10 @@ function avisoResumen(r: Respuesta): Respuesta {
     sugerencias: r.sugerencias,
   };
 }
-/** Abre el resumen grande: la explicación de WALL-E enseguida y, si hay clave, la de Claude cuando llega. false: no abrió. */
+/**
+ * Abre el resumen grande con la explicación completa de WALL-E (y la dice enseguida si se pidió hablando). Si hay clave, el
+ * análisis de Claude se agrega al final cuando llega. false: no abrió.
+ */
 function abrirResumenGrande(r: Respuesta, ctx: Contexto, hablarlo: boolean): boolean {
   const detalle = r.detalleResumen;
   if (!detalle?.modulos.length) return false;
@@ -468,15 +471,14 @@ function abrirResumenGrande(r: Respuesta, ctx: Contexto, hablarlo: boolean): boo
   let ventana: VentanaResumen;
   try { ventana = abrirResumen(documentoDeAfuera(), { fecha: textoDia(ctx.hoy), detalle, explicacion: local }, { escuchar: decirTexto, callar }); }
   catch (error) { console.error(error); return false; }
-  if (sinClaude) { if (hablarlo) decirTexto(local.join(' ')); return true; }
+  if (hablarlo) decirTexto(local.join(' '));
+  if (sinClaude) return true;
   ventana.pensando(true);
   void pedirClaude({ pregunta: preguntaExplicarResumen(detalle), conversacion: [], ctx, local: { texto: textoResumen(detalle), entendida: true } })
     .catch(() => null)
     .then(c => {
       ventana.pensando(false);
-      if (!ventana.abierta()) return;
-      if (c) ventana.ponerExplicacion(c.texto);
-      if (hablarlo && !document.hidden) decirTexto((c?.texto ?? local).join(' '));
+      if (c && ventana.abierta()) ventana.ponerExplicacion([...local, TITULO_ANALISIS, ...c.texto]);
     });
   return true;
 }

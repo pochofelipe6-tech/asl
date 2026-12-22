@@ -2,16 +2,17 @@
 // Service Level. Es una ventana centrada sobre la página (si WALL-E está en el chat flotante, va en la página de afuera,
 // mismo origen), oscura y con el amarillo de la app. Arriba van las cifras de cómo va todo; después, grupo por grupo
 // (primero Warehouse y después Service Level, como el menú), los indicadores clave de cada módulo y lo que WALL-E
-// recomienda; al final, la explicación (la de WALL-E por su cuenta, y la de Claude cuando hay clave de la API) y el detalle
-// completo de cada módulo. Todo el texto se pinta con textContent; los íconos son trazos fijos de este archivo.
+// recomienda; al final, la explicación completa de WALL-E, una tarjeta por módulo con todo lo que muestra, qué significa y sus
+// consejos (y el análisis de Claude cuando hay clave de la API). Todo el texto se pinta con textContent; los íconos son
+// trazos fijos de este archivo.
 import {
-  NOMBRE_ESTADO, NOMBRE_GRUPO, cifraDeLinea, estadoModulo, gruposDe, partirCifras, recomendaciones,
-  type DetalleResumen, type EstadoModulo, type GrupoModulo, type ModuloResumen,
+  NOMBRE_ESTADO, NOMBRE_GRUPO, cifraDeLinea, enOrden, estadoModulo, gruposDe, partirCifras, recomendaciones, tipoParrafo, tituloModulo,
+  type DetalleResumen, type EstadoModulo, type GrupoModulo, type ModuloResumen, type TipoParrafo,
 } from '../shared/sora-explicacion';
 
 export interface DatosResumen { fecha: string; detalle: DetalleResumen; explicacion: string[] }
 export interface VentanaResumen {
-  /** Cambia la explicación (p. ej. por la de Claude cuando llega). */
+  /** Cambia la explicación (p. ej. con el análisis de Claude al final, cuando llega). */
   ponerExplicacion(parrafos: string[]): void;
   /** Muestra u oculta el aviso de que la explicación se está pensando con más detalle. */
   pensando(si: boolean): void;
@@ -90,9 +91,9 @@ const ESTILO = `.wr-ventana{--wr-fondo:#07080b;--wr-borde:#272a35;--wr-texto:#f5
 .wr-resto{margin-top:6px!important;color:#e3e5ea;font-size:14.5px;line-height:1.45}
 .wr-resto .wr-ico{display:inline-block;width:16px;height:16px;margin-right:5px;vertical-align:-3px;stroke-width:2.6}
 .wr-baja{color:var(--wr-ambar)}.wr-sube{color:var(--wr-verde)}
-.wr-tile ul,.wr-det ul{margin:0;padding:0;list-style:none}
-.wr-tile li,.wr-det li{position:relative;margin:0 0 8px;padding-left:18px;color:#e8eaef;font-size:14.5px;line-height:1.5}
-.wr-tile li::before,.wr-det li::before{content:'';position:absolute;left:0;top:.5em;width:8px;height:8px;border-radius:50%;background:#7d8290}
+.wr-tile ul{margin:0;padding:0;list-style:none}
+.wr-tile li{position:relative;margin:0 0 8px;padding-left:18px;color:#e8eaef;font-size:14.5px;line-height:1.5}
+.wr-tile li::before{content:'';position:absolute;left:0;top:.5em;width:8px;height:8px;border-radius:50%;background:#7d8290}
 .wr-l-alerta::before{background:var(--wr-amarillo)!important;box-shadow:0 0 8px #ffd100aa}
 .wr-l-bien::before{background:var(--wr-verde)!important;box-shadow:0 0 8px #3ddc8488}
 .wr-principal{font-weight:700}
@@ -104,44 +105,52 @@ const ESTILO = `.wr-ventana{--wr-fondo:#07080b;--wr-borde:#272a35;--wr-texto:#f5
 .wr-recos h4{display:flex;align-items:center;gap:10px;margin-bottom:14px!important;font-size:clamp(16px,1.4vw,19px);font-weight:900}
 .wr-recos h4 .wr-ico{width:24px;height:24px;color:var(--wr-amarillo);filter:drop-shadow(0 0 6px #ffd10099)}
 .wr-recos ol{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,420px),1fr));gap:12px;margin:0;padding:0;list-style:none}
-.wr-reco{display:grid;grid-template-columns:auto 1fr;gap:4px 14px;padding:14px 16px;border:1px solid #ffffff14;border-radius:16px;background:#0b0c1099}
-.wr-reco .wr-mod-ico{grid-row:span 3;width:36px;height:36px}
+.wr-reco{display:grid;grid-template-columns:auto 1fr;align-items:start;gap:0 14px;padding:14px 16px;border:1px solid #ffffff14;border-radius:16px;background:#0b0c1099}
+.wr-reco .wr-mod-ico{width:36px;height:36px}
+.wr-reco-txt{display:flex;flex-direction:column;gap:4px;min-width:0}
+.wr-reco-accion{display:flex;flex-direction:column;gap:3px}
+.wr-reco-accion+.wr-reco-accion{margin-top:8px;padding-top:8px;border-top:1px dashed #ffffff1f}
 .wr-reco-mod{color:var(--wr-amarillo);font-size:13px;font-weight:900;letter-spacing:.04em;text-transform:uppercase}
 .wr-reco-hacer{color:#fff;font-size:15px;font-weight:800;line-height:1.45}
 .wr-reco-porque{color:var(--wr-suave);font-size:13.5px;line-height:1.45}
 .wr-reco-porque .wr-num{color:#e8eaef}
-.wr-reco a{grid-column:2;justify-self:start;margin-top:4px;color:var(--wr-amarillo);font-size:13.5px;font-weight:800;text-decoration:none}
+.wr-reco a{align-self:flex-start;margin-top:6px;color:var(--wr-amarillo);font-size:13.5px;font-weight:800;text-decoration:none}
 .wr-reco a:hover{text-decoration:underline}
 .wr-ok{display:flex;align-items:center;gap:10px;color:#dfe2e8;font-size:15px}
 .wr-ok .wr-ico{color:var(--wr-verde)}
 .wr-vacio-grupo{margin-top:12px!important;color:var(--wr-suave);font-size:14px}
-.wr-dos{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.15fr);gap:22px;align-items:start;margin-top:clamp(26px,3vw,38px)}
-.wr-dos .wr-titulo-sec{margin-top:0}
-.wr-explica{position:sticky;top:0;padding:clamp(18px,2.2vw,28px);border:1px solid #2a2d38;border-left:4px solid var(--wr-amarillo);border-radius:20px;background:var(--wr-vidrio)}
-.wr-explica h3{display:flex;align-items:center;gap:10px;margin-bottom:12px!important;font-size:19px;font-weight:900}
+.wr-explica{margin-top:clamp(26px,3vw,38px);padding:clamp(18px,2.2vw,28px);border:1px solid #2a2d38;border-left:4px solid var(--wr-amarillo);border-radius:20px;background:var(--wr-vidrio)}
+.wr-explica h3{display:flex;align-items:center;gap:10px;font-size:19px;font-weight:900}
 .wr-explica h3 .wr-ico{color:var(--wr-amarillo)}
+.wr-explica-nota{margin:2px 0 6px;color:var(--wr-suave);font-size:14px}
 .wr-parrafos p{margin:0 0 9px;font-size:clamp(15px,1.15vw,16.5px);line-height:1.6;color:#e3e5ea}
-.wr-parrafos .wr-vineta{padding-left:18px;text-indent:-14px}
-.wr-parrafos .wr-encabezado{margin-top:16px;color:var(--wr-amarillo);font-weight:900;letter-spacing:.03em;text-transform:uppercase;font-size:14px}
+.wr-parrafos>.wr-vineta{padding-left:18px;text-indent:-14px}
+.wr-exp-grupo{display:flex;align-items:center;gap:12px;margin:22px 0 12px!important;color:var(--wr-amarillo)!important;font-size:14.5px!important;font-weight:900;letter-spacing:.06em;text-transform:uppercase}
+.wr-exp-grupo::after{content:'';flex:1;height:1px;background:linear-gradient(90deg,#ffd10059,transparent)}
+.wr-parrafos .wr-modulo-t{margin-top:14px;color:#fff;font-weight:900}
+.wr-exp-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,460px),1fr));gap:14px;align-items:start;margin:4px 0 16px}
+.wr-exp-mod{padding:16px 18px 6px;border:1px solid #2a2d38;border-radius:16px;background:#0b0c1099}
+.wr-exp-mod.wr-e-revisar{border-color:#ffd10059}
+.wr-exp-cab{display:flex;align-items:center;gap:12px;margin-bottom:10px}
+.wr-exp-cab h4{flex:1;min-width:0;font-size:16.5px;font-weight:900;color:#fff}
+.wr-exp-cab .wr-mod-ico{width:34px;height:34px;border-radius:10px}
+.wr-exp-cab .wr-mod-ico .wr-ico{width:19px;height:19px}
+.wr-exp-mod p{font-size:15px;line-height:1.55}
+.wr-exp-mod .wr-mide{color:var(--wr-suave);font-size:14px}
+.wr-exp-mod .wr-vineta{position:relative;padding-left:18px}
+.wr-exp-mod .wr-el-dato{color:#fff;font-weight:700}
+.wr-exp-mod .wr-que-es{color:#c3c7d0}
+.wr-exp-mod .wr-que-es .wr-num{color:#e8eaef}
+.wr-exp-mod .wr-vineta::before{content:'';position:absolute;left:0;top:.62em;width:8px;height:8px;border-radius:50%;background:#7d8290}
+.wr-parrafos .wr-consejo{margin:0 0 12px 18px;padding:8px 12px;border-left:3px solid var(--wr-amarillo);border-radius:0 10px 10px 0;background:#ffd1000f;color:#fff}
+.wr-consejo b{color:var(--wr-amarillo);font-weight:900}
 .wr-pensando{display:flex;align-items:center;gap:10px;margin:12px 0 0;color:var(--wr-suave);font-size:14px;font-weight:700}
 .wr-pensando[hidden]{display:none}
 .wr-puntos{display:inline-flex;gap:4px}.wr-puntos i{width:7px;height:7px;border-radius:50%;background:var(--wr-amarillo);animation:wr-punto 1s infinite ease-in-out}
 .wr-puntos i:nth-child(2){animation-delay:.15s}.wr-puntos i:nth-child(3){animation-delay:.3s}
 @keyframes wr-punto{0%,80%,100%{opacity:.25}40%{opacity:1}}
-.wr-detalles{display:flex;flex-direction:column;gap:10px}
-.wr-det-grupo{margin:8px 0 2px!important;color:var(--wr-amarillo);font-size:13px;font-weight:900;letter-spacing:.08em;text-transform:uppercase}
-.wr-det{border:1px solid #2a2d38;border-radius:16px;background:var(--wr-vidrio)}
-.wr-det summary{display:flex;align-items:center;gap:12px;padding:13px 18px;cursor:pointer;list-style:none;font-weight:900}
-.wr-det summary::-webkit-details-marker{display:none}
-.wr-det summary::after{content:'';width:9px;height:9px;margin-left:4px;border-right:2px solid var(--wr-suave);border-bottom:2px solid var(--wr-suave);transform:rotate(45deg) translateY(-2px);transition:transform .2s}
-.wr-det[open] summary::after{transform:rotate(-135deg) translateY(-2px)}
-.wr-det summary .wr-mod-ico{width:32px;height:32px;border-radius:10px}
-.wr-det summary .wr-mod-ico .wr-ico{width:18px;height:18px}
-.wr-det summary>span:nth-child(2){flex:1;min-width:0}
-.wr-det-cuerpo{display:flex;flex-direction:column;gap:8px;padding:0 18px 16px}
 .wr-pie{margin-top:26px!important;color:var(--wr-suave);font-size:14px}
 @media(max-width:1100px){.wr-cifras{grid-template-columns:repeat(2,minmax(0,1fr))}}
-@media(max-width:1000px){.wr-dos{grid-template-columns:1fr}.wr-explica{position:static}}
 @media(max-width:760px){.wr-ventana{width:100vw;height:100dvh;border:0;border-radius:0}.wr-foto{inset:0;opacity:.35}.wr-boton span{display:none}.wr-boton{width:48px;padding:0}.wr-titulo-sec small{display:none}.wr-arco{display:none}}
 @media(max-width:480px){.wr-cifras{grid-template-columns:1fr 1fr}.wr-cifra{grid-template-columns:1fr;gap:8px}.wr-cifra>.wr-ico{display:none}}
 @media(prefers-reduced-motion:no-preference){.wr-ventana[open]{animation:wr-entrar .45s cubic-bezier(.16,1,.3,1)}.wr-ventana[open]::backdrop{animation:wr-fondo .3s ease-out}
@@ -195,8 +204,6 @@ const MODULO_OTRO = { trazo: '<rect x="4" y="4" width="7" height="7" rx="1.5"/><
 const deModulo = (ruta: string) => MODULO[ruta.split(/[?#]/)[0]] ?? MODULO_OTRO;
 /** El adorno del fondo de cada tarjeta: barras y una línea que sube. */
 const DECO = '<g fill="currentColor"><rect x="20" y="70" width="16" height="50" rx="3"/><rect x="46" y="58" width="16" height="62" rx="3"/><rect x="72" y="76" width="16" height="44" rx="3"/><rect x="98" y="44" width="16" height="76" rx="3"/><rect x="124" y="30" width="16" height="90" rx="3"/><rect x="150" y="14" width="16" height="106" rx="3"/></g><path d="M10 62 54 40l26 14 48-30 40-14" fill="none" stroke="currentColor" stroke-width="4" stroke-linecap="round" stroke-linejoin="round"/>';
-
-const ORDEN: Record<EstadoModulo, number> = { revisar: 0, bien: 1, normal: 2 };
 
 /** Abre la ventana del resumen en "doc" (la página de afuera si WALL-E está en el chat flotante). Solo hay una a la vez. */
 export function abrirResumen(doc: Document, datos: DatosResumen, al: { escuchar: (texto: string) => void; callar: () => void }): VentanaResumen {
@@ -334,7 +341,7 @@ export function abrirResumen(doc: Document, datos: DatosResumen, al: { escuchar:
     if (!g.modulos.length) { cuerpo.append(el('p', 'wr-vacio-grupo', `Sin datos cargados todavía: ${g.sinDatos.join(', ')}.`)); continue; }
     const indicadores = el('section', 'wr-indicadores');
     indicadores.setAttribute('aria-label', `Indicadores clave de ${g.nombre}`);
-    for (const m of [...g.modulos].sort((a, b) => ORDEN[estadoModulo(a)] - ORDEN[estadoModulo(b)])) {
+    for (const m of enOrden(g.modulos)) {
       const e = estadoModulo(m);
       const tile = el('article', `wr-tile wr-t-${e}`);
       tile.style.setProperty('--i', String(k++));
@@ -385,7 +392,7 @@ export function abrirResumen(doc: Document, datos: DatosResumen, al: { escuchar:
     }
     cuerpo.append(indicadores);
 
-    // Lo que WALL-E recomienda en este grupo: qué hacer en cada módulo con algo para revisar, y por qué.
+    // Lo que WALL-E recomienda en este grupo: en cada módulo con algo para revisar, qué hacer con cada alerta y por qué.
     const recos = el('section', 'wr-recos');
     recos.style.setProperty('--i', String(k++));
     const h = el('h4');
@@ -400,10 +407,18 @@ export function abrirResumen(doc: Document, datos: DatosResumen, al: { escuchar:
       const ol = el('ol');
       for (const r of lista) {
         const li = el('li', 'wr-reco');
-        const a = el('a', undefined, `Abrir ${r.modulo} →`);
-        a.href = r.ruta;
-        a.target = '_top';
-        li.append(iconoModulo(r.ruta), el('span', 'wr-reco-mod', r.modulo), el('span', 'wr-reco-hacer', r.hacer), conCifras(el('span', 'wr-reco-porque', 'Por qué: '), `${r.porque}.`), a);
+        const txt = el('div', 'wr-reco-txt');
+        txt.append(el('span', 'wr-reco-mod', r.modulo));
+        for (const x of r.acciones) {
+          const accion = el('div', 'wr-reco-accion');
+          accion.append(el('span', 'wr-reco-hacer', x.hacer), conCifras(el('span', 'wr-reco-porque', 'Por qué: '), `${x.porque}.`));
+          txt.append(accion);
+        }
+        const abrir = el('a', undefined, `Abrir ${r.modulo} →`);
+        abrir.href = r.ruta;
+        abrir.target = '_top';
+        txt.append(abrir);
+        li.append(iconoModulo(r.ruta), txt);
         ol.append(li);
       }
       recos.append(ol);
@@ -412,7 +427,8 @@ export function abrirResumen(doc: Document, datos: DatosResumen, al: { escuchar:
     cuerpo.append(recos);
   }
 
-  // La explicación (fija a la izquierda al bajar) y el detalle completo de cada módulo, por grupo.
+  // La explicación de WALL-E, a lo ancho: grupo por grupo, una tarjeta por módulo con todo lo que muestra, qué significa
+  // cada dato y sus consejos; al final, por dónde empezar (y el análisis de Claude cuando llega).
   const explica = el('section', 'wr-explica');
   explica.setAttribute('aria-live', 'polite');
   const parrafos = el('div', 'wr-parrafos');
@@ -423,40 +439,50 @@ export function abrirResumen(doc: Document, datos: DatosResumen, al: { escuchar:
   aviso.hidden = true;
   const hExplica = el('h3');
   hExplica.append(svg(I.explica), 'Lo que te explico');
-  explica.append(hExplica, parrafos, aviso);
+  explica.append(hExplica, el('p', 'wr-explica-nota', 'Módulo por módulo: qué mide, qué significa cada dato y qué hacer.'), parrafos, aviso);
+  const porTitulo = new Map(modulos.map(m => [tituloModulo(m), m]));
+  const CLASE: Partial<Record<TipoParrafo, string>> = { vineta: 'wr-vineta', mide: 'wr-mide', modulo: 'wr-modulo-t' };
   let explicacion: string[] = [];
   const ponerExplicacion = (lista: string[]) => {
     explicacion = lista;
-    parrafos.replaceChildren(...lista.map(t => conCifras(
-      el('p', t.startsWith('• ') ? 'wr-vineta' : /:$/.test(t.trim()) && t.length < 60 ? 'wr-encabezado' : undefined), t)));
+    parrafos.replaceChildren();
+    let rejilla: HTMLElement | null = null, tarjeta: HTMLElement | null = null, modulo: ModuloResumen | null = null;
+    for (const t of lista.map(x => x.trim())) {
+      const tipo = tipoParrafo(t);
+      if (tipo === 'grupo') { rejilla = tarjeta = modulo = null; parrafos.append(el('p', 'wr-exp-grupo', t.replace(/:$/, ''))); continue; }
+      const m = tipo === 'modulo' ? porTitulo.get(t) : undefined;
+      if (m) {
+        const e = estadoModulo(m);
+        modulo = m;
+        rejilla ??= parrafos.appendChild(el('div', 'wr-exp-grid'));
+        tarjeta = rejilla.appendChild(el('article', `wr-exp-mod wr-e-${e}`));
+        const cab = el('div', 'wr-exp-cab');
+        cab.append(iconoModulo(m.ruta), el('h4', undefined, m.modulo), pill(e));
+        tarjeta.append(cab);
+        continue;
+      }
+      // Un texto suelto (o un título que no es de un módulo) cierra la tarjeta.
+      if (tipo === 'texto' || tipo === 'modulo') rejilla = tarjeta = modulo = null;
+      const destino = tarjeta ?? parrafos;
+      if (tipo === 'consejo') {
+        const p = el('p', 'wr-consejo');
+        p.append(el('b', undefined, 'Consejo: '));
+        destino.append(conCifras(p, t.slice('Consejo:'.length).trim()));
+      } else if (tipo === 'vineta' && modulo) {
+        // Dentro de la tarjeta: el dato en blanco y lo que significa más suave; el punto lleva el color de la línea (amarillo
+        // si es para revisar, verde si va bien).
+        const texto = t.slice(2);
+        const dato = modulo.lineas.map(x => ({ l: x, sin: x.texto.replace(/[.:;\s]+$/, '') })).find(x => texto.startsWith(x.sin));
+        const p = el('p', ['wr-vineta', dato?.l.nivel === 'alerta' ? 'wr-l-alerta' : dato?.l.nivel === 'bien' ? 'wr-l-bien' : ''].filter(Boolean).join(' '));
+        const corte = dato ? dato.sin.length + 1 : texto.length;
+        p.append(conCifras(el('span', 'wr-el-dato'), texto.slice(0, corte)));
+        if (corte < texto.length) p.append(conCifras(el('span', 'wr-que-es'), texto.slice(corte)));
+        destino.append(p);
+      } else destino.append(conCifras(el('p', CLASE[tipo]), t));
+    }
   };
   ponerExplicacion(datos.explicacion);
-
-  const detalles = el('div', 'wr-detalles');
-  for (const g of grupos) {
-    if (!g.modulos.length) continue;
-    if (grupos.length > 1) detalles.append(el('p', 'wr-det-grupo', g.nombre));
-    for (const m of [...g.modulos].sort((a, b) => ORDEN[estadoModulo(a)] - ORDEN[estadoModulo(b)])) {
-      const e = estadoModulo(m);
-      const det = el('details', 'wr-det');
-      det.open = e === 'revisar';
-      const resumen = el('summary');
-      resumen.append(iconoModulo(m.ruta), el('span', undefined, m.modulo), pill(e));
-      const contenido = el('div', 'wr-det-cuerpo');
-      const ul = el('ul');
-      for (const l of m.lineas) ul.append(conCifras(el('li', claseLinea(l)), l.texto));
-      contenido.append(ul, enlace(m));
-      det.append(resumen, contenido);
-      detalles.append(det);
-    }
-  }
-  const izquierda = el('div');
-  izquierda.append(explica);
-  const derecha = el('div');
-  derecha.append(titulo(I.barras, 'Detalle por módulo', 'todas las líneas de cada uno'), detalles);
-  const dos = el('div', 'wr-dos');
-  dos.append(izquierda, derecha);
-  cuerpo.append(dos);
+  cuerpo.append(explica);
   if (sinDatos.length) { pie = el('p', 'wr-pie', `Sin datos cargados todavía: ${sinDatos.join(', ')}.`); cuerpo.append(pie); }
   marco.append(cabeza, cuerpo);
   v.append(marco);
