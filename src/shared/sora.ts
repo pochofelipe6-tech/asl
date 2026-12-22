@@ -1294,7 +1294,8 @@ function resumenDeModulo(r: ResumenModulo): Respuesta {
  * Resumen general de toda la app: una fila por módulo con lo principal de sus últimos datos y lo que hay que revisar
  * (las alertas del seguimiento de cada módulo y lo que WALL-E notó fuera de lo normal), y primero lo más urgente.
  */
-function resumenGeneral(ctx: Contexto): Respuesta {
+/** grande: trae además el detalle para abrir el resumen en grande (src/client/walle-resumen.ts). */
+function resumenGeneral(ctx: Contexto, grande = true): Respuesta {
   const modulos: { modulo: string; ruta: string; lineas: Linea[] }[] = [];
   for (const v of ctx.vistas) {
     let lineas: Linea[] = [];
@@ -1320,7 +1321,8 @@ function resumenGeneral(ctx: Contexto): Respuesta {
     ...(sinDatos.length ? [`Sin datos cargados todavía: ${sinDatos.join(', ')}.`] : []),
   ];
   return {
-    titulo: 'Resumen general de la operación', texto, voz: ['Resumen general', ...texto].join('. '), resumen: true, detalleResumen: { modulos, sinDatos },
+    titulo: 'Resumen general de la operación', texto, voz: ['Resumen general', ...texto].join('. '), resumen: true,
+    ...(grande ? { detalleResumen: { modulos, sinDatos } } : {}),
     tabla: { columnas: ['Módulo', 'Lo principal', 'Estado'], numericas: [false, false, false], filas: modulos.map(m => [m.modulo, corto(m.lineas), estadoLineas(m.lineas)]) },
     sugerencias: ['¿Algo raro?', 'Resumen de inventario', '¿Qué aprendiste?', '¿Qué CD tiene más ocupación?'],
   };
@@ -1505,7 +1507,10 @@ export function responder(mensaje: string, ctx: Contexto): Respuesta {
     const vista = vistaNombrada();
     if (vista) return seguimiento(ctx, vista);
     const otro = (ctx.resumenes ?? []).find(r => r.claves.some(k => ` ${n} `.includes(` ${normalizar(k)} `)));
-    return otro ? resumenDeModulo(otro) : resumenGeneral(ctx);
+    // Solo cuando piden el resumen de la operación («dame un resumen», «¿cómo va la operación?») se abre en grande; las
+    // alertas, novedades o «qué debo revisar» van en el chat.
+    const grande = /\b(resumen|resumeme|resume|panorama general|vision general|como vamos|como va la operacion|como esta la operacion|como van las operaciones|como estamos|estado de la operacion)\b/.test(n);
+    return otro ? resumenDeModulo(otro) : resumenGeneral(ctx, grande);
   }
 
   // Respuestas enseñadas que se parecen mucho a la pregunta.

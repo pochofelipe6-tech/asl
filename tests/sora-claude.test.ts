@@ -323,3 +323,26 @@ test('las muletillas («regálame», «pásame», «me das») no mandan a Claude
     assert.equal(pideClaude(p, r), false, p);
   }
 });
+
+test('la ventana del resumen saca la cifra principal de cada línea y solo se abre con el resumen de la operación', async () => {
+  const { cifraDeLinea, partirCifras } = await import('../src/shared/sora-explicacion.ts');
+  assert.deepEqual(cifraDeLinea('Inventario regional (sin plantas) del 22/12/2026: 26.595,2 HL (+3,1 % vs. el día anterior).'),
+    { etiqueta: 'Inventario regional (sin plantas)', cifra: '26.595,2', unidad: 'HL', resto: '(+3,1 % vs. el día anterior)', fecha: '22/12/2026' });
+  assert.deepEqual(cifraDeLinea('Diciembre 2026 (hasta el 22/12/2026): $12,5 M netos en 345 movimientos.'),
+    { etiqueta: 'Diciembre 2026', cifra: '$12,5', unidad: 'M', resto: 'netos en 345 movimientos', fecha: '22/12/2026' });
+  assert.deepEqual(cifraDeLinea('Hoy: 12 solicitudes de material, 345 unidades.'), { etiqueta: 'Hoy', cifra: '12', unidad: 'solicitudes', resto: 'de material, 345 unidades', fecha: '' });
+  assert.equal(cifraDeLinea('Conteo del 22/12/2026: 10 de 16 CD.')?.unidad, '');
+  assert.equal(cifraDeLinea('Forecast subido el 21/12/2026, con pronóstico hasta el 28/12/2026.'), null);
+  assert.equal(cifraDeLinea('Último archivo: «Activos 22.xlsx», subido el 22/12/2026 (1.234 filas).'), null);
+  // Se resaltan las cifras, no las fechas, horas ni códigos de CD.
+  const cifras = (t: string) => partirCifras(t).filter(p => p.cifra).map(p => p.texto);
+  assert.deepEqual(cifras('CD por debajo de 99 %: AV03 97,5 %, Corozal 98 %; el 22/12/2026 a las 1:30 h.'), ['99 %', '97,5 %', '98 %']);
+  assert.deepEqual(cifras('Bajas: −$1,2 M y $3.400 en 14 movimientos (+2,5 pts).'), ['−$1,2 M', '$3.400', '14', '+2,5 pts']);
+  assert.equal(partirCifras('a 1 b').map(p => p.texto).join(''), 'a 1 b');
+  // Abre en grande solo con el resumen de la operación; las alertas y «qué debo revisar» siguen en el chat.
+  for (const p of ['dame un resumen de la operación', 'resumen general', '¿cómo va la operación?', 'regálame un resumen']) assert.ok(responder(p, ctx()).detalleResumen, p);
+  for (const p of ['¿qué alertas hay?', '¿qué debo revisar?', 'novedades']) {
+    const r = responder(p, ctx());
+    assert.ok(r.resumen && !r.detalleResumen && r.tabla, p);
+  }
+});

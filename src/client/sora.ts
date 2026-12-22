@@ -20,7 +20,7 @@ import { GLOSARIO, PAGINAS, vistaBajas, vistaEstibas, vistaInventario, vistaOfe,
 import { prepararSubida } from './subida-sora';
 import { leerResumenes, pedirGuardado } from './sora-resumenes';
 import { LIMITES_CLAUDE, borradorLocal, contextoDeDatos, pideClaude, sinAutoria, type TurnoClaude } from '../shared/sora-claude';
-import { PREGUNTA_EXPLICAR_RESUMEN, explicarResumenLocal, textoResumen } from '../shared/sora-explicacion';
+import { PREGUNTA_EXPLICAR_RESUMEN, estadoModulo, explicarResumenLocal, textoResumen } from '../shared/sora-explicacion';
 import { abrirResumen, type VentanaResumen } from './walle-resumen';
 
 const mensajes = porId('soMensajes');
@@ -448,16 +448,26 @@ async function pensarConClaude(pregunta: string, charla: readonly Guardado[], lo
 function documentoDeAfuera(): Document {
   try { return enBurbuja && window.top && window.top !== window ? window.top.document : document; } catch { return document; }
 }
-/** Abre el resumen grande: la explicación de WALL-E enseguida y, si hay clave, la de Claude cuando llega. */
-function abrirResumenGrande(r: Respuesta, ctx: Contexto, hablarlo: boolean) {
+/** Lo que queda en el chat cuando el resumen general se abrió en grande. */
+function avisoResumen(r: Respuesta): Respuesta {
+  const d = r.detalleResumen!;
+  const revisar = d.modulos.filter(m => estadoModulo(m) === 'revisar').length;
+  return {
+    titulo: 'Resumen de la operación',
+    texto: [`Te lo abrí en grande: ${d.modulos.length === 1 ? '1 módulo' : `${d.modulos.length} módulos`} con sus indicadores, ${revisar ? `${revisar === 1 ? '1 tiene' : `${revisar} tienen`} algo para revisar` : 'nada urgente para revisar'} y la explicación de todo.`],
+    sugerencias: r.sugerencias,
+  };
+}
+/** Abre el resumen grande: la explicación de WALL-E enseguida y, si hay clave, la de Claude cuando llega. false: no abrió. */
+function abrirResumenGrande(r: Respuesta, ctx: Contexto, hablarlo: boolean): boolean {
   const detalle = r.detalleResumen;
-  if (!detalle?.modulos.length) return;
+  if (!detalle?.modulos.length) return false;
   const local = explicarResumenLocal(detalle);
   const decirTexto = (texto: string) => { void hablar({ texto: [texto], voz: texto.replace(/•\s*/g, '') }); };
   let ventana: VentanaResumen;
   try { ventana = abrirResumen(documentoDeAfuera(), { fecha: textoDia(ctx.hoy), detalle, explicacion: local }, { escuchar: decirTexto, callar }); }
-  catch (error) { console.error(error); return; }
-  if (sinClaude) { if (hablarlo) decirTexto(local.join(' ')); return; }
+  catch (error) { console.error(error); return false; }
+  if (sinClaude) { if (hablarlo) decirTexto(local.join(' ')); return true; }
   ventana.pensando(true);
   void pedirClaude({ pregunta: PREGUNTA_EXPLICAR_RESUMEN, conversacion: [], ctx, local: { texto: textoResumen(detalle), entendida: true } })
     .catch(() => null)
@@ -467,6 +477,7 @@ function abrirResumenGrande(r: Respuesta, ctx: Contexto, hablarlo: boolean) {
       if (c) ventana.ponerExplicacion(c.texto);
       if (hablarlo && !document.hidden) decirTexto((c?.texto ?? local).join(' '));
     });
+  return true;
 }
 
 /** En el chat flotante: si la página de afuera ya lo cerró (la respuesta de Claude puede tardar), no habla. */
@@ -583,22 +594,22 @@ async function preguntar(texto: string) {
     }
     espera.remove();
     previa = r.consulta ?? previa;
-    const art = decir(r, r.ensenanza || r.olvidar ? 'so-aprendio' : deClaude ? 'so-claude' : '');
     // La voz se decide con el estado de este momento (la respuesta pudo tardar): ni con el chat cerrado, ni con la pestaña
     // oculta, ni con el micrófono escuchando.
     const hablarYa = (porVoz || leerEnVoz) && !chatCerrado() && !document.hidden && !escuchando;
-    // El resumen general se abre además a pantalla completa, con su explicación (y es esa la que se dice en voz alta).
-    const resumenGrande = !!(r.resumen && r.detalleResumen?.modulos.length);
+    // El resumen general se abre en grande, con los indicadores y la explicación (que es la que se dice en voz alta); en el
+    // chat queda solo un aviso corto con el botón para volver a abrirlo. Si la ventana no abre, va el resumen en el chat.
+    const resumenGrande = !!(r.resumen && r.detalleResumen?.modulos.length) && abrirResumenGrande(r, ctx, hablarYa);
+    const art = decir(resumenGrande ? avisoResumen(r) : r, r.ensenanza || r.olvidar ? 'so-aprendio' : deClaude ? 'so-claude' : '');
     const dicho = hablarYa && !resumenGrande ? hablar(r) : Promise.resolve();
     if (resumenGrande) {
       const respuesta = r;
-      const boton = crear('button', 't1-boton-sec', 'Ver el resumen en pantalla completa');
+      const boton = crear('button', 't1-boton-sec', 'Abrir el resumen otra vez');
       boton.type = 'button';
       boton.addEventListener('click', () => abrirResumenGrande(respuesta, ctx, false));
       const burbuja = art.querySelector('.so-burbuja')!;
       const acciones = burbuja.querySelector('.so-acciones') ?? burbuja.appendChild(crear('div', 'so-acciones'));
-      acciones.append(boton);
-      abrirResumenGrande(r, ctx, hablarYa);
+      acciones.prepend(boton);
     }
     if (r.ir) {
       // Que alcance a decir «Te llevo a…» (sin esperar más de 2 segundos).

@@ -8,7 +8,7 @@ import cookieParser from "cookie-parser";
 import rateLimit2 from "express-rate-limit";
 import jwt from "jsonwebtoken";
 import pg from "pg";
-import XLSX from "xlsx";
+import XLSX2 from "xlsx";
 
 // src/server/excel.ts
 import express from "express";
@@ -194,7 +194,7 @@ function rutasExcel(pool, sesion, alImportar) {
   });
   router.post("/importaciones", async (req, res) => {
     const { archivo, filas, columnas } = req.body ?? {};
-    if (typeof archivo !== "string" || archivo.length > 180 || !/\.(xlsx|xlsb)$/i.test(archivo) || /[\/\\\x00-\x1f]/.test(archivo)) throw new ErrorCarga(400, "Selecciona un archivo .xlsx o .xlsb v\xE1lido.");
+    if (typeof archivo !== "string" || archivo.length > 180 || !/\.(xlsx|xlsm|xlsb|xls)$/i.test(archivo) || /[\/\\\x00-\x1f]/.test(archivo)) throw new ErrorCarga(400, "Selecciona un archivo de Excel (.xlsx, .xlsm, .xls o .xlsb) v\xE1lido.");
     if (!Number.isSafeInteger(filas) || filas < 1 || filas > MAX_FILAS) throw new ErrorCarga(400, `El archivo debe contener entre 1 y ${MAX_FILAS} filas.`);
     try {
       validarColumnas(columnas);
@@ -1180,7 +1180,8 @@ var VACIAS = new Set(palabras(`de del la las el los en y o a al que cual cuales 
   mayor menor top primeros primeras ultimos ultimas dia fecha semana mes ano entre desde hasta cada respecto segun donde cuando quien
   please gracias ok okey bueno entonces tambien igual misma mismo aqui alla facturaron facturo facturamos facturado facturada
   salieron salio llegaron llego registraron registro dieron dio queda quedan quedo lleva llevamos llevan vamos ha han habia
-  hubieron tuvieron tenian cerramos cerro manejamos maneja manejan muestran mirar revisar consultar dimelo porfis plis urgente rapido`));
+  hubieron tuvieron tenian cerramos cerro manejamos maneja manejan muestran mirar revisar consultar dimelo porfis plis urgente rapido
+  regalame regalanos pasame pasanos pasas das mandame mandanos enviame cuentame`.replace(/\s+/g, " ")));
 var formatoFecha = new Intl.DateTimeFormat("es-CO", { day: "2-digit", month: "2-digit", year: "numeric", timeZone: "UTC" });
 function esDeTema(e, tema) {
   const t = normalizar(tema).replace(/^(el|la|los|las|lo) /, "");
@@ -1361,7 +1362,8 @@ var PAGINAS = [
   { nombre: "Bajas", ruta: "/bajas", claves: ["bajas", "baja"], filtros: ["cd", "motivo"], fechas: true },
   { nombre: "Control de estibas", ruta: "/estibas", claves: ["estibas", "control estibas", "control de estibas", "z45", "facturacion de estibas"], filtros: ["cd", "planta"], fechas: true },
   { nombre: "Solicitudes de material", ruta: "/solicitudes", claves: ["solicitudes", "solicitudes de material", "solicitud de material", "pedidos de material"] },
-  { nombre: "Service level", ruta: "/modulos#service-level", claves: ["service level", "nivel de servicio"] },
+  { nombre: "Warehouse", ruta: "/modulos#warehouse", claves: ["warehouse", "almacen", "modulos de almacen", "bodega"] },
+  { nombre: "Service Level", ruta: "/modulos#service-level", claves: ["service level", "nivel de servicio"] },
   { nombre: "\xCDndice de frescura", ruta: "/panel", claves: ["indice de frescura", "frescura", "panel de frescura", "panel"] },
   { nombre: "Preventas", ruta: "/preventas", claves: ["preventas", "preventa", "preventa por canal"] },
   {
@@ -1383,6 +1385,7 @@ var PAGINAS = [
 
 // src/shared/sora-claude.ts
 var LIMITES_CLAUDE = { pregunta: 600, turnos: 8, turno: 1500, contexto: 4e4, borrador: 6e3, aqui: 120, hoy: 60 };
+var sinAutoria = (t) => t.replace(/\s*\(?Me lo enseñó .+? el \d{1,2}\/\d{1,2}\/\d{2,4}\.?\)?/g, "").trim();
 var sinJefa = (t) => t.replace(/\bde (?:la|su|tu|mi|nuestra) jefa\b/gi, "del Excel").replace(/\ba (?:la|su|tu|mi|nuestra) jefa\b/gi, "al Excel").replace(/\b(?:la|una|su|tu|mi|nuestra) jefa\b/gi, "el Excel").replace(/\bjefas?\b/gi, "el Excel");
 function parrafosClaude(t) {
   return sinJefa(t).replace(/\r/g, "").split("\n").map((x) => x.replace(/^\s*#{1,6}\s*/, "").replace(/^\s*(?:[-*+]|\d+[.)])\s+/, "\u2022 ").replace(/\*\*|__|`/g, "").replace(new RegExp("\\p{Extended_Pictographic}\\uFE0F?", "gu"), "").replace(/[ \t]+/g, " ").trim()).filter((x) => x && !/^[-—_=•]+$/.test(x));
@@ -1391,7 +1394,9 @@ function parrafosClaude(t) {
 // src/server/sora-claude.ts
 var MODELO_CLAUDE = "claude-opus-5-5";
 var MAX_TOKENS = 4096;
-var PLAZO_MS = 28e3;
+var PLAZO_MS = 32e3;
+var MINIMO_MS = 5e3;
+var ESPERA_MEMORIA_MS = 3e3;
 var PAUSA_MS = 10 * 6e4;
 var MAX_ENSENANZAS = 2e4;
 var REGLAS = [
@@ -1440,7 +1445,7 @@ function leerPedido(cuerpo) {
   const conversacion = [];
   for (const t of lista) {
     const { rol, texto: dicho } = t ?? {};
-    const limpio = texto(dicho);
+    const limpio = sinAutoria(texto(dicho));
     if (rol !== "usuario" && rol !== "walle" || !limpio || limpio.length > LIMITES_CLAUDE.turno) return "La conversaci\xF3n no es v\xE1lida.";
     conversacion.push({ rol, texto: limpio });
   }
@@ -1450,7 +1455,7 @@ function leerPedido(cuerpo) {
     contexto,
     hoy,
     aqui,
-    local: { texto: texto(local.texto).slice(0, LIMITES_CLAUDE.borrador), entendida: local.entendida === true }
+    local: { texto: sinAutoria(texto(local.texto)).slice(0, LIMITES_CLAUDE.borrador), entendida: local.entendida === true }
   };
 }
 function armarMensajes(p) {
@@ -1477,10 +1482,12 @@ function crearWalleClaude(opciones = {}) {
   let cliente = null, pausaHasta = 0;
   const conClave = () => Boolean(process.env.ANTHROPIC_API_KEY?.trim());
   const activo = () => conClave() && Date.now() >= pausaHasta;
-  async function preguntar(p, ensenanzas) {
+  async function preguntar(p, ensenanzas, limite = {}) {
     if (!conClave()) return { ok: false, codigo: "SIN_CLAVE" };
     if (Date.now() < pausaHasta) return { ok: false, codigo: "NO_DISPONIBLE" };
-    const senal = AbortSignal.timeout(plazo);
+    const resta = Math.min(plazo, (limite.hasta ?? Date.now() + plazo) - Date.now());
+    if (resta < Math.min(MINIMO_MS, plazo)) return { ok: false, codigo: "TIEMPO" };
+    const senal = limite.corte ? AbortSignal.any([AbortSignal.timeout(resta), limite.corte]) : AbortSignal.timeout(resta);
     try {
       cliente ??= opciones.cliente?.() ?? new Anthropic({ timeout: plazo, maxRetries: 1 });
       const r = await cliente.beta.messages.create({
@@ -1497,7 +1504,7 @@ ${ensenanzas || "(ninguna)"}`, cache_control: { type: "ephemeral" } },
 ${p.contexto || "(no hay datos cargados)"}`, cache_control: { type: "ephemeral" } }
         ],
         messages: armarMensajes(p)
-      }, { signal: senal, timeout: plazo });
+      }, { signal: senal, timeout: resta });
       const u = r.usage;
       console.info("WALL-E (Claude):", JSON.stringify({
         id: r.id,
@@ -1523,7 +1530,7 @@ ${p.contexto || "(no hay datos cargados)"}`, cache_control: { type: "ephemeral" 
       }
       const status = error instanceof Anthropic.APIError ? error.status : void 0;
       console.error("WALL-E (Claude):", status ?? "", error.message);
-      if (error instanceof Anthropic.AuthenticationError || error instanceof Anthropic.PermissionDeniedError || error instanceof Anthropic.NotFoundError || error instanceof Anthropic.EnforcedSpendLimitReachedError || status === 402) {
+      if (error instanceof Anthropic.AuthenticationError || error instanceof Anthropic.PermissionDeniedError || error instanceof Anthropic.NotFoundError || error instanceof Anthropic.EnforcedSpendLimitReachedError || error instanceof Anthropic.ContractSpendLimitReachedError || error instanceof Anthropic.LinkedOrganizationSpendLimitReachedError || status === 402) {
         pausaHasta = Date.now() + PAUSA_MS;
         return { ok: false, codigo: "NO_DISPONIBLE" };
       }
@@ -1532,6 +1539,10 @@ ${p.contexto || "(no hay datos cargados)"}`, cache_control: { type: "ephemeral" 
   }
   return { activo, preguntar };
 }
+var tope = (nombre, porDefecto) => {
+  const n = Number(process.env[nombre]);
+  return Number.isFinite(n) && n > 0 ? n : porDefecto;
+};
 function rutasClaude(router, leerMemoria, opciones = {}) {
   const walle = crearWalleClaude(opciones);
   const limite = rateLimit({
@@ -1548,6 +1559,11 @@ function rutasClaude(router, leerMemoria, opciones = {}) {
     res.json({ activo: walle.activo() });
   });
   router.post("/claude", limite, async (req, res) => {
+    const hasta = Date.now() + PLAZO_MS;
+    const corte = new AbortController();
+    res.on("close", () => {
+      if (!res.writableEnded) corte.abort();
+    });
     if (req.get("sec-fetch-site") === "cross-site") {
       res.status(403).json({ ok: false, error: "Abre la aplicaci\xF3n para hablar con WALL-E." });
       return;
@@ -1557,13 +1573,29 @@ function rutasClaude(router, leerMemoria, opciones = {}) {
       res.status(400).json({ ok: false, error: pedido });
       return;
     }
+    if (!walle.activo()) {
+      res.json(await walle.preguntar(pedido, ""));
+      return;
+    }
+    if (opciones.contarUso) {
+      try {
+        const uso = await opciones.contarUso(String(res.locals.sesion.sub ?? ""));
+        if (uso.cuenta > tope("WALLE_TOPE_PERSONA_DIA", 60) || uso.total > tope("WALLE_TOPE_DIA", 400)) {
+          res.json({ ok: false, codigo: "LIMITE_DIA" });
+          return;
+        }
+      } catch (error) {
+        console.error("WALL-E (Claude): no pude contar el uso del d\xEDa:", error.message);
+      }
+    }
     let ensenanzas = "";
     try {
-      ensenanzas = textoEnsenanzas(await leerMemoria());
+      const memoria = await Promise.race([leerMemoria(), new Promise((r) => setTimeout(() => r(null), ESPERA_MEMORIA_MS))]);
+      if (memoria) ensenanzas = textoEnsenanzas(memoria);
     } catch (error) {
       console.error("WALL-E (Claude): no pude leer la memoria:", error.message);
     }
-    res.json(await walle.preguntar(pedido, ensenanzas));
+    res.json(await walle.preguntar(pedido, ensenanzas, { hasta, corte: corte.signal }));
   });
 }
 
@@ -1623,6 +1655,22 @@ function cambiarMemoria(m, cuerpo, usuario, ahora = /* @__PURE__ */ new Date()) 
       return "No s\xE9 qu\xE9 cambio es ese.";
   }
 }
+async function contarUsoClaude(pool, sub, ahora = /* @__PURE__ */ new Date()) {
+  const dia = new Intl.DateTimeFormat("en-CA", { timeZone: "America/Bogota" }).format(ahora);
+  const { rows } = await pool.query(
+    `insert into public.t1_hojas_manuales (id, datos, version, usuario_id, usuario_nombre)
+       values ($1, jsonb_build_object('total', 1, 'cuentas', jsonb_build_object($2::text, 1)), 1, null, 'WALL-E')
+     on conflict (id) do update set
+       datos = jsonb_build_object(
+         'total', coalesce((public.t1_hojas_manuales.datos->>'total')::int, 0) + 1,
+         'cuentas', coalesce(public.t1_hojas_manuales.datos->'cuentas', '{}'::jsonb)
+           || jsonb_build_object($2::text, coalesce((public.t1_hojas_manuales.datos->'cuentas'->>$2::text)::int, 0) + 1)),
+       version = public.t1_hojas_manuales.version + 1, actualizado_en = now()
+     returning (datos->>'total')::int as total, (datos->'cuentas'->>$2::text)::int as cuenta`,
+    [`sora:uso:${dia}`, sub]
+  );
+  return { cuenta: Number(rows[0]?.cuenta ?? 0), total: Number(rows[0]?.total ?? 0) };
+}
 function rutasSora(pool, sesion) {
   const router = express5.Router();
   router.use(async (req, res, next) => {
@@ -1639,7 +1687,7 @@ function rutasSora(pool, sesion) {
     if (!pool) return vacia();
     const { rows } = await pool.query("select datos from public.t1_hojas_manuales where id = $1", [ID]);
     return leer(rows[0]?.datos);
-  });
+  }, { contarUso: pool ? (sub) => contarUsoClaude(pool, sub) : void 0 });
   const fallo = (res, error) => {
     console.error("WALL-E:", error.message);
     res.status(503).json({ error: "No pude guardar en mi memoria. Reintenta en un momento." });
@@ -2483,6 +2531,10 @@ function validarColumnasTablas(datos) {
   }
   return null;
 }
+
+// src/shared/hoja-sheetjs.ts
+import * as XLSX from "xlsx";
+var MAX_SHEETJS = 15 * 1024 * 1024;
 
 // src/shared/base-datos.ts
 var MAX_FILAS_BASE_DATOS = 2e5;
@@ -3514,7 +3566,7 @@ app.get("/api/frescura/indice.json", async (req, res) => {
       return;
     }
     const sheets = resultado.rows.map((hoja) => {
-      const rango = XLSX.utils.decode_range(hoja.rango_excel || "A1:A1");
+      const rango = XLSX2.utils.decode_range(hoja.rango_excel || "A1:A1");
       return {
         id: hoja.id,
         name: hoja.nombre,
