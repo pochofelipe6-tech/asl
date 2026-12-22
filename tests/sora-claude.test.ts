@@ -223,7 +223,7 @@ test('cada persona tiene un tope de preguntas (cuida el gasto)', async () => {
 });
 
 test('el resumen general trae el detalle para la pantalla completa y WALL-E lo explica por su cuenta', async () => {
-  const { explicarResumenLocal, textoResumen, estadoModulo } = await import('../src/shared/sora-explicacion.ts');
+  const { explicarResumenLocal, textoResumen, estadoModulo, recomendaciones, preguntaExplicarResumen } = await import('../src/shared/sora-explicacion.ts');
   const r = responder('dame un resumen', { ...ctx(), resumenes: [{ modulo: 'Seguimiento T1', ruta: '/t1', claves: ['t1'], lineas: [] }] });
   assert.ok(r.resumen && r.detalleResumen, 'el resumen trae su detalle');
   const d = r.detalleResumen!;
@@ -242,13 +242,30 @@ test('el resumen general trae el detalle para la pantalla completa y WALL-E lo e
   ], sinDatos: [] };
   assert.deepEqual(ejemplo.modulos.map(estadoModulo), ['revisar', 'bien', 'normal']);
   assert.deepEqual(explicarResumenLocal(ejemplo), [
-    'Revisé los últimos datos de 3 módulos: 1 tiene algo para revisar y 1 va bien.',
-    'Lo primero que revisaría:', '• Bajas: Corozal subió 40 % frente a lo normal.',
-    'Lo que va bien:', '• WIP: Usabilidad 96 %.',
+    'Revisé los últimos datos de 3 módulos de Warehouse: 1 tiene algo para revisar y 1 va bien.',
+    'Warehouse:',
+    '• Bajas: Corozal subió 40 % frente a lo normal. Revisa los motivos que más pesan en las bajas y confirma que las bajas excepcionales tengan su soporte.',
+    'Va bien: WIP (Usabilidad 96 %).',
     'Mi recomendación: empieza por Bajas. En su tarjeta tienes el botón para abrirlo.',
   ]);
-  assert.equal(textoResumen(ejemplo), 'Bajas (para revisar):\n- Bajas del mes: $ 12,5 M.\n- [Revisar] Corozal subió 40 % frente a lo normal.\nWIP (va bien):\n- [Bien] Usabilidad 96 %.\nOFE (sin novedad):\n- OFE 71 %.');
+  assert.equal(textoResumen(ejemplo), 'WAREHOUSE:\nBajas (para revisar):\n- Bajas del mes: $ 12,5 M.\n- [Revisar] Corozal subió 40 % frente a lo normal.\nWIP (va bien):\n- [Bien] Usabilidad 96 %.\nOFE (sin novedad):\n- OFE 71 %.');
   assert.deepEqual(explicarResumenLocal({ modulos: [], sinDatos: [] }).length, 1);
+  // Toda la operación: primero Warehouse con sus recomendaciones y después Service Level.
+  const ambos = { modulos: [
+    { modulo: 'Inventario Regional Norte', ruta: '/inventario', lineas: [{ texto: 'CD en rojo de ocupación (desde 90 %): Valledupar 102,7 %.', nivel: 'alerta' as const }] },
+    ...ejemplo.modulos,
+  ], sinDatos: ['Forecast', 'Seguimiento T1'], rutasSinDatos: ['/forecast', '/t1'] };
+  const ex2 = explicarResumenLocal(ambos);
+  assert.equal(ex2[0], 'Revisé los últimos datos de 4 módulos (3 de Warehouse y 1 de Service Level): 2 tienen algo para revisar y 1 va bien.');
+  assert.ok(ex2.indexOf('Warehouse:') < ex2.indexOf('Service Level:'), 'primero Warehouse');
+  assert.ok(ex2.some(p => p.startsWith('• Inventario Regional Norte: CD en rojo de ocupación') && p.includes('Libera espacio')));
+  assert.equal(ex2.at(-1), 'Mi recomendación: empieza por Bajas en Warehouse y después sigue con Inventario Regional Norte en Service Level. En cada tarjeta tienes el botón para abrirlo.');
+  assert.match(textoResumen(ambos), /^WAREHOUSE:\n[\s\S]*Sin datos cargados: Seguimiento T1\.\nSERVICE LEVEL:\nInventario Regional Norte[\s\S]*Sin datos cargados: Forecast\.$/);
+  assert.deepEqual(recomendaciones(ambos.modulos).map(r => r.modulo), ['Inventario Regional Norte', 'Bajas']);
+  assert.match(preguntaExplicarResumen(ambos), /primero Warehouse .* después Service Level/);
+  assert.match(preguntaExplicarResumen({ ...ambos, grupo: 'service-level' }), /^Explícame este resumen de Service Level/);
+  assert.ok(preguntaExplicarResumen(ambos).length <= 600 && preguntaExplicarResumen({ ...ambos, grupo: 'warehouse' }).length <= 600);
+  assert.doesNotMatch(ex2.join(' ') + textoResumen(ambos), /jefa/i);
 });
 
 test('nunca sale quién enseñó: ni en el borrador del motor ni en la conversación', async () => {
