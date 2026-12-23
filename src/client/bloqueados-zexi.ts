@@ -1,7 +1,8 @@
 // Productos bloqueados → «Cargar ZEXI»: el ZEXI de SAP de los CD («ZEXI dd.xlsx») que se sube solo para este módulo.
 // Se lee en el mismo trabajador de Carga de datos y se calcula igual que allá (src/shared/formato-sap.ts: los HL de cada
 // material con Base Datos y lo guardado de Service Level), pero se guarda aparte, en el tipo «bloqueados»: Inventario y
-// los demás módulos no lo ven. En la página, sus días van encima de los del inventario general.
+// los demás módulos no lo ven. En la página, sus días van encima de los del inventario general. Como allá, se quitan los
+// SKU de marketplace (los que no están en la hoja Fuente de Base Datos); sin Base Datos no se carga.
 import { diaDelNombre } from '../shared/fecha-nombre';
 import { calcularZexiSap } from '../shared/formato-sap';
 import type { FilaSap } from '../shared/formato-sap';
@@ -48,6 +49,8 @@ export async function cargarZexi(file: File, alAvance: (texto: string) => void):
       e.plantas ? pedirPlantas(e.plantas).catch(() => null) : null,
       e.baseDatos ? pedirBaseDatos(e.baseDatos).catch(() => null) : null,
     ]);
+    // Sin Base Datos no se sabe qué SKU son de marketplace (los que no están en su hoja Fuente): no se carga nada.
+    if (!baseDatos) throw new Error('no se pudo traer Base Datos (la hoja Fuente con los SKU que van), y sin ella no se pueden quitar los SKU de marketplace. Reintenta en un momento.');
     // Tránsitos, TMS y FRC no se usan en este módulo: sin sus tablas quedan en 0.
     return { guardado, plantas, baseDatos, tablas: null, zltic: null, jefa: {} };
   });
@@ -69,7 +72,7 @@ export async function cargarZexi(file: File, alAvance: (texto: string) => void):
   const enCero = calculo.nuevos.filter(n => !n.de).length;
   const avisos = [
     enCero ? `${plural(enCero, 'material no está', 'materiales no están')} en Base Datos y ${enCero === 1 ? 'queda' : 'quedan'} en 0 HL.` : '',
-    calculo.sinFuente.length ? `${plural(calculo.sinFuente.length, 'producto no está', 'productos no están')} en la hoja Fuente de Base Datos (licores y otros) y no se ${calculo.sinFuente.length === 1 ? 'monta' : 'montan'}, como en Inventario.` : '',
+    calculo.sinFuente.length ? `Se ${calculo.sinFuente.length === 1 ? 'quita' : 'quitan'} ${plural(calculo.sinFuente.length, 'SKU de marketplace', 'SKU de marketplace')} (no están en la hoja Fuente de Base Datos), igual que en Service Level → Carga de datos.` : '',
   ].filter(Boolean);
   const pregunta = `¿Cargar ${file.name} en Productos bloqueados?\n\nInventario ${cuando}: ${plural(columnas.fecha.length, 'registro', 'registros')} de la Regional Norte.`
     + `\nSolo alimenta este módulo: Inventario y los demás módulos no cambian.${avisos.length ? `\n\n${avisos.join('\n')}` : ''}`;
