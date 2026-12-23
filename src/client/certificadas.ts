@@ -1,17 +1,17 @@
 // Envío de estibas certificadas (Warehouse → /estibas-certificadas): las estibas que los CD envían certificadas a las
-// plantas, con el Excel de respuestas del Forms «ENVIO SIDER CERTIFICADOS / REGIONAL NORTE» (lo lee cargas-worker y cada
-// archivo reemplaza lo guardado). Como el Excel del equipo: primero el cuadro del mes por CD y planta (Meta MTD, Real
+// plantas, registradas con «Registrar envío» (las preguntas del Forms «ENVIO SIDER CERTIFICADOS / REGIONAL NORTE»; si
+// queda un Excel del Forms cargado antes, se suma). Como el Excel del equipo: primero el cuadro del mes por CD y planta (Meta MTD, Real
 // MTD, %, % General), las metas (Meta FM; las cambian los administradores, hoja manual «certificadas:metas») y el
 // tablero: por día, destinos, por referencia, por CD, por mes y el detalle. Los cálculos: src/shared/certificadas.ts.
 // Misma familia visual que Bajas (t1.css, bajas.css) y Productos bloqueados (bloqueados.css).
 import { porId } from './dom';
 import { SIN_CONEXION, crear, fecha, fechaLarga, formatoMomento, nombreMes, plural, porTexto } from './inventario-comun';
 import {
-  DIAS_META, ID_METAS, PLANTAS_CUADRO, calcularCertificadas, conMeta, filasCertificadas, leerMetas, opcionesCertificadas,
+  DIAS_META, ID_METAS, PLANTAS_CUADRO, calcularCertificadas, conMeta, filasCertificadas, filasDeFormulario, leerMetas, opcionesCertificadas,
 } from '../shared/certificadas';
 import type { CeldaCuadro, ColumnasCertificadas, FilaCertificada, FilaCuadro, ListaMetas, OpcionesCertificadas, PlantaCuadro, ResultadoCertificadas } from '../shared/certificadas';
 import { MESES, diaDeIso, fechaDeDia, isoDeDia } from '../shared/t1';
-import type { RespuestaWorkerCargas } from './cargas-worker';
+import { buscarFormulario, normalizarValor, preguntasDe } from '../shared/formularios';
 
 const SVG = 'http://www.w3.org/2000/svg';
 
@@ -51,6 +51,9 @@ const COLOR_DESTINO: Record<string, string> = { 'Planta Barranquilla': '#3b82f6'
 const OTROS = ['#a855f7', '#ec4899', '#14b8a6', '#94a3b8'];
 const colorDestino = (d: string) => COLOR_DESTINO[d] ?? OTROS[Math.abs([...d].reduce((s, c) => s + c.charCodeAt(0), 0)) % OTROS.length];
 const COLOR_ESTIBAS = '#c99700';
+/** Como el tablero del Excel: la línea por día en amarillo y las barras de referencia y de CD en gris. */
+const COLOR_LINEA = '#f2be00';
+const COLOR_GRIS = '#a3a3a3';
 
 // ---------- Estado ----------
 
@@ -195,6 +198,61 @@ function dibujarColumnas(caja: HTMLElement, columnas: Columna[], alto = 210) {
         : nodo('text', { x: centro, y: ARRIBA + alto + 16, 'text-anchor': 'middle', class: 'bj-eje bj-eje-x' }, c.etiqueta));
     }
     g.addEventListener('pointermove', e => mostrarTip(c.titulo, c.filas, e.clientX, e.clientY));
+    g.addEventListener('pointerleave', ocultarTip);
+    svg.append(g);
+  });
+  caja.replaceChildren(svg);
+}
+
+interface Punto { etiqueta: string; titulo: string; valor: number; filas: FilaTip[] }
+/**
+ * Línea suave (como «Estibas enviadas por día» del Excel) con la cantidad sobre cada punto y todas las etiquetas del
+ * eje; si no caben derechas, inclinadas (y solo si ni así caben, se salta las necesarias).
+ */
+function dibujarLinea(caja: HTMLElement, puntos: Punto[], color: string, alto = 200) {
+  const ancho = Math.floor(caja.clientWidth);
+  if (!ancho) return;
+  if (!puntos.some(p => p.valor > 0)) { caja.replaceChildren(vacio()); return; }
+  const marcas = marcasEje(Math.max(1, ...puntos.map(p => p.valor)) * 1.18);
+  const max = marcas[marcas.length - 1];
+  const IZQ = Math.round(Math.max(...marcas.map(m => anchoTexto(entero(m)))) + 12), DER = 10, ARRIBA = 22;
+  const n = puntos.length, largo = Math.max(60, ancho - IZQ - DER), hueco = largo / n;
+  const anchoEtiqueta = Math.max(...puntos.map(p => anchoTexto(p.etiqueta)));
+  const inclinar = anchoEtiqueta + 6 > hueco;
+  const ABAJO = inclinar ? Math.round(16 + anchoEtiqueta * 0.77) : 26;
+  const saltar = inclinar ? Math.max(1, Math.ceil(14 / hueco)) : 1;
+  const base = ARRIBA + alto;
+  const xDe = (i: number) => IZQ + hueco * (i + 0.5);
+  const yDe = (v: number) => ARRIBA + ((max - v) / max) * alto;
+  const svg = nodo('svg', { width: ancho, height: base + ABAJO, viewBox: `0 0 ${ancho} ${base + ABAJO}`, class: 'bj-svg ce-linea', role: 'img' });
+  svg.setAttribute('aria-label', puntos.map(p => `${p.titulo}: ${entero(p.valor)} estibas`).join('. '));
+  for (const m of marcas) {
+    svg.append(nodo('line', { x1: IZQ, x2: ancho - DER, y1: yDe(m), y2: yDe(m), class: m === 0 ? 'bj-base' : 'bj-guia' }));
+    svg.append(nodo('text', { x: IZQ - 7, y: yDe(m), 'text-anchor': 'end', 'dominant-baseline': 'central', class: 'bj-eje' }, entero(m)));
+  }
+  // La curva: cada tramo como Bézier con las tangentes de sus vecinos (Catmull-Rom), sin bajar del cero ni pasar del tope.
+  const p = puntos.map((x, i) => ({ x: xDe(i), y: yDe(x.valor) }));
+  const dentro = (y: number) => Math.min(base, Math.max(ARRIBA, y));
+  let d = `M${p[0].x} ${p[0].y}`;
+  for (let i = 0; i < p.length - 1; i++) {
+    const a = p[i - 1] ?? p[i], b = p[i], c = p[i + 1], e = p[i + 2] ?? c;
+    d += ` C${b.x + (c.x - a.x) / 6} ${dentro(b.y + (c.y - a.y) / 6)} ${c.x - (e.x - b.x) / 6} ${dentro(c.y - (e.y - b.y) / 6)} ${c.x} ${c.y}`;
+  }
+  svg.append(nodo('path', { d, class: 'ce-curva', style: `--c:${color}` }));
+  const cifras = puntos.every(x => anchoTexto(entero(x.valor), 11) <= hueco + 2) ? 1 : 2;
+  puntos.forEach((x, i) => {
+    const g = nodo('g', { class: 'bj-marca ce-punto' });
+    g.append(nodo('rect', { x: IZQ + hueco * i, y: ARRIBA - 16, width: hueco, height: alto + 16 + ABAJO - 4, class: 'bj-zona' }));
+    g.append(nodo('circle', { cx: p[i].x, cy: p[i].y, r: 4.5, class: 'ce-punto-marca', style: `--c:${color}` }));
+    // La cifra va arriba del punto si es un pico o una subida, y abajo si es un valle (como en el Excel).
+    const valle = i > 0 && i < n - 1 && x.valor < puntos[i - 1].valor && x.valor < puntos[i + 1].valor && p[i].y + 20 < base;
+    if ((n - 1 - i) % cifras === 0) g.append(nodo('text', { x: p[i].x, y: valle ? p[i].y + 17 : p[i].y - 9, 'text-anchor': 'middle', class: 'bj-cifra bj-cifra-col' }, entero(x.valor)));
+    if ((n - 1 - i) % saltar === 0) {
+      g.append(inclinar
+        ? nodo('text', { x: p[i].x, y: base + 12, 'text-anchor': 'end', transform: `rotate(-50 ${p[i].x} ${base + 12})`, class: 'bj-eje bj-eje-x' }, x.etiqueta)
+        : nodo('text', { x: p[i].x, y: base + 17, 'text-anchor': 'middle', class: 'bj-eje bj-eje-x' }, x.etiqueta));
+    }
+    g.addEventListener('pointermove', e => mostrarTip(x.titulo, x.filas, e.clientX, e.clientY));
     g.addEventListener('pointerleave', ocultarTip);
     svg.append(g);
   });
@@ -424,10 +482,10 @@ function pintarTarjetas(r: ResultadoCertificadas) {
 function pintarGraficos(r: ResultadoCertificadas) {
   const destinosVistos = (opciones?.destinos ?? []).filter(d => r.porDestino.some(x => x.destino === d));
   porId('ceGDiaS').textContent = `${plural(r.porDia.length, 'día', 'días')} del periodo · suma de las respuestas`;
-  ponerDibujo('ceGDia', () => dibujarColumnas(porId('ceGDia'), r.porDia.map(d => ({
-    etiqueta: diaCorto(d.fecha), titulo: fechaLarga(d.fecha), total: d.estibas,
-    partes: [{ valor: d.estibas, color: COLOR_ESTIBAS }], filas: [{ nombre: 'Estibas enviadas', valor: entero(d.estibas), fuerte: true }],
-  }))));
+  ponerDibujo('ceGDia', () => dibujarLinea(porId('ceGDia'), r.porDia.map(d => ({
+    etiqueta: String(fechaDeDia(d.fecha).getUTCDate()), titulo: fechaLarga(d.fecha), valor: d.estibas,
+    filas: [{ nombre: 'Estibas enviadas', valor: entero(d.estibas), fuerte: true }],
+  })), COLOR_LINEA));
 
   porId('ceGDesS').textContent = 'Participación de cada planta en el periodo';
   ponerDibujo('ceGDes', () => dibujarDona(porId('ceGDes'), r.porDestino.map(d => ({ nombre: d.destino, valor: d.estibas, color: colorDestino(d.destino) }))));
@@ -435,21 +493,18 @@ function pintarGraficos(r: ResultadoCertificadas) {
   porId('ceGRefS').textContent = `${plural(r.porReferencia.length, 'referencia', 'referencias')} · de mayor a menor`;
   ponerDibujo('ceGRef', () => dibujarBarras(porId('ceGRef'), r.porReferencia.map(x => ({
     clave: x.referencia, etiqueta: recortar(x.referencia, 30), titulo: x.referencia, total: x.estibas,
-    partes: [{ valor: x.estibas, color: COLOR_ESTIBAS }], filas: [{ nombre: 'Estibas', valor: entero(x.estibas), fuerte: true }],
+    partes: [{ valor: x.estibas, color: COLOR_GRIS }], filas: [{ nombre: 'Estibas', valor: entero(x.estibas), fuerte: true }],
     elegida: filtro.referencias.includes(x.referencia),
   })), b => alternar('referencias', b.clave)));
 
-  porId('ceGCdS').textContent = `${plural(r.porCd.length, 'CD', 'CD')} · por planta · de mayor a menor`;
-  ponerDibujo('ceGCd', () => {
-    const caja = porId('ceGCd');
-    const dibujo = crear('div');
-    caja.replaceChildren(leyenda(destinosVistos.map(d => ({ nombre: d, color: colorDestino(d) }))), dibujo);
-    dibujarBarras(dibujo, r.porCd.map(x => ({
-      clave: x.cd, etiqueta: x.cd, titulo: x.cd, total: x.estibas,
-      partes: destinosVistos.map(d => ({ valor: x.porDestino[d] ?? 0, color: colorDestino(d) })),
-      filas: filasDestinos(x.porDestino, x.estibas), elegida: filtro.cds.includes(x.cd),
-    })), b => alternar('cds', b.clave));
-  });
+  porId('ceGCdS').textContent = `${plural(r.porCd.length, 'CD', 'CD')} · de mayor a menor (pasa el cursor para ver cada planta)`;
+  ponerDibujo('ceGCd', () => dibujarBarras(porId('ceGCd'), r.porCd.map(x => ({
+    clave: x.cd, etiqueta: x.cd, titulo: x.cd, total: x.estibas,
+    partes: [{ valor: x.estibas, color: COLOR_GRIS }],
+    filas: filasDestinos(x.porDestino, x.estibas), elegida: filtro.cds.includes(x.cd),
+  })), b => alternar('cds', b.clave)));
+  void destinosVistos;
+  pintarTablaCd(r);
 
   porId('ceGMesS').textContent = `${plural(r.porMes.length, 'mes', 'meses')} · por planta · no le afecta el rango de fechas`;
   ponerDibujo('ceGMes', () => {
@@ -464,6 +519,28 @@ function pintarGraficos(r: ResultadoCertificadas) {
   });
 }
 
+/** «Cantidad de estibas certificadas por CD» del Excel: cada CD con lo enviado en el periodo y el total Regional. */
+function pintarTablaCd(r: ResultadoCertificadas) {
+  const conEnvios = new Map(r.porCd.map(x => [x.cd, x.estibas]));
+  // También los CD con meta que no enviaron (en 0), como en el Excel.
+  const cds = [...r.porCd.map(x => x.cd), ...Object.keys(metas.metas).filter(cd => !conEnvios.has(cd) && (!filtro.cds.length || filtro.cds.includes(cd)))];
+  porId('ceTCdS').textContent = `${plural(cds.length, 'CD', 'CD')} · el periodo elegido`;
+  const tabla = crear('table', 'ce-tcd-tabla');
+  const cuerpo = tabla.createTBody();
+  for (const cd of cds) {
+    const tr = cuerpo.insertRow();
+    tr.append(crear('th', undefined, cd), crear('td', 'num', entero(conEnvios.get(cd) ?? 0)));
+  }
+  const regional = crear('div', 'ce-regional');
+  regional.append(crear('span', undefined, 'Regional'), crear('strong', undefined, entero(r.tarjetas.estibas)));
+  const lado = crear('div', 'ce-tcd-lado');
+  lado.append(crear('p', 'ce-tcd-vertical', 'Cantidad de estibas certificadas por CD'));
+  const todo = crear('div', 'ce-tcd-todo');
+  // Todos los CD a la vista, sin barra de desplazamiento.
+  todo.append(lado, tabla, regional);
+  porId('ceTCd').replaceChildren(todo);
+}
+
 const POR_PAGINA = 15;
 let paginaDetalle = 0;
 const buscar = porId<HTMLInputElement>('ceBuscar');
@@ -471,14 +548,15 @@ function pintarDetalle() {
   const caja = porId('ceDetalle');
   if (!resultado) return;
   const texto = buscar.value.trim().toLocaleLowerCase('es');
-  const lista = texto ? resultado.detalle.filter(f => `${f.cd} ${f.destino} ${f.referencia} ${f.respuesta}`.toLocaleLowerCase('es').includes(texto)) : resultado.detalle;
+  const lista = texto ? resultado.detalle.filter(f => `${f.cd} ${f.destino} ${f.referencia} ${f.placa} ${f.respuesta}`.toLocaleLowerCase('es').includes(texto)) : resultado.detalle;
   porId('ceDetS').textContent = `${plural(lista.length, 'fila', 'filas')} del periodo · lo más reciente primero`;
   if (!lista.length) { caja.replaceChildren(vacio(texto ? 'Nada coincide con la búsqueda.' : undefined)); return; }
   const paginas = Math.ceil(lista.length / POR_PAGINA);
   paginaDetalle = Math.min(paginaDetalle, paginas - 1);
   const tabla = crear('table', 'bj-detalle ce-detalle');
   const cabeza = tabla.createTHead().insertRow();
-  for (const [t, num] of [['Fecha', false], ['CD', false], ['Destino', false], ['Referencia', false], ['Estibas', true], ['Respuesta', true]] as const) cabeza.append(crear('th', num ? 'num' : undefined, t));
+  for (const [t, num] of [['Fecha', false], ['CD', false], ['Destino', false], ['Referencia', false], ['Placa', false], ['Estibas', true]] as const) cabeza.append(crear('th', num ? 'num' : undefined, t));
+  cabeza.append(crear('th', 'ce-acciones'));
   const cuerpo = tabla.createTBody();
   for (const f of lista.slice(paginaDetalle * POR_PAGINA, (paginaDetalle + 1) * POR_PAGINA)) {
     const tr = cuerpo.insertRow();
@@ -486,11 +564,21 @@ function pintarDetalle() {
     const marca = crear('i', 't1-muestra');
     marca.style.setProperty('--c', colorDestino(f.destino));
     destino.append(marca, ` ${f.destino}`);
-    tr.append(crear('td', 'bj-fecha', fecha(f.fecha)), crear('td', undefined, f.cd), destino, crear('td', undefined, f.referencia), crear('td', 'num', entero(f.estibas)), crear('td', 'num bj-doc', `#${f.respuesta}`));
+    const acciones = crear('td', 'ce-acciones');
+    if (f.origen === 'app' && puedeEscribir) {
+      const borrar = crear('button', 'ce-borrar');
+      borrar.type = 'button';
+      borrar.setAttribute('aria-label', `Borrar el envío de ${f.cd} del ${fecha(f.fecha)}`);
+      borrar.title = 'Borrar este envío';
+      borrar.append(icono('M5 7h14M10 11v6M14 11v6M6.5 7l1 12.5h9l1-12.5M9.5 7V4.5h5V7'));
+      borrar.addEventListener('click', () => void borrarEnvio(f));
+      acciones.append(borrar);
+    }
+    tr.append(crear('td', 'bj-fecha', fecha(f.fecha)), crear('td', undefined, f.cd), destino, crear('td', undefined, f.referencia), crear('td', 'bj-doc', f.placa || '—'), crear('td', 'num', entero(f.estibas)), acciones);
   }
   const pie = tabla.createTFoot().insertRow();
   const total = crear('th', undefined, `Total · ${plural(lista.length, 'fila', 'filas')}`);
-  total.colSpan = 4;
+  total.colSpan = 5;
   pie.append(total, crear('td', 'num', entero(lista.reduce((s, f) => s + f.estibas, 0))), crear('td'));
   const paginacion = crear('div', 'bj-paginas');
   const info = crear('span', undefined, `${entero(paginaDetalle * POR_PAGINA + 1)}–${entero(Math.min(lista.length, (paginaDetalle + 1) * POR_PAGINA))} de ${entero(lista.length)}`);
@@ -675,11 +763,13 @@ porId('ceLimpiar').addEventListener('click', () => {
 // ---------- Carga de datos ----------
 
 const momentoValido = (texto: string) => { const m = new Date(texto); return Number.isNaN(m.getTime()) ? '' : ` el ${formatoMomento.format(m)}`; };
+let enviosApp = 0;
 function pintarCarga() {
   const c = carga;
+  const app = enviosApp ? `${plural(enviosApp, 'envío registrado', 'envíos registrados')} en la app` : '';
   porId('ceHeroDatos').textContent = c
-    ? `Respuestas guardadas: ${plural(c.filas, 'fila', 'filas')} del ${fecha(diaDeIso(c.desde))} al ${fecha(diaDeIso(c.hasta))} · último Excel: ${c.archivo}, subido por ${c.usuario_nombre || 'sin nombre'}${momentoValido(c.creado_en)}`
-    : 'Sin datos cargados';
+    ? `Excel del Forms: ${plural(c.filas, 'fila', 'filas')} del ${fecha(diaDeIso(c.desde))} al ${fecha(diaDeIso(c.hasta))} · último: ${c.archivo}, subido por ${c.usuario_nombre || 'sin nombre'}${momentoValido(c.creado_en)}${app ? ` · ${app}` : ''}`
+    : app ? `${app[0].toUpperCase()}${app.slice(1)}` : 'Sin envíos registrados';
 }
 
 const ALMACEN = 'certificadas-datos';
@@ -718,15 +808,21 @@ function cargar(): Promise<void> {
       if (!respuesta.ok) throw new Error(estado.error || 'No se pudo consultar Estibas certificadas.');
       carga = estado.certificadas ?? null;
       pintarCarga();
-      if (!carga) {
+      resumenTexto.textContent = carga ? `Cargando ${plural(carga.filas, 'fila', 'filas')}…` : 'Cargando los envíos…';
+      const [deExcel, deApp] = await Promise.all([
+        carga ? pedirDatos().then(filasCertificadas) : Promise.resolve([] as FilaCertificada[]),
+        pedirEnviosApp().catch(() => [] as FilaCertificada[]),
+      ]);
+      enviosApp = deApp.length;
+      pintarCarga();
+      if (!deExcel.length && !deApp.length) {
         filas = null;
         mostrarVacio(true);
         resumenTexto.dataset.tipo = '';
-        resumenTexto.textContent = 'Aún no hay datos: sube el Excel de respuestas del Forms.';
+        resumenTexto.textContent = 'Aún no hay envíos: regístralos con «Registrar envío».';
         return;
       }
-      resumenTexto.textContent = `Cargando ${plural(carga.filas, 'fila', 'filas')}…`;
-      filas = filasCertificadas(await pedirDatos());
+      filas = [...deExcel, ...deApp];
       opciones = opcionesCertificadas(filas);
       for (const cual of ['cds', 'destinos', 'referencias'] as const) filtro[cual] = filtro[cual].filter(v => opciones![cual].includes(v));
       if (rangoPorDefecto || !filtro.desde) rangoInicial();
@@ -749,65 +845,16 @@ function cargar(): Promise<void> {
   return cargando;
 }
 
-// Subir el Excel del Forms: se lee en segundo plano (cargas-worker), se sube comprimido y reemplaza lo guardado.
-const entradaArchivo = porId<HTMLInputElement>('ceArchivo');
+// El aviso de lo que pasó al registrar o borrar un envío.
 const progreso = porId('ceProgreso');
 const progresoTexto = porId('ceProgresoTexto');
-const botonesSubir = ['ceSubir', 'ceVacioSubir'].map(id => porId<HTMLButtonElement>(id));
-let subiendo = false;
 function avance(texto: string, tipo: '' | 'ok' | 'error' = '') {
   progreso.hidden = false;
   progreso.dataset.tipo = tipo;
   progresoTexto.textContent = texto;
 }
-function leerEnSegundoPlano(file: File): Promise<RespuestaWorkerCargas> {
-  return new Promise(resolver => {
-    const trabajador = new Worker('/js/cargas-worker.js', { type: 'module' });
-    trabajador.onmessage = (e: MessageEvent<RespuestaWorkerCargas>) => { trabajador.terminate(); resolver(e.data); };
-    trabajador.onerror = () => { trabajador.terminate(); resolver({ error: 'No se pudo leer el archivo. Verifica que sea el Excel de respuestas del Forms y vuelve a intentar.' }); };
-    trabajador.postMessage({ file, tipo: 'certificadas' });
-  });
-}
-async function subir(archivo: File | undefined) {
-  if (subiendo || !archivo) return;
-  subiendo = true;
-  botonesSubir.forEach(b => { b.disabled = true; });
-  let listo = '', problema = '';
-  try {
-    avance(`Leyendo ${archivo.name}…`);
-    const lectura = await leerEnSegundoPlano(archivo);
-    if (lectura.error || !lectura.gzip) problema = lectura.error ?? 'no se pudo leer.';
-    else {
-      avance(`Subiendo ${archivo.name} · ${plural(lectura.filas ?? 0, 'fila', 'filas')}…`);
-      const respuesta = await fetch('/api/certificadas/cargar/certificadas', {
-        method: 'POST', body: lectura.gzip, headers: { 'Content-Type': 'application/octet-stream', 'x-archivo': encodeURIComponent(archivo.name) },
-      });
-      if (respuesta.status === 401) { location.replace('/'); return; }
-      const cuerpo = await respuesta.json().catch(() => ({}));
-      if (!respuesta.ok) problema = cuerpo.error || 'no se pudo guardar.';
-      else {
-        const omitidas = lectura.omitidas?.length ?? 0;
-        listo = `${archivo.name}: ${plural(lectura.filas ?? 0, 'fila', 'filas')}${lectura.desde != null && lectura.hasta != null ? `, del ${fecha(lectura.desde)} al ${fecha(lectura.hasta)}` : ''}`
-          + (omitidas ? ` · ${plural(omitidas, 'respuesta omitida', 'respuestas omitidas')} (fila ${lectura.omitidas![0].fila}: ${lectura.omitidas![0].motivo.toLowerCase()})` : '');
-        avance('Listo. Actualizando la página con los datos nuevos…');
-        await cargar();
-      }
-    }
-  } catch (error) {
-    problema = error instanceof TypeError ? SIN_CONEXION : (error as Error).message;
-  } finally {
-    subiendo = false;
-    botonesSubir.forEach(b => { b.disabled = false; });
-    entradaArchivo.value = '';
-  }
-  if (problema) avance(`No se cargó ${archivo.name}: ${problema}`, 'error');
-  else if (listo) avance(`Guardado: reemplazó las respuestas anteriores. ${listo}.`, 'ok');
-}
-for (const b of botonesSubir) b.addEventListener('click', () => entradaArchivo.click());
-entradaArchivo.addEventListener('change', () => void subir(entradaArchivo.files?.[0]));
-
 async function revisarCambios() {
-  if (cargando || subiendo || document.hidden) return;
+  if (cargando || document.hidden) return;
   try {
     const respuesta = await fetch('/api/certificadas/estado');
     if (!respuesta.ok) return;
@@ -818,6 +865,157 @@ async function revisarCambios() {
 }
 setInterval(() => void revisarCambios(), 120_000);
 document.addEventListener('visibilitychange', () => { if (!document.hidden) void revisarCambios(); });
+
+// ---------- El formulario de envío (las mismas preguntas del Forms) ----------
+
+const formularioEnvio = buscarFormulario('estibas-certificadas')!;
+const preguntasEnvio = preguntasDe(formularioEnvio);
+const dialogoEnvio = porId<HTMLDialogElement>('ceFormulario');
+const formEnvio = porId<HTMLFormElement>('ceForm');
+const listaPreguntas = porId('ceFPreguntas');
+const estadoEnvio = porId('ceFEstado');
+const botonEnviar = porId<HTMLButtonElement>('ceFEnviar');
+porId('ceFTitulo').textContent = formularioEnvio.titulo;
+porId('ceFDesc').textContent = formularioEnvio.descripcion ?? '';
+const hoyColombia = () => new Date(Date.now() - 5 * 3_600_000).toISOString().slice(0, 10);
+
+/** Arma las preguntas: listas desplegables, botones de opción, número, texto y fecha (como el Forms). */
+function armarFormulario() {
+  listaPreguntas.replaceChildren(...preguntasEnvio.map((p, i) => {
+    const li = crear('li', 'ce-pregunta');
+    li.dataset.id = p.id;
+    const idControl = `ceF_${p.id}`;
+    const titulo = crear(p.tipo === 'opcion' ? 'p' : 'label', 'ce-pregunta-titulo');
+    if (titulo instanceof HTMLLabelElement) titulo.htmlFor = idControl;
+    else titulo.id = `${idControl}Titulo`;
+    titulo.append(crear('span', 'ce-num', `${i + 1}.`), ` ${p.titulo}`);
+    if (p.obligatoria) titulo.append(crear('b', 'ce-oblig', ' *'));
+    let control: HTMLElement;
+    if (p.tipo === 'lista') {
+      const s = crear('select', 'ce-control');
+      s.id = idControl;
+      s.append(new Option('Selecciona una opción', ''), ...(p.opciones ?? []).map(o => new Option(o, o)));
+      control = s;
+    } else if (p.tipo === 'opcion') {
+      const grupo = crear('div', 'ce-opciones');
+      grupo.setAttribute('role', 'radiogroup');
+      grupo.setAttribute('aria-labelledby', `${idControl}Titulo`);
+      for (const o of p.opciones ?? []) {
+        const et = crear('label', 'ce-opcion');
+        const r = crear('input');
+        r.type = 'radio';
+        r.name = idControl;
+        r.value = o;
+        et.append(r, crear('span', undefined, o));
+        grupo.append(et);
+      }
+      control = grupo;
+    } else {
+      const e = crear('input', 'ce-control');
+      e.id = idControl;
+      e.type = p.tipo === 'numero' ? 'number' : p.tipo === 'fecha' ? 'date' : 'text';
+      if (p.tipo === 'numero') { e.min = String(p.minimo ?? 0); e.step = p.entero ? '1' : 'any'; e.inputMode = 'numeric'; e.placeholder = 'Escribe un número'; }
+      if (p.tipo === 'texto') { e.maxLength = 20; e.placeholder = p.id === 'placa' ? 'Ej.: ABC123' : 'Escribe tu respuesta'; e.autocomplete = 'off'; }
+      if (p.tipo === 'fecha') e.max = hoyColombia();
+      if (p.id === 'placa') e.addEventListener('input', () => { e.value = e.value.toUpperCase().replace(/\s+/g, ''); });
+      control = e;
+    }
+    const error = crear('p', 'ce-pregunta-error');
+    error.id = `${idControl}Error`;
+    li.append(titulo, control, error);
+    return li;
+  }));
+}
+armarFormulario();
+
+function valorDe(id: string): unknown {
+  const radios = formEnvio.querySelectorAll<HTMLInputElement>(`input[name="ceF_${id}"]`);
+  if (radios.length) return [...radios].find(r => r.checked)?.value ?? '';
+  return (formEnvio.querySelector<HTMLInputElement | HTMLSelectElement>(`#ceF_${id}`))?.value ?? '';
+}
+function abrirFormulario() {
+  formEnvio.reset();
+  const fecha = formEnvio.querySelector<HTMLInputElement>('#ceF_fecha');
+  if (fecha) { fecha.max = hoyColombia(); fecha.value = hoyColombia(); }
+  // Si la página está filtrada por un solo CD, ya viene elegido.
+  const cd = formEnvio.querySelector<HTMLSelectElement>('#ceF_cd');
+  if (cd && filtro.cds.length === 1) cd.value = [...cd.options].find(o => nombreCdApp(o.value) === filtro.cds[0])?.value ?? '';
+  for (const e of formEnvio.querySelectorAll('.ce-pregunta-error')) e.textContent = '';
+  for (const e of formEnvio.querySelectorAll('.ce-pregunta')) e.classList.remove('ce-con-error');
+  estadoEnvio.textContent = '';
+  estadoEnvio.dataset.tipo = '';
+  dialogoEnvio.showModal();
+  formEnvio.querySelector<HTMLElement>('select, input')?.focus();
+}
+const nombreCdApp = (v: string) => filasDeFormulario([{ id: '', creado_en: '', respuestas: { cd: v, destino: 'Planta Palmar', estibas: 1, fecha: '2026-01-01' } }])[0]?.cd ?? v;
+let enviando = false;
+formEnvio.addEventListener('submit', async e => {
+  e.preventDefault();
+  if (enviando) return;
+  const respuestas: Record<string, unknown> = {};
+  let primero: HTMLElement | null = null;
+  for (const p of preguntasEnvio) {
+    const li = listaPreguntas.querySelector<HTMLElement>(`[data-id="${p.id}"]`)!;
+    const error = li.querySelector<HTMLElement>('.ce-pregunta-error')!;
+    try {
+      const v = normalizarValor(p, valorDe(p.id));
+      if (p.tipo === 'fecha' && typeof v === 'string' && v > hoyColombia()) throw new Error('La fecha de envío no puede ser después de hoy.');
+      respuestas[p.id] = v;
+      error.textContent = '';
+      li.classList.remove('ce-con-error');
+    } catch (falla) {
+      error.textContent = (falla as Error).message;
+      li.classList.add('ce-con-error');
+      primero ??= li.querySelector<HTMLElement>('select, input');
+    }
+  }
+  if (primero) { estadoEnvio.dataset.tipo = 'error'; estadoEnvio.textContent = 'Revisa las preguntas marcadas.'; primero.focus(); return; }
+  enviando = true;
+  botonEnviar.disabled = true;
+  estadoEnvio.dataset.tipo = '';
+  estadoEnvio.textContent = 'Enviando…';
+  try {
+    const r = await fetch('/api/formularios/respuestas', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ formulario: formularioEnvio.id, respuestas }) });
+    if (r.status === 401) { location.replace('/'); return; }
+    const cuerpo = await r.json().catch(() => ({}));
+    if (!r.ok) throw new Error(cuerpo.error || 'No se pudo enviar. Reintenta en un momento.');
+    dialogoEnvio.close();
+    anuncio.textContent = `Envío registrado: ${respuestas.estibas} estibas de ${respuestas.cd} a ${respuestas.destino}.`;
+    avance(`Envío registrado: ${respuestas.estibas} estibas de ${respuestas.cd} a ${respuestas.destino} (${respuestas.referencia}, placa ${respuestas.placa}).`, 'ok');
+    await cargar();
+  } catch (falla) {
+    estadoEnvio.dataset.tipo = 'error';
+    estadoEnvio.textContent = falla instanceof TypeError ? SIN_CONEXION : (falla as Error).message;
+  } finally {
+    enviando = false;
+    botonEnviar.disabled = false;
+  }
+});
+for (const id of ['ceRegistrar', 'ceVacioRegistrar']) porId(id).addEventListener('click', abrirFormulario);
+for (const id of ['ceFCerrar', 'ceFCancelar']) porId(id).addEventListener('click', () => dialogoEnvio.close());
+
+/** Borra un envío registrado en la app. */
+async function borrarEnvio(f: FilaCertificada) {
+  if (!f.id || !confirm(`¿Borrar el envío de ${entero(f.estibas)} estibas de ${f.cd} a ${f.destino} del ${fecha(f.fecha)}?`)) return;
+  try {
+    const r = await fetch(`/api/formularios/respuestas/${encodeURIComponent(f.id)}`, { method: 'DELETE' });
+    if (r.status === 401) { location.replace('/'); return; }
+    if (!r.ok) { const cuerpo = await r.json().catch(() => ({})); throw new Error(cuerpo.error || 'No se pudo borrar.'); }
+    anuncio.textContent = 'Envío borrado.';
+    await cargar();
+  } catch (falla) {
+    avance(`No se borró el envío: ${falla instanceof TypeError ? SIN_CONEXION : (falla as Error).message}`, 'error');
+  }
+}
+
+/** Los envíos registrados en la app (formularios_respuestas). Sin la tabla o sin conexión, quedan los del Excel. */
+async function pedirEnviosApp(): Promise<FilaCertificada[]> {
+  const r = await fetch(`/api/formularios/respuestas?formulario=${encodeURIComponent(formularioEnvio.id)}`);
+  if (r.status === 401) { location.replace('/'); throw new Error('La sesión terminó.'); }
+  const cuerpo = await r.json().catch(() => ({}));
+  if (!r.ok) throw new Error(cuerpo.error || 'No se pudieron consultar los envíos registrados en la app.');
+  return filasDeFormulario((cuerpo.respuestas ?? []) as { id: string; creado_en: string; respuestas: Record<string, unknown> }[]);
+}
 
 pintarNotaMetas();
 pintarMetas();

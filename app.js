@@ -492,6 +492,25 @@ var CDS_REGIONAL_NORTE = [
   "Turbaco",
   "Valledupar"
 ];
+var REFERENCIAS_CERTIFICADAS = [
+  "Botella Flint 1000R",
+  "Botella Flint 250 Cc",
+  "Botella Marron 1000Cc",
+  "Botella Marron 225R",
+  "Botella Marron 250 Cc",
+  "Botella Marron 850 Ml R",
+  "Envase Coste\xF1ita 175R",
+  "Envase Flint 175R",
+  "Envase Flint 330R",
+  "Envase Flint 750R",
+  "Envase Green 320R",
+  "Envase Marron 330R",
+  "Envase Marron 750R",
+  "Envase Marron Budweiser 250Cc R",
+  "Envase Marron Club Col 330R",
+  "Estiba Cerv Madera 1280X1080X120"
+];
+var DESTINOS_CERTIFICADAS = ["Planta Barranquilla", "Planta Palmar", "Planta Itag\xFC\xED"];
 var UNIDADES = { tipo: "numero", entero: true, minimo: 0 };
 var EN_UNIDADES = "Indique todas las respuestas en unidades";
 var FORMULARIOS = [
@@ -538,6 +557,26 @@ var FORMULARIOS = [
           { id: "cajas_1000cc_x13", titulo: "Cantidad de cajas pl\xE1sticas 1000cc x 13", corto: "1000cc x 13", ...UNIDADES },
           { id: "cajas_250cc_x38", titulo: "Cantidad de cajas pl\xE1sticas 250cc x 38", corto: "250cc x 38", ...UNIDADES },
           { id: "cajas_225cc_x38", titulo: "Cantidad de cajas pl\xE1sticas 225cc x 38", corto: "225cc x 38", ...UNIDADES }
+        ]
+      }
+    ]
+  },
+  {
+    // Copia del Forms «ENVIO SIDER CERTIFICADOS / REGIONAL NORTE» (las mismas preguntas, en el mismo orden). Lo llena
+    // el módulo Estibas certificadas (src/client/certificadas.ts) y sus respuestas se suman a las del Excel del Forms.
+    id: "estibas-certificadas",
+    titulo: "ENVIO SIDER CERTIFICADOS / REGIONAL NORTE",
+    descripcion: "Seguimiento al env\xEDo de envase certificado a plantas",
+    secciones: [
+      {
+        titulo: "Env\xEDo de estibas certificadas",
+        preguntas: [
+          { id: "cd", titulo: "Seleccione el CD", corto: "CD", tipo: "lista", obligatoria: true, opciones: CDS_REGIONAL_NORTE },
+          { id: "referencia", titulo: "Seleccione la referencia a enviar", corto: "Referencia", tipo: "lista", obligatoria: true, opciones: REFERENCIAS_CERTIFICADAS },
+          { id: "estibas", titulo: "Indique la cantidad de estibas a enviar", corto: "Estibas", tipo: "numero", entero: true, minimo: 1, obligatoria: true },
+          { id: "destino", titulo: "Destino de env\xEDo", corto: "Destino", tipo: "opcion", obligatoria: true, opciones: DESTINOS_CERTIFICADAS },
+          { id: "placa", titulo: "Indique la placa del veh\xEDculo", corto: "Placa", tipo: "texto", obligatoria: true },
+          { id: "fecha", titulo: "Indique la fecha de env\xEDo", corto: "Fecha de env\xEDo", tipo: "fecha", obligatoria: true }
         ]
       }
     ]
@@ -2515,7 +2554,7 @@ var CDS_NORTE_WIP = [...new Set(NORTE.values())].sort(orden4);
 var MAX_FILAS_CERTIFICADAS = 2e5;
 var ESQUEMA_CERTIFICADAS = {
   filas: ["fecha", "estibas", "respuesta"],
-  indices: { cd: "cds", destino: "destinos", referencia: "referencias" }
+  indices: { cd: "cds", destino: "destinos", referencia: "referencias", placa: "placas" }
 };
 var EPOCA2 = Date.UTC(1899, 11, 30);
 function validarColumnasCertificadas(datos) {
@@ -3545,7 +3584,8 @@ var NOMBRE_CARGA = {
 var nombreCarga = (tipo) => NOMBRE_CARGA[tipo] ?? tipo.replace(/_/g, " ").toUpperCase();
 var NOMBRE_FORMULARIO = {
   "control-inventarios": "Control de inventarios",
-  "solicitudes-material": "Solicitud de material"
+  "solicitudes-material": "Solicitud de material",
+  "estibas-certificadas": "Env\xEDo de estibas certificadas"
 };
 function nombreHoja(id) {
   if (id === "sku:pendientes") return "SKU pendientes (Inventario)";

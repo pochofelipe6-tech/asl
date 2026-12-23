@@ -75,6 +75,7 @@ export const nombreCarga = (tipo: string) => NOMBRE_CARGA[tipo] ?? tipo.replace(
 export const NOMBRE_FORMULARIO: Record<string, string> = {
   'control-inventarios': 'Control de inventarios',
   'solicitudes-material': 'Solicitud de material',
+  'estibas-certificadas': 'Envío de estibas certificadas',
 };
 
 /** Nombre de una hoja editada a mano (t1_hojas_manuales). */
