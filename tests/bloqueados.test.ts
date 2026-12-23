@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { DIAS_SEGUIMIENTO, calcularBloqueos, conMotivo, filasBloqueos, leerMotivos, motivosUsados, opcionesBloqueos, resumenBloqueos, tablasVsAnterior } from '../src/shared/bloqueados.ts';
+import { DIAS_SEGUIMIENTO, SIN_MOTIVO, almacenZexi, calcularBloqueos, causasBloqueo, conMotivo, filasBloqueos, leerMotivos, motivosUsados, opcionesBloqueos, resumenBloqueos, tablasVsAnterior } from '../src/shared/bloqueados.ts';
 import type { FilaBloqueo } from '../src/shared/bloqueados.ts';
 import type { ColumnasInventario, FilaInventario } from '../src/shared/inventario.ts';
 import { diaDeIso } from '../src/shared/t1.ts';
@@ -126,4 +126,29 @@ test('las tablas por CD y por SKU: calidad, bloqueado, total y el cambio frente 
   const o = tablasVsAnterior(otro, { dia: HOY, cds: [], almacenes: [] }, AYER);
   assert.deepEqual(o.porSku.map(x => [x.codigo, x.descripcion, x.total, x.antes, x.cambio]), [['Y', 'Producto Y', 4, 0, null], ['X', 'Producto X', 0, 8, -1]]);
   assert.deepEqual(o.porCd.map(x => [x.cd, x.total, x.antes, x.cambio]), [['Galapa', 4, 8, -0.5]]);
+});
+
+test('Cargar ZEXI: solo van los almacenes de la hoja ZEXI (terminan en 01 o 28), no 4199 ni 4122', () => {
+  assert.deepEqual(['4101', '4199', '4122', 'AG28', 'AG01', 'ST01', '1099', ' 2001 '].filter(almacenZexi), ['4101', 'AG28', 'AG01', 'ST01', ' 2001 ']);
+});
+
+test('causas de bloqueo: HL bloqueados por motivo (sin importar tildes ni mayúsculas) y por CD; sin motivo al final', () => {
+  const det = (cd: string, codigo: string, bloqueado: number, calidad = 0) => ({ clave: `${cd}|${codigo}`, cd, codigo, descripcion: `Producto ${codigo}`, almacenes: ['1001'], calidad, bloqueado });
+  const detalle = [det('Galapa', 'A', 50), det('Galapa', 'B', 5), det('Cúcuta', 'A', 20), det('Cúcuta', 'C', 30), det('Galapa', 'D', 0, 9), det('Turbaco', 'E', 100)];
+  const motivos = { motivos: {
+    'Galapa|A': { bloqueo: 'Avería', calidad: '', usuario: 'x', actualizado: '' },
+    'Cúcuta|A': { bloqueo: '  averia ', calidad: '', usuario: 'x', actualizado: '' },
+    'Cúcuta|C': { bloqueo: 'Vencido', calidad: '', usuario: 'x', actualizado: '' },
+    'Galapa|D': { bloqueo: 'No cuenta: no tiene bloqueado', calidad: '', usuario: 'x', actualizado: '' },
+    'Turbaco|E': { bloqueo: '', calidad: 'Reempaque', usuario: 'x', actualizado: '' },
+  } };
+  const r = causasBloqueo(detalle, motivos);
+  assert.equal(r.total, 205);
+  assert.equal(r.skus, 5);
+  assert.deepEqual(r.causas.map(c => [c.causa, c.sinMotivo, c.hl, c.skus, c.porCd.map(x => `${x.cd}:${x.hl}:${x.skus}`)]), [
+    ['Avería', false, 70, 2, ['Galapa:50:1', 'Cúcuta:20:1']],
+    ['Vencido', false, 30, 1, ['Cúcuta:30:1']],
+    [SIN_MOTIVO, true, 105, 2, ['Turbaco:100:1', 'Galapa:5:1']],
+  ]);
+  assert.deepEqual(causasBloqueo([], motivos), { causas: [], total: 0, skus: 0 });
 });
