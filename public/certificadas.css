@@ -39,8 +39,6 @@ html:not([data-tema="claro"]) .ce-cuadro td.ce-sin-meta{background:#14532d55}
 .ce-meta-campo.bq-con-error{border-color:#dc2626;box-shadow:0 0 0 3px #dc262633}
 
 /* Detalle */
-.ce-detalle{min-width:760px}
-.ce-detalle .t1-muestra{display:inline-block;vertical-align:-1px}
 
 @media(max-width:900px){
   .ce-kpis{grid-template-columns:repeat(2,minmax(0,1fr))}
@@ -68,10 +66,6 @@ html:not([data-tema="claro"]) .ce-regional span{background:#1e3a5f;color:#e6effa
 html:not([data-tema="claro"]) .ce-regional strong{border-color:#1e3a5f}
 
 /* Detalle: de dónde salió cada fila y borrar lo registrado en la app */
-.ce-acciones{width:1%;white-space:nowrap}
-.ce-borrar{display:inline-grid;place-items:center;width:28px;height:28px;border:1px solid var(--t1-borde);border-radius:8px;background:transparent;color:#dc2626;cursor:pointer;vertical-align:middle}
-.ce-borrar .t1-ico{width:16px;height:16px}
-.ce-borrar:hover{background:#dc26261a;border-color:#dc2626}
 
 /* El formulario (las mismas preguntas del Forms) */
 .ce-dialogo{width:min(640px,calc(100vw - 24px));max-height:calc(100dvh - 24px);margin:auto;padding:0;border:0;border-radius:22px;background:var(--t1-card);color:var(--t1-texto);box-shadow:0 30px 80px -20px #000a}
@@ -106,3 +100,17 @@ html:not([data-tema="claro"]) .ce-regional strong{border-color:#1e3a5f}
 
 @media(max-width:1280px){.ce-tablero3{grid-template-columns:repeat(2,minmax(0,1fr))}}
 @media(max-width:820px){.ce-tablero3{grid-template-columns:1fr}.ce-tcd-todo{grid-template-columns:1fr}.ce-regional{justify-self:center}}
+
+/* El cuadro del mes y las metas, lado a lado y del mismo tamaño, debajo de las gráficas (más compactos). */
+.ce-par{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:16px;align-items:stretch}
+.ce-par>.t1-card{min-width:0}
+.ce-par .ce-cuadro{min-width:540px;font-size:12px}
+.ce-par .ce-metas{min-width:420px}
+.ce-par .ce-cuadro th,.ce-par .ce-cuadro td{padding:4px 8px}
+.ce-par .ce-cuadro .ce-cd{min-width:0}
+.ce-par .ce-cuadro .ce-planta{font-size:12.5px}
+.ce-par .ce-meta-campo{width:72px;height:24px;min-height:0;padding:0 6px;border-radius:6px;font-size:12px}
+@media(max-width:1280px){.ce-par{grid-template-columns:1fr}}
+/* Subir y descargar la plantilla, sobre la foto del encabezado. */
+.t1-hero .ce-boton-hero{border-color:#ffffff59;background:#0a0d16b3;color:#fff}
+.t1-hero .ce-boton-hero:hover{border-color:var(--cc-amarillo);color:var(--cc-amarillo)}

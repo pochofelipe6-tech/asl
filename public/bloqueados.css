@@ -24,7 +24,9 @@
 /* Detalle con motivos */
 .bq-nota{margin:-4px 0 10px;color:var(--t1-suave);font-size:12.5px;font-weight:600}
 .bq-nota[data-tipo="error"]{color:#dc2626;font-weight:800}
-.bq-detalle{min-width:1060px}
+.bq-detalle{min-width:940px;font-size:12px}
+.bq-detalle th,.bq-detalle td{padding:3px 8px;line-height:1.25}
+.bq-detalle thead th{padding-top:6px;padding-bottom:6px;font-size:11px}
 .bq-codigo{font-weight:800;font-variant-numeric:tabular-nums;white-space:nowrap}
 .bq-descripcion{max-width:300px;font-weight:600}
 .bq-detalle .bq-calidad{color:#b77400;font-weight:800}
@@ -32,10 +34,10 @@
 html:not([data-tema="claro"]) .bq-detalle .bq-calidad{color:#fbbf24}
 html:not([data-tema="claro"]) .bq-detalle .bq-bloqueado{color:#f87171}
 .bq-detalle tfoot th,.bq-detalle tfoot td{border-top:2px solid var(--t1-borde);font-weight:900}
-.bq-motivo{min-width:210px}
+.bq-motivo{min-width:160px}
 .bq-motivo-texto{font-weight:700}
 .bq-sin{color:var(--t1-tenue,var(--t1-suave));font-weight:600}
-.bq-motivo-campo{width:100%;min-width:190px;height:32px;padding:0 10px;border:1px solid var(--t1-borde-campo);border-radius:8px;background:var(--t1-campo);color:var(--t1-texto);font:inherit;font-size:12.5px;font-weight:600;transition:border-color .2s,box-shadow .2s}
+.bq-motivo-campo{width:100%;min-width:150px;height:24px;min-height:0;padding:0 8px;border:1px solid var(--t1-borde-campo);border-radius:6px;background:var(--t1-campo);color:var(--t1-texto);font:inherit;font-size:11.5px;font-weight:600;transition:border-color .2s,box-shadow .2s}
 .bq-motivo-campo:focus{outline:none;border-color:var(--cc-amarillo);box-shadow:0 0 0 3px color-mix(in srgb,var(--cc-amarillo) 25%,transparent)}
 .bq-motivo-campo::placeholder{color:var(--t1-suave);font-weight:500}
 .bq-motivo-campo.bq-guardando{border-color:#f59e0b}
@@ -62,6 +64,7 @@ html:not([data-tema="claro"]) .bq-detalle .bq-bloqueado{color:#f87171}
 .bq-t-texto{position:relative;z-index:1;flex:1;min-width:0}
 .bq-t-valor{display:block;color:#13203d;font-size:clamp(22px,1.9vw,31px);font-weight:900;line-height:1.1;letter-spacing:-.02em;white-space:nowrap}
 .bq-t-etiqueta{margin:3px 0 10px;padding-bottom:10px;border-bottom:1px solid color-mix(in srgb,var(--c) 22%,#e5e7eb);color:#1f2a44;font-size:16px;font-weight:700}
+.bq-t-etiqueta:last-child{margin-bottom:0;padding-bottom:0;border-bottom:0}
 .bq-t-cambio{display:flex;align-items:center;gap:7px;margin:0;color:#4b5563;font-size:13px;white-space:nowrap}
 .bq-t-cambio b{font-size:15px;font-weight:900}
 .bq-t-cambio .bq-flecha{flex:none;width:20px;height:20px}
@@ -99,12 +102,13 @@ html:not([data-tema="claro"]) .bq-t-cambio.bq-baja b{color:#f87171}
 .bq-ins-lista small{display:block;margin-top:3px;color:var(--t1-suave);font-size:12px;line-height:1.35}
 
 /* ---------- En calidad y bloqueado frente al día anterior: por CD y por SKU (como las tablas del Excel) ---------- */
-.bq-vs{display:grid;grid-template-columns:minmax(0,5fr) minmax(0,7fr);gap:16px;align-items:start}
-.bq-vs>.t1-card{min-width:0}
+/* Las dos tarjetas del mismo ancho y del mismo alto. */
+.bq-vs{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:16px;align-items:stretch}
+.bq-vs>.t1-card{min-width:0;display:flex;flex-direction:column}
 .bq-vs .t1-card-cabeza .bj-buscar{margin-left:auto}
 .bq-vs-scroll{overflow-x:auto;border:1px solid var(--t1-borde);border-radius:12px}
 .bq-vs-tabla{width:100%;min-width:500px;border-collapse:collapse;color:var(--t1-texto);font-size:12.5px;font-variant-numeric:tabular-nums}
-.bq-vs-sku .bq-vs-tabla{min-width:660px}
+.bq-vs-sku .bq-vs-tabla{min-width:600px}
 .bq-vs-tabla th,.bq-vs-tabla td{padding:6px 10px;text-align:left;vertical-align:middle;border-bottom:1px solid var(--t1-borde)}
 .bq-vs-tabla thead th{position:sticky;top:0;background:#1e3a8a;color:#fff;font-size:11.5px;font-weight:800;line-height:1.25}
 .bq-vs-tabla .num{text-align:right;white-space:nowrap}
@@ -117,7 +121,8 @@ html:not([data-tema="claro"]) .bq-t-cambio.bq-baja b{color:#f87171}
 .bq-vs-tabla .bq-vs-total{font-weight:900}
 .bq-vs-tabla td.bq-vs-cambio{text-align:center;font-weight:800;white-space:nowrap}
 .bq-vs-tabla thead th{white-space:nowrap}
-.bq-vs-tabla thead th:last-child{min-width:130px;text-align:center;white-space:normal}
+/* La última columna, igual de ancha en las dos tablas (así el encabezado queda del mismo alto). */
+.bq-vs-tabla thead th:last-child{width:130px;min-width:130px;text-align:center;white-space:normal}
 /* Como el formato condicional del Excel: baja (menos en calidad y bloqueado) en verde; sube, en rojo. */
 .bq-vs-baja{background:#c6efce;color:#006100}
 .bq-vs-sube{background:#ffc7ce;color:#9c0006}
@@ -130,7 +135,7 @@ html:not([data-tema="claro"]) .bq-vs-sube{background:#7f1d1d;color:#fecaca}
 .bq-vs-pie{margin:8px 2px 0;color:var(--t1-suave);font-size:12px}
 
 @media(max-width:1200px){.bq-tarjetas{grid-template-columns:repeat(2,minmax(0,1fr))}}
-@media(max-width:1100px){.bq-vs{grid-template-columns:1fr}}
+@media(max-width:1280px){.bq-vs{grid-template-columns:1fr}}
 @media(max-width:620px){
   .bq-tarjetas{grid-template-columns:1fr}
   .bq-ins-lista{grid-template-columns:1fr;gap:12px}

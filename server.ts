@@ -41,6 +41,8 @@ app.use('/api/excel', express.json({ limit: '2mb' }));
 app.use('/api/preventas', express.json({ limit: '20mb' }));
 // Un Excel de conteos de Inventario activos (hasta 5.000 conteos).
 app.use('/api/formularios/respuestas/reemplazar', express.json({ limit: '5mb' }));
+// La plantilla de Estibas certificadas (hasta 2.000 envíos).
+app.use('/api/formularios/respuestas/varias', express.json({ limit: '2mb' }));
 // Las hojas del «4. Tránsitos» de la jefa (la plantilla de una hoja grande pesa unos MB).
 app.use('/api/inventario/hojas', express.json({ limit: '40mb' }));
 // La foto de perfil llega ya recortada (unas decenas de KB).

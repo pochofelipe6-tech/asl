@@ -15,7 +15,7 @@ import {
 import type {
   Cantidades, Condicion, DetalleBloqueo, FilaBloqueo, FilaVsAnterior, ListaMotivos, OpcionesBloqueos, ResultadoBloqueos, TablasVsAnterior,
 } from '../shared/bloqueados';
-import { MESES, diaDeIso, fechaDeDia, isoDeDia } from '../shared/t1';
+import { diaDeIso, fechaDeDia, isoDeDia } from '../shared/t1';
 
 const SVG = 'http://www.w3.org/2000/svg';
 
@@ -26,8 +26,8 @@ const cantidad = (n: number) => (n > 0 && n < 0.5 ? '<1' : Math.round(n).toLocal
 const conHl = (n: number) => `${cantidad(n)} HL`;
 const entero = (n: number) => Math.round(n).toLocaleString('es-CO');
 const porcentaje = (parte: number, total: number) => (total ? `${(parte / total * 100).toLocaleString('es-CO', { minimumFractionDigits: 1, maximumFractionDigits: 1 })} %` : '0 %');
-const MES_CORTO = MESES.map(m => m.slice(0, 3));
-const diaCorto = (dia: number) => { const f = fechaDeDia(dia); return `${f.getUTCDate()} ${MES_CORTO[f.getUTCMonth()]}`; };
+/** En el eje de los días va solo el número del día (sin «nov» ni «dic»); la fecha completa sale al pasar el cursor. */
+const diaCorto = (dia: number) => String(fechaDeDia(dia).getUTCDate());
 const anchoTexto = (texto: string, tamano = 11.5) => texto.length * tamano * 0.58;
 const recortar = (t: string, n: number) => (t.length > n ? `${t.slice(0, n - 1)}…` : t);
 
@@ -296,11 +296,11 @@ function pintarTarjetas(r: ResultadoBloqueos, previo: ResultadoBloqueos | null) 
   const t = r.tarjetas, p = previo?.tarjetas ?? null;
   const hay = t.total > 0;
   porId('bqKpiTotal').textContent = hay ? conHl(t.total) : '—';
-  pintarCambio(porId('bqKpiTotalPie'), t.total, p ? p.total : null, previo?.dia ?? null);
   for (const k of CONDICIONES) {
     const id = k.charAt(0).toUpperCase() + k.slice(1);
     porId(`bqKpi${id}`).textContent = hay ? conHl(t[k]) : '—';
-    pintarCambio(porId(`bqKpi${id}Pie`), t[k], p ? p[k] : null, previo?.dia ?? null);
+    // Inventario total y disponible para venta van sin el cambio frente al día anterior.
+    if (k !== 'disponible') pintarCambio(porId(`bqKpi${id}Pie`), t[k], p ? p[k] : null, previo?.dia ?? null);
   }
   // Insights clave: la participación de cada condición (como la dona: fecha y CD).
   const d = r.distribucion;
@@ -394,8 +394,11 @@ const POR_PAGINA = 20;
 let paginaDetalle = 0;
 const buscar = porId<HTMLInputElement>('bqBuscar');
 const notaDetalle = porId('bqDetNota');
-/** Lo pueden escribir solo los administradores (modulos.ts avisa con «solo-lectura»; el servidor también lo exige). */
-let puedeEscribir = false;
+/**
+ * Lo pueden escribir solo los administradores (modulos.ts avisa con «solo-lectura» y deja el rol en <html data-rol>,
+ * por si el aviso llegó antes de que cargara esta página; el servidor también lo exige).
+ */
+let puedeEscribir = document.documentElement.dataset.rol === 'administrador';
 document.addEventListener('solo-lectura', e => { puedeEscribir = !(e as CustomEvent<boolean>).detail; pintarDetalle(); });
 
 const listaBloqueo = crear('datalist');

@@ -62,6 +62,8 @@ async function cargarUsuario() {
     activarMiCuenta(usuario);
     // Solo los administradores cargan o cambian datos (el servidor lo exige): a los demás se les esconde todo lo marcado
     // con data-escribe (subir archivos, guardar, editar, eliminar, llenar formularios). Ver y consultar sigue igual.
+    // El rol queda en <html data-rol>: la página que termina de cargar después del aviso lo lee al arrancar.
+    document.documentElement.dataset.rol = String(usuario.rol ?? '');
     marcarSoloLectura(usuario.rol !== 'administrador');
     if (usuario.rol === 'administrador') void mostrarPanelUsuarios();
   } catch {

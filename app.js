@@ -628,6 +628,7 @@ function normalizarRespuestas(formulario, datos) {
 // src/server/formularios.ts
 var TABLA_FALTANTE = "Falta crear la tabla de respuestas. Ejecuta supabase/formularios_schema.sql en Supabase.";
 var UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+var MAX_RESPUESTAS_POR_LOTE = 2e3;
 function rutasFormularios(pool, sesion) {
   const router = express3.Router();
   router.use((req, res, next) => {
@@ -763,6 +764,46 @@ function rutasFormularios(pool, sesion) {
       fallo(res, error, "Reemplazo", "No se pudo guardar el archivo. No se borr\xF3 nada; reintenta en un momento.");
     } finally {
       client?.release();
+    }
+  });
+  router.post("/respuestas/varias", async (req, res) => {
+    const formulario = buscarFormulario(req.body?.formulario);
+    if (!formulario) {
+      res.status(404).json({ error: "El formulario no existe." });
+      return;
+    }
+    if (!pool) {
+      res.status(503).json({ error: "Configura la conexi\xF3n de Supabase para guardar." });
+      return;
+    }
+    const lista = req.body?.respuestas;
+    if (!Array.isArray(lista) || !lista.length) {
+      res.status(400).json({ error: "El archivo no trae respuestas para guardar." });
+      return;
+    }
+    if (lista.length > MAX_RESPUESTAS_POR_LOTE) {
+      res.status(400).json({ error: `Se pueden subir hasta ${MAX_RESPUESTAS_POR_LOTE.toLocaleString("es-CO")} respuestas por archivo.` });
+      return;
+    }
+    const filas = [];
+    for (let i = 0; i < lista.length; i++) {
+      try {
+        filas.push({ respuestas: normalizarRespuestas(formulario, lista[i]) });
+      } catch (error) {
+        res.status(400).json({ error: `Respuesta ${i + 1}: ${error.message}` });
+        return;
+      }
+    }
+    const usuario = sesion(req);
+    try {
+      await pool.query(
+        `insert into public.formularios_respuestas (formulario, respuestas, usuario_id, usuario_nombre)
+         select $1, x.respuestas, $3, $4 from jsonb_to_recordset($2::jsonb) as x(respuestas jsonb)`,
+        [formulario.id, JSON.stringify(filas), usuario.sub, `${usuario.nombre} (plantilla)`]
+      );
+      res.status(201).json({ guardadas: filas.length });
+    } catch (error) {
+      fallo(res, error, "Guardado en lote", "No se pudo guardar el archivo. No se guard\xF3 nada; reintenta en un momento.");
     }
   });
   async function buscarRespuesta(req, res, db) {
@@ -3759,6 +3800,7 @@ var app = express11();
 app.use("/api/excel", express11.json({ limit: "2mb" }));
 app.use("/api/preventas", express11.json({ limit: "20mb" }));
 app.use("/api/formularios/respuestas/reemplazar", express11.json({ limit: "5mb" }));
+app.use("/api/formularios/respuestas/varias", express11.json({ limit: "2mb" }));
 app.use("/api/inventario/hojas", express11.json({ limit: "40mb" }));
 app.use("/api/perfil/foto", express11.json({ limit: "600kb" }));
 app.use("/api/sora/claude", express11.json({ limit: "200kb" }));

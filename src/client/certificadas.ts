@@ -1,17 +1,20 @@
 // Envío de estibas certificadas (Warehouse → /estibas-certificadas): las estibas que los CD envían certificadas a las
-// plantas, registradas con «Registrar envío» (las preguntas del Forms «ENVIO SIDER CERTIFICADOS / REGIONAL NORTE»; si
-// queda un Excel del Forms cargado antes, se suma). Como el Excel del equipo: primero el cuadro del mes por CD y planta (Meta MTD, Real
+// plantas, registradas con «Registrar envío» (las preguntas del Forms «ENVIO SIDER CERTIFICADOS / REGIONAL NORTE») o
+// varias a la vez con «Subir plantilla» (la de «Descargar plantilla», o el Excel del Forms); si queda un Excel del Forms
+// cargado antes, se suma. Como el Excel del equipo: primero el cuadro del mes por CD y planta (Meta MTD, Real
 // MTD, %, % General), las metas (Meta FM; las cambian los administradores, hoja manual «certificadas:metas») y el
 // tablero: por día, destinos, por referencia, por CD, por mes y el detalle. Los cálculos: src/shared/certificadas.ts.
 // Misma familia visual que Bajas (t1.css, bajas.css) y Productos bloqueados (bloqueados.css).
+import * as XLSX from 'xlsx';
 import { porId } from './dom';
 import { SIN_CONEXION, crear, fecha, fechaLarga, formatoMomento, nombreMes, plural, porTexto } from './inventario-comun';
 import {
-  DIAS_META, ID_METAS, PLANTAS_CUADRO, calcularCertificadas, conMeta, filasCertificadas, filasDeFormulario, leerMetas, opcionesCertificadas,
+  COLUMNAS_PLANTILLA, DIAS_META, ID_METAS, PLANTAS_CUADRO, calcularCertificadas, conMeta, filasCertificadas, filasDeFormulario, leerMetas,
+  leerPlantillaCertificadas, opcionesCertificadas, sinRepetidos,
 } from '../shared/certificadas';
 import type { CeldaCuadro, ColumnasCertificadas, FilaCertificada, FilaCuadro, ListaMetas, OpcionesCertificadas, PlantaCuadro, ResultadoCertificadas } from '../shared/certificadas';
 import { MESES, diaDeIso, fechaDeDia, isoDeDia } from '../shared/t1';
-import { buscarFormulario, normalizarValor, preguntasDe } from '../shared/formularios';
+import { CDS_REGIONAL_NORTE, DESTINOS_CERTIFICADAS, REFERENCIAS_CERTIFICADAS, buscarFormulario, normalizarValor, preguntasDe } from '../shared/formularios';
 
 const SVG = 'http://www.w3.org/2000/svg';
 
@@ -69,8 +72,11 @@ let metasListas = false;
 const filtro: Filtro = { desde: 0, hasta: 0, cds: [], destinos: [], referencias: [] };
 let rangoPorDefecto = true;
 let cargando: Promise<void> | null = null;
-/** Solo los administradores cambian datos (modulos.ts avisa con «solo-lectura»; el servidor también lo exige). */
-let puedeEscribir = false;
+/**
+ * Solo los administradores cambian datos (modulos.ts avisa con «solo-lectura» y deja el rol en <html data-rol>, por si
+ * el aviso llegó antes de que cargara esta página; el servidor también lo exige).
+ */
+let puedeEscribir = document.documentElement.dataset.rol === 'administrador';
 
 const anuncio = porId('ceAnuncio');
 const resumenTexto = porId('ceResumen');
@@ -573,63 +579,6 @@ function pintarCumplimientoCd(r: ResultadoCertificadas) {
   regional.title = `Real MTD ${entero(PLANTAS_CUADRO.reduce((s, p) => s + c.regional.plantas[p].real, 0))} de una meta MTD de ${entero(PLANTAS_CUADRO.reduce((s, p) => s + (c.regional.plantas[p].metaMtd ?? 0), 0))} estibas`;
 }
 
-const POR_PAGINA = 15;
-let paginaDetalle = 0;
-const buscar = porId<HTMLInputElement>('ceBuscar');
-function pintarDetalle() {
-  const caja = porId('ceDetalle');
-  if (!resultado) return;
-  const texto = buscar.value.trim().toLocaleLowerCase('es');
-  const lista = texto ? resultado.detalle.filter(f => `${f.cd} ${f.destino} ${f.referencia} ${f.placa} ${f.respuesta}`.toLocaleLowerCase('es').includes(texto)) : resultado.detalle;
-  porId('ceDetS').textContent = `${plural(lista.length, 'fila', 'filas')} del periodo · lo más reciente primero`;
-  if (!lista.length) { caja.replaceChildren(vacio(texto ? 'Nada coincide con la búsqueda.' : undefined)); return; }
-  const paginas = Math.ceil(lista.length / POR_PAGINA);
-  paginaDetalle = Math.min(paginaDetalle, paginas - 1);
-  const tabla = crear('table', 'bj-detalle ce-detalle');
-  const cabeza = tabla.createTHead().insertRow();
-  for (const [t, num] of [['Fecha', false], ['CD', false], ['Destino', false], ['Referencia', false], ['Placa', false], ['Estibas', true]] as const) cabeza.append(crear('th', num ? 'num' : undefined, t));
-  cabeza.append(crear('th', 'ce-acciones'));
-  const cuerpo = tabla.createTBody();
-  for (const f of lista.slice(paginaDetalle * POR_PAGINA, (paginaDetalle + 1) * POR_PAGINA)) {
-    const tr = cuerpo.insertRow();
-    const destino = crear('td');
-    const marca = crear('i', 't1-muestra');
-    marca.style.setProperty('--c', colorDestino(f.destino));
-    destino.append(marca, ` ${f.destino}`);
-    const acciones = crear('td', 'ce-acciones');
-    if (f.origen === 'app' && puedeEscribir) {
-      const borrar = crear('button', 'ce-borrar');
-      borrar.type = 'button';
-      borrar.setAttribute('aria-label', `Borrar el envío de ${f.cd} del ${fecha(f.fecha)}`);
-      borrar.title = 'Borrar este envío';
-      borrar.append(icono('M5 7h14M10 11v6M14 11v6M6.5 7l1 12.5h9l1-12.5M9.5 7V4.5h5V7'));
-      borrar.addEventListener('click', () => void borrarEnvio(f));
-      acciones.append(borrar);
-    }
-    tr.append(crear('td', 'bj-fecha', fecha(f.fecha)), crear('td', undefined, f.cd), destino, crear('td', undefined, f.referencia), crear('td', 'bj-doc', f.placa || '—'), crear('td', 'num', entero(f.estibas)), acciones);
-  }
-  const pie = tabla.createTFoot().insertRow();
-  const total = crear('th', undefined, `Total · ${plural(lista.length, 'fila', 'filas')}`);
-  total.colSpan = 5;
-  pie.append(total, crear('td', 'num', entero(lista.reduce((s, f) => s + f.estibas, 0))), crear('td'));
-  const paginacion = crear('div', 'bj-paginas');
-  const info = crear('span', undefined, `${entero(paginaDetalle * POR_PAGINA + 1)}–${entero(Math.min(lista.length, (paginaDetalle + 1) * POR_PAGINA))} de ${entero(lista.length)}`);
-  const flecha = (etiqueta: string, deshabilitada: boolean, ir: () => void, trazo: string) => {
-    const b = crear('button', 't1-flecha');
-    b.type = 'button';
-    b.setAttribute('aria-label', etiqueta);
-    b.disabled = deshabilitada;
-    b.append(icono(trazo));
-    b.addEventListener('click', () => { ir(); pintarDetalle(); });
-    return b;
-  };
-  paginacion.append(info, flecha('Página anterior', paginaDetalle === 0, () => { paginaDetalle--; }, 'm14.5 6-6 6 6 6'), flecha('Página siguiente', paginaDetalle >= paginas - 1, () => { paginaDetalle++; }, 'm9.5 6 6 6-6 6'));
-  const desliza = crear('div', 'bj-detalle-scroll');
-  desliza.append(tabla);
-  caja.replaceChildren(desliza, paginacion);
-}
-buscar.addEventListener('input', () => { paginaDetalle = 0; pintarDetalle(); });
-
 function pintarResumen(r: ResultadoCertificadas) {
   const partes = [filtro.desde === filtro.hasta ? fecha(filtro.desde) : `Del ${fecha(filtro.desde)} al ${fecha(filtro.hasta)}`];
   partes.push(r.tarjetas.estibas ? `${entero(r.tarjetas.estibas)} estibas en ${plural(r.tarjetas.respuestas, 'respuesta', 'respuestas')}` : 'sin estibas');
@@ -645,8 +594,6 @@ function pintar() {
   pintarTarjetas(resultado);
   pintarCuadro(resultado);
   pintarGraficos(resultado);
-  paginaDetalle = 0;
-  pintarDetalle();
 }
 let temporizador = 0;
 function recalcular(espera = 100) {
@@ -1026,19 +973,86 @@ formEnvio.addEventListener('submit', async e => {
 for (const id of ['ceRegistrar', 'ceVacioRegistrar']) porId(id).addEventListener('click', abrirFormulario);
 for (const id of ['ceFCerrar', 'ceFCancelar']) porId(id).addEventListener('click', () => dialogoEnvio.close());
 
-/** Borra un envío registrado en la app. */
-async function borrarEnvio(f: FilaCertificada) {
-  if (!f.id || !confirm(`¿Borrar el envío de ${entero(f.estibas)} estibas de ${f.cd} a ${f.destino} del ${fecha(f.fecha)}?`)) return;
+// ---------- La plantilla: varios envíos a la vez ----------
+
+const archivoPlantilla = porId<HTMLInputElement>('ceArchivoPlantilla');
+const botonesPlantilla = ['ceSubirPlantilla', 'ceVacioSubir'].map(id => porId<HTMLButtonElement>(id));
+const MAX_ARCHIVO = 10 * 1024 * 1024;
+
+/** El Excel con las columnas en la hoja «Envíos» y, en «Listas», los CD, las referencias y los destinos que acepta. */
+function descargarPlantilla() {
+  const libro = XLSX.utils.book_new();
+  const envios = XLSX.utils.aoa_to_sheet([[...COLUMNAS_PLANTILLA]]);
+  envios['!cols'] = [{ wch: 16 }, { wch: 36 }, { wch: 20 }, { wch: 22 }, { wch: 12 }, { wch: 16 }];
+  XLSX.utils.book_append_sheet(libro, envios, 'Envíos');
+  const n = Math.max(CDS_REGIONAL_NORTE.length, REFERENCIAS_CERTIFICADAS.length, DESTINOS_CERTIFICADAS.length);
+  const listas = XLSX.utils.aoa_to_sheet([
+    ['CD', 'Referencia', 'Destino'],
+    ...Array.from({ length: n }, (_, i) => [CDS_REGIONAL_NORTE[i] ?? '', REFERENCIAS_CERTIFICADAS[i] ?? '', DESTINOS_CERTIFICADAS[i] ?? '']),
+    [],
+    ['Cómo llenarla: una fila por envío en la hoja «Envíos». El CD, la referencia y el destino como en estas listas; la cantidad de estibas en número entero; la placa del vehículo; y la fecha de envío (día/mes/año).'],
+  ]);
+  listas['!cols'] = [{ wch: 16 }, { wch: 36 }, { wch: 22 }];
+  XLSX.utils.book_append_sheet(libro, listas, 'Listas');
+  XLSX.writeFile(libro, 'Plantilla estibas certificadas.xlsx');
+}
+
+/** Las hojas del archivo, cada una como filas (el CSV, como texto: así «10/12/2026» sigue siendo 10 de diciembre). */
+function hojasDelArchivo(bytes: Uint8Array): unknown[][][] {
+  const opciones = { dense: true, cellFormula: false, cellHTML: false, raw: true };
+  const libro = bytes[0] === 0xff && bytes[1] === 0xfe
+    ? XLSX.read(new TextDecoder('utf-16le').decode(bytes.subarray(2)), { ...opciones, type: 'string' })
+    : XLSX.read(bytes, { ...opciones, type: 'array' });
+  return libro.SheetNames.map(n => XLSX.utils.sheet_to_json<unknown[]>(libro.Sheets[n], { header: 1, raw: true, defval: null, blankrows: false }));
+}
+
+let subiendo = false;
+async function subirPlantilla(archivo: File) {
+  if (subiendo) return;
+  if (archivo.size > MAX_ARCHIVO) { avance(`El archivo pesa más de ${MAX_ARCHIVO / 1024 / 1024} MB.`, 'error'); return; }
+  subiendo = true;
+  for (const b of botonesPlantilla) b.disabled = true;
+  avance(`Leyendo «${archivo.name}»…`);
   try {
-    const r = await fetch(`/api/formularios/respuestas/${encodeURIComponent(f.id)}`, { method: 'DELETE' });
+    const lectura = leerPlantillaCertificadas(hojasDelArchivo(new Uint8Array(await archivo.arrayBuffer())), hoyColombia());
+    const { nuevos, repetidos } = sinRepetidos(lectura.envios, filas ?? []);
+    const conErrores = lectura.conError
+      ? `${plural(lectura.conError, 'fila tiene', 'filas tienen')} errores y no se ${lectura.conError === 1 ? 'sube' : 'suben'}: ${lectura.errores.join(' · ')}${lectura.conError > lectura.errores.length ? ' · …' : ''}`
+      : '';
+    if (!nuevos.length) {
+      const motivo = repetidos ? `${repetidos === 1 ? 'El envío del archivo ya estaba registrado' : `Los ${entero(repetidos)} envíos del archivo ya estaban registrados`}: no se guardó nada.` : 'El archivo no trae envíos para guardar.';
+      avance(conErrores ? `${motivo} ${conErrores}` : motivo, 'error');
+      return;
+    }
+    const resumen = `${plural(nuevos.length, 'envío', 'envíos')} (${entero(nuevos.reduce((s, e) => s + e.respuestas.estibas, 0))} estibas)`;
+    const yaEstaban = repetidos ? `${plural(repetidos, 'envío ya estaba registrado', 'envíos ya estaban registrados')} y no se ${repetidos === 1 ? 'repite' : 'repiten'}.` : '';
+    const avisos = [yaEstaban, conErrores.replace(/ · /g, '\n')].filter(Boolean);
+    if (!confirm(`¿Guardar ${resumen} de «${archivo.name}»?${avisos.length ? `\n\n${avisos.join('\n\n')}` : ''}`)) { avance('No se guardó la plantilla.'); return; }
+    avance(`Guardando ${resumen}…`);
+    const r = await fetch('/api/formularios/respuestas/varias', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ formulario: formularioEnvio.id, respuestas: nuevos.map(e => e.respuestas) }),
+    });
     if (r.status === 401) { location.replace('/'); return; }
-    if (!r.ok) { const cuerpo = await r.json().catch(() => ({})); throw new Error(cuerpo.error || 'No se pudo borrar.'); }
-    anuncio.textContent = 'Envío borrado.';
+    const cuerpo = await r.json().catch(() => ({}));
+    if (!r.ok) throw new Error(cuerpo.error || 'No se pudo guardar. Reintenta en un momento.');
+    anuncio.textContent = `Plantilla guardada: ${resumen}.`;
+    avance([`Plantilla guardada: ${resumen}.`, yaEstaban, conErrores].filter(Boolean).join(' '), 'ok');
     await cargar();
   } catch (falla) {
-    avance(`No se borró el envío: ${falla instanceof TypeError ? SIN_CONEXION : (falla as Error).message}`, 'error');
+    avance(`No se subió la plantilla: ${falla instanceof TypeError ? SIN_CONEXION : (falla as Error).message}`, 'error');
+  } finally {
+    subiendo = false;
+    for (const b of botonesPlantilla) b.disabled = false;
   }
 }
+for (const b of botonesPlantilla) b.addEventListener('click', () => archivoPlantilla.click());
+porId('ceBajarPlantilla').addEventListener('click', descargarPlantilla);
+archivoPlantilla.addEventListener('change', () => {
+  const archivo = archivoPlantilla.files?.[0];
+  archivoPlantilla.value = '';
+  if (archivo) void subirPlantilla(archivo);
+});
 
 /** Los envíos registrados en la app (formularios_respuestas). Sin la tabla o sin conexión, quedan los del Excel. */
 async function pedirEnviosApp(): Promise<FilaCertificada[]> {

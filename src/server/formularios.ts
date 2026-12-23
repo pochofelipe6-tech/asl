@@ -5,6 +5,8 @@ import { MAX_RESPUESTAS_LISTADO, buscarFormulario, normalizarRespuestas } from '
 
 const TABLA_FALTANTE = 'Falta crear la tabla de respuestas. Ejecuta supabase/formularios_schema.sql en Supabase.';
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+/** Lo que se guarda de una vez con POST /respuestas/varias (la plantilla de Estibas certificadas). */
+const MAX_RESPUESTAS_POR_LOTE = 2000;
 
 // Cualquier usuario con sesión puede registrar, editar y eliminar respuestas (decisión del usuario, 24/11/2026).
 interface UsuarioSesion { sub: string; nombre: string }
@@ -106,6 +108,35 @@ export function rutasFormularios(pool: pg.Pool | null, sesion: (req: Request) =>
       fallo(res, error, 'Reemplazo', 'No se pudo guardar el archivo. No se borró nada; reintenta en un momento.');
     } finally {
       client?.release();
+    }
+  });
+
+  /**
+   * Guarda varias respuestas de una vez (la plantilla de Estibas certificadas), sin tocar las que ya están: se guardan
+   * todas o ninguna (si una no es válida, no se guarda nada y se dice cuál).
+   */
+  router.post('/respuestas/varias', async (req, res) => {
+    const formulario = buscarFormulario(req.body?.formulario);
+    if (!formulario) { res.status(404).json({ error: 'El formulario no existe.' }); return; }
+    if (!pool) { res.status(503).json({ error: 'Configura la conexión de Supabase para guardar.' }); return; }
+    const lista: unknown = req.body?.respuestas;
+    if (!Array.isArray(lista) || !lista.length) { res.status(400).json({ error: 'El archivo no trae respuestas para guardar.' }); return; }
+    if (lista.length > MAX_RESPUESTAS_POR_LOTE) { res.status(400).json({ error: `Se pueden subir hasta ${MAX_RESPUESTAS_POR_LOTE.toLocaleString('es-CO')} respuestas por archivo.` }); return; }
+    const filas: { respuestas: unknown }[] = [];
+    for (let i = 0; i < lista.length; i++) {
+      try { filas.push({ respuestas: normalizarRespuestas(formulario, lista[i]) }); }
+      catch (error) { res.status(400).json({ error: `Respuesta ${i + 1}: ${(error as Error).message}` }); return; }
+    }
+    const usuario = sesion(req)!;
+    try {
+      await pool.query(
+        `insert into public.formularios_respuestas (formulario, respuestas, usuario_id, usuario_nombre)
+         select $1, x.respuestas, $3, $4 from jsonb_to_recordset($2::jsonb) as x(respuestas jsonb)`,
+        [formulario.id, JSON.stringify(filas), usuario.sub, `${usuario.nombre} (plantilla)`],
+      );
+      res.status(201).json({ guardadas: filas.length });
+    } catch (error) {
+      fallo(res, error, 'Guardado en lote', 'No se pudo guardar el archivo. No se guardó nada; reintenta en un momento.');
     }
   });
 
