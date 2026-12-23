@@ -1,11 +1,12 @@
 // Envío de estibas certificadas (Warehouse → /estibas-certificadas): las estibas que los CD envían certificadas a las
 // plantas (Palmar, Barranquilla e Itagüí), con lo que responden en el Forms «ENVIO SIDER CERTIFICADOS / REGIONAL NORTE».
-// Se sube el Excel de respuestas del Forms (trae todas las respuestas, así que cada carga reemplaza lo guardado) y la
-// página lo muestra como el Excel del equipo:
+// Los envíos se registran en la app, uno a uno con el formulario o varios a la vez con la plantilla (que también acepta
+// el Excel de respuestas del Forms), y la página los muestra como el Excel del equipo:
 // - El cuadro de primero (hoja Regional): por CD y planta, Meta MTD, Real MTD y %; y el % General.
 //   Meta día = Meta FM ÷ 30 (=L4/30); Meta MTD = Meta día × el día del mes (=BUSCARV(...)*DIA(HOY())); % = Real ÷ Meta.
 // - El tablero (hoja Dashboard): estibas por día, por referencia, por CD, por mes y destinos.
 // Las metas del mes (Meta FM por CD y planta) las cambian los administradores (hoja manual «certificadas:metas»).
+import { CDS_REGIONAL_NORTE, DESTINOS_CERTIFICADAS, REFERENCIAS_CERTIFICADAS } from './formularios.ts';
 import { numeroSap, separadorDecimal } from './numeros-sap.ts';
 import { cdDeUbicacion, isoDeDia } from './t1.ts';
 
@@ -105,14 +106,14 @@ function diaDe(v: unknown, mesPrimero: boolean): number | null {
   return Math.round((Date.UTC(+m[3], mes - 1, dia) - EPOCA) / 86_400_000);
 }
 
-export function leerCertificadas(filas: readonly (readonly unknown[])[]): Lectura<ColumnasCertificadas> {
-  const col = columnasDe(filas[0] ?? []);
-  if (!col) throw new Error('El archivo no tiene las columnas del Forms de estibas certificadas: el CD, el destino (planta), una fecha y la cantidad de estibas.');
-  const cds = indexador(), destinos = indexador(), referencias = indexador(), placas = indexador();
-  const c: ColumnasCertificadas = {
-    tipo: 'certificadas', version: 1, fecha: [], estibas: [], respuesta: [],
-    cd: [], cds: cds.lista, destino: [], destinos: destinos.lista, referencia: [], referencias: referencias.lista, placa: [], placas: placas.lista,
-  };
+/** Una respuesta del archivo ya leída (una por cada cantidad de estibas de la fila), con su número de fila del Excel. */
+interface RegistroArchivo { fila: number; id: number; dia: number; cd: string; cdTexto: string; destino: string; referencia: string; placa: string; estibas: number }
+
+/**
+ * Recorre las respuestas del archivo (la fila 0 es el encabezado): avisa cada registro y cada fila que no se puede
+ * leer, con su número de fila del Excel. Lo usan el Excel del Forms y la plantilla.
+ */
+function recorrerArchivo(filas: readonly (readonly unknown[])[], col: Columnas, registro: (r: RegistroArchivo) => void, omitir: (fila: number, motivo: string) => void) {
   // El orden de las fechas escritas como texto, para todo el archivo: si alguna de la fecha trae más de 12 adelante, es
   // día/mes; si la trae en el medio, mes/día. Si ninguna lo dice, lo dicen la hora de inicio o de finalización del Forms
   // (que van en el mismo orden), y si tampoco, el Excel del Forms va en mes/día.
@@ -130,39 +131,129 @@ export function leerCertificadas(filas: readonly (readonly unknown[])[]): Lectur
   const textos: string[] = [];
   for (let i = 1; i < filas.length; i++) for (const q of col.cantidades) { const v = filas[i]?.[q.col]; if (typeof v === 'string') textos.push(v); }
   const decimal = textos.length ? separadorDecimal(textos) : ',';
-  const omitidas: { fila: number; motivo: string }[] = [];
-  let desde: number | null = null, hasta: number | null = null;
   for (let i = 1; i < filas.length; i++) {
     const r = filas[i];
     if (!r || r.every(v => v === null || v === undefined || v === '')) continue;
     const cd = nombreCd(r[col.cd]), destino = nombreDestino(r[col.destino]);
     const dia = diaDe(r[col.fecha], mesPrimero);
-    if (!cd) { omitidas.push({ fila: i + 1, motivo: 'Sin CD' }); continue; }
-    if (!destino) { omitidas.push({ fila: i + 1, motivo: 'Sin destino' }); continue; }
-    if (dia === null) { omitidas.push({ fila: i + 1, motivo: 'Fecha no válida' }); continue; }
+    if (!cd) { omitir(i + 1, 'Sin CD'); continue; }
+    if (!destino) { omitir(i + 1, 'Sin destino'); continue; }
+    if (dia === null) { omitir(i + 1, 'Fecha no válida'); continue; }
     const id = col.id >= 0 && Number.isFinite(Number(r[col.id])) && cadena(r[col.id]) ? Number(r[col.id]) : i + 1;
+    const placa = col.placa >= 0 ? cadena(r[col.placa]).toUpperCase().replace(/\s+/g, '') : '';
     let alguna = false;
     for (const q of col.cantidades) {
       const v = r[q.col];
       const n = v === null || v === undefined || v === '' ? null : typeof v === 'number' ? v : numeroSap(String(v), decimal);
       if (n === null || !Number.isFinite(n) || n <= 0) continue;
       const referencia = col.referencia >= 0 ? cadena(r[col.referencia]) || 'Sin referencia' : q.referencia;
-      if (c.fecha.length >= MAX_FILAS_CERTIFICADAS) throw new Error(`El archivo supera ${MAX_FILAS_CERTIFICADAS.toLocaleString('es-CO')} filas.`);
-      c.fecha.push(dia);
-      c.estibas.push(n);
-      c.respuesta.push(id);
-      c.cd.push(cds.indice(cd.slice(0, 60)));
-      c.destino.push(destinos.indice(destino.slice(0, 60)));
-      c.referencia.push(referencias.indice(referencia.slice(0, 120)));
-      c.placa.push(placas.indice(col.placa >= 0 ? cadena(r[col.placa]).toUpperCase().replace(/\s+/g, '').slice(0, 20) : ''));
+      registro({ fila: i + 1, id, dia, cd, cdTexto: cadena(r[col.cd]).replace(/^cd\s+/i, ''), destino, referencia, placa, estibas: n });
       alguna = true;
     }
-    if (!alguna) { omitidas.push({ fila: i + 1, motivo: 'Sin cantidad de estibas' }); continue; }
-    desde = desde === null ? dia : Math.min(desde, dia);
-    hasta = hasta === null ? dia : Math.max(hasta, dia);
+    if (!alguna) omitir(i + 1, 'Sin cantidad de estibas');
   }
+}
+
+export function leerCertificadas(filas: readonly (readonly unknown[])[]): Lectura<ColumnasCertificadas> {
+  const col = columnasDe(filas[0] ?? []);
+  if (!col) throw new Error('El archivo no tiene las columnas del Forms de estibas certificadas: el CD, el destino (planta), una fecha y la cantidad de estibas.');
+  const cds = indexador(), destinos = indexador(), referencias = indexador(), placas = indexador();
+  const c: ColumnasCertificadas = {
+    tipo: 'certificadas', version: 1, fecha: [], estibas: [], respuesta: [],
+    cd: [], cds: cds.lista, destino: [], destinos: destinos.lista, referencia: [], referencias: referencias.lista, placa: [], placas: placas.lista,
+  };
+  const omitidas: { fila: number; motivo: string }[] = [];
+  let desde: number | null = null, hasta: number | null = null;
+  recorrerArchivo(filas, col, r => {
+    if (c.fecha.length >= MAX_FILAS_CERTIFICADAS) throw new Error(`El archivo supera ${MAX_FILAS_CERTIFICADAS.toLocaleString('es-CO')} filas.`);
+    c.fecha.push(r.dia);
+    c.estibas.push(r.estibas);
+    c.respuesta.push(r.id);
+    c.cd.push(cds.indice(r.cd.slice(0, 60)));
+    c.destino.push(destinos.indice(r.destino.slice(0, 60)));
+    c.referencia.push(referencias.indice(r.referencia.slice(0, 120)));
+    c.placa.push(placas.indice(r.placa.slice(0, 20)));
+    desde = desde === null ? r.dia : Math.min(desde, r.dia);
+    hasta = hasta === null ? r.dia : Math.max(hasta, r.dia);
+  }, (fila, motivo) => omitidas.push({ fila, motivo }));
   if (!c.fecha.length) throw new Error('El archivo no tiene respuestas con CD, destino, fecha y cantidad de estibas.');
   return { columnas: c, filas: c.fecha.length, omitidas, desde, hasta };
+}
+
+// ---------- La plantilla: varios envíos a la vez ----------
+
+/** Los encabezados de la plantilla (el lector también acepta el Excel que descarga el Forms, con sus preguntas). */
+export const COLUMNAS_PLANTILLA = ['CD', 'Referencia', 'Cantidad de estibas', 'Destino', 'Placa', 'Fecha de envío'] as const;
+export const MAX_ENVIOS_PLANTILLA = 2000;
+/** Errores que se muestran (el total de filas con error sí se cuenta completo). */
+const MAX_ERRORES_PLANTILLA = 20;
+export interface EnvioPlantilla { fila: number; respuestas: { cd: string; referencia: string; estibas: number; destino: string; placa: string; fecha: string } }
+export interface LecturaPlantilla { envios: EnvioPlantilla[]; errores: string[]; conError: number }
+
+const compacto = (v: unknown) => normal(v).replace(/[\s.]/g, '');
+/** La opción del Forms que corresponde al texto, sin importar tildes, mayúsculas, espacios ni puntos. */
+const opcionDe = (lista: readonly string[], ...textos: string[]) => lista.find(o => textos.some(t => t && compacto(o) === compacto(t)));
+
+/**
+ * Lee la plantilla (o el Excel del Forms) de varias hojas: usa la primera que tenga los encabezados en sus primeras
+ * filas. Cada fila es un envío con las respuestas del formulario de la app; las que tienen algo que el formulario no
+ * acepta (un CD, una referencia o un destino que no está en sus listas, sin placa, una fecha después de hoy…) no se
+ * suben, y se dice cuáles son. «hoy» va como "AAAA-MM-DD" (Colombia).
+ */
+export function leerPlantillaCertificadas(hojas: readonly (readonly (readonly unknown[])[])[], hoy: string): LecturaPlantilla {
+  let datos: readonly (readonly unknown[])[] | null = null, col: Columnas | null = null, desfase = 0;
+  for (const hoja of hojas) {
+    const i = hoja.slice(0, 10).findIndex(f => columnasDe(f ?? []) !== null);
+    if (i >= 0) { datos = hoja.slice(i); col = columnasDe(hoja[i]); desfase = i; break; }
+  }
+  if (!datos || !col) throw new Error(`El archivo no tiene las columnas de la plantilla: ${COLUMNAS_PLANTILLA.join(', ')}.`);
+  const porFila = new Map<number, EnvioPlantilla[]>();
+  const conError = new Set<number>();
+  const errores: string[] = [];
+  const error = (fila: number, motivo: string) => {
+    if (conError.has(fila)) return;
+    conError.add(fila);
+    if (errores.length < MAX_ERRORES_PLANTILLA) errores.push(`Fila ${fila}: ${motivo}`);
+  };
+  recorrerArchivo(datos, col, r => {
+    const fila = r.fila + desfase;
+    const cd = opcionDe(CDS_REGIONAL_NORTE, r.cd, r.cdTexto);
+    const referencia = opcionDe(REFERENCIAS_CERTIFICADAS, r.referencia);
+    const destino = opcionDe(DESTINOS_CERTIFICADAS, r.destino);
+    const fecha = isoDeDia(r.dia);
+    if (!cd) return error(fila, `el CD «${r.cdTexto || r.cd}» no está en la lista.`);
+    if (!referencia) return error(fila, `la referencia «${r.referencia}» no está en la lista.`);
+    if (!destino) return error(fila, `el destino «${r.destino}» no está en la lista (Planta Barranquilla, Planta Palmar o Planta Itagüí).`);
+    if (!Number.isInteger(r.estibas)) return error(fila, 'la cantidad de estibas debe ser un número entero.');
+    if (!r.placa) return error(fila, 'falta la placa del vehículo.');
+    if (r.placa.length > 20) return error(fila, 'la placa es demasiado larga.');
+    if (fecha < '2000-01-01') return error(fila, 'la fecha de envío no es válida.');
+    if (fecha > hoy) return error(fila, 'la fecha de envío es después de hoy.');
+    const lista = porFila.get(fila) ?? [];
+    lista.push({ fila, respuestas: { cd, referencia, estibas: r.estibas, destino, placa: r.placa, fecha } });
+    porFila.set(fila, lista);
+  }, (fila, motivo) => error(fila + desfase, `${motivo.charAt(0).toLowerCase()}${motivo.slice(1)}.`));
+  // Una fila con algún error no se sube completa (en el Excel del Forms una fila puede traer varias referencias).
+  const envios = [...porFila].filter(([fila]) => !conError.has(fila)).flatMap(([, lista]) => lista);
+  if (envios.length > MAX_ENVIOS_PLANTILLA) throw new Error(`Se pueden subir hasta ${MAX_ENVIOS_PLANTILLA.toLocaleString('es-CO')} envíos por archivo.`);
+  return { envios, errores, conError: conError.size };
+}
+
+/**
+ * Los envíos de la plantilla que ya están en el módulo (mismo día, CD, referencia, estibas, destino y placa) no se
+ * vuelven a guardar: así subir dos veces el mismo archivo no duplica nada.
+ */
+export function sinRepetidos(envios: readonly EnvioPlantilla[], registradas: readonly FilaCertificada[]): { nuevos: EnvioPlantilla[]; repetidos: number } {
+  const clave = (f: FilaCertificada) => [f.fecha, compacto(f.cd), compacto(f.referencia), f.estibas, f.destino, f.placa].join('|');
+  const ya = new Set(registradas.map(clave));
+  const nuevos: EnvioPlantilla[] = [];
+  let repetidos = 0;
+  for (const e of envios) {
+    const f = filasDeFormulario([{ id: '', creado_en: '', respuestas: e.respuestas }])[0];
+    if (f && ya.has(clave(f))) repetidos++;
+    else nuevos.push(e);
+  }
+  return { nuevos, repetidos };
 }
 
 export function validarColumnasCertificadas(datos: unknown): string | null {

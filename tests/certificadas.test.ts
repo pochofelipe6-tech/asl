@@ -1,8 +1,8 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import {
-  METAS_INICIALES, calcularCertificadas, conMeta, esEncabezadoCertificadas, filasCertificadas, leerCertificadas, leerMetas,
-  filasDeFormulario, opcionesCertificadas, validarColumnasCertificadas,
+  COLUMNAS_PLANTILLA, METAS_INICIALES, calcularCertificadas, conMeta, esEncabezadoCertificadas, filasCertificadas, leerCertificadas, leerMetas,
+  filasDeFormulario, leerPlantillaCertificadas, opcionesCertificadas, sinRepetidos, validarColumnasCertificadas,
 } from '../src/shared/certificadas.ts';
 import { diaDeIso } from '../src/shared/t1.ts';
 
@@ -128,4 +128,51 @@ test('las respuestas del formulario de la app se vuelven filas del módulo', () 
   // Se suman con las del Excel en el cuadro de primero.
   const r = calcularCertificadas(filas, { desde: d('2026-12-01'), hasta: d('2026-12-23'), cds: [], destinos: [], referencias: [] }, METAS_INICIALES);
   assert.deepEqual([r.tarjetas.estibas, r.tarjetas.respuestas], [31, 2]);
+});
+
+test('la plantilla: una fila por envío, con las listas del formulario; las filas con errores no se suben', () => {
+  const hoy = '2026-12-23';
+  const lectura = leerPlantillaCertificadas([
+    // Una hoja sin los encabezados se salta; en la otra, el encabezado puede no estar en la primera fila.
+    [['CD', 'Referencia', 'Destino'], ['Galapa', 'Envase Marron 330R', 'Planta Palmar']],
+    [
+      ['Plantilla de envíos'],
+      [...COLUMNAS_PLANTILLA],
+      ['CD Cúcuta', 'envase marron 330 r', 20, 'palmar', 'abc 123', d('2026-12-22')],
+      ['Montería', 'Botella Marron 1000Cc', '5', 'Planta Barranquilla', 'XYZ987', '21/12/2026'],
+      ['Bogotá', 'Envase Marron 330R', 3, 'Planta Palmar', 'AAA111', '21/12/2026'],
+      ['Galapa', 'Envase Rosado', 3, 'Planta Palmar', 'AAA111', '21/12/2026'],
+      ['Galapa', 'Envase Marron 330R', 3, 'Planta Palmar', '', '21/12/2026'],
+      ['Galapa', 'Envase Marron 330R', 2.5, 'Planta Palmar', 'AAA111', '21/12/2026'],
+      ['Galapa', 'Envase Marron 330R', 3, 'Planta Palmar', 'AAA111', '24/12/2026'],
+      ['Galapa', 'Envase Marron 330R', 3, '', 'AAA111', '21/12/2026'],
+      [null, null, null, null, null, null],
+    ],
+  ], hoy);
+  assert.deepEqual(lectura.envios, [
+    { fila: 3, respuestas: { cd: 'Cucuta', referencia: 'Envase Marron 330R', estibas: 20, destino: 'Planta Palmar', placa: 'ABC123', fecha: '2026-12-22' } },
+    { fila: 4, respuestas: { cd: 'Monteria', referencia: 'Botella Marron 1000Cc', estibas: 5, destino: 'Planta Barranquilla', placa: 'XYZ987', fecha: '2026-12-21' } },
+  ]);
+  assert.equal(lectura.conError, 6);
+  assert.deepEqual(lectura.errores.map(e => e.replace(/:.*/, '')), ['Fila 5', 'Fila 6', 'Fila 7', 'Fila 8', 'Fila 9', 'Fila 10']);
+  assert.match(lectura.errores[0], /CD «Bogotá» no está en la lista/);
+  assert.match(lectura.errores[1], /referencia «Envase Rosado»/);
+  assert.match(lectura.errores[2], /placa/);
+  assert.match(lectura.errores[3], /entero/);
+  assert.match(lectura.errores[4], /después de hoy/);
+  assert.match(lectura.errores[5], /sin destino/);
+  assert.throws(() => leerPlantillaCertificadas([[['Material', 'Cantidad']]], hoy), /columnas de la plantilla/);
+
+  // También sirve el Excel que descarga el Forms (las preguntas como encabezados).
+  const forms = leerPlantillaCertificadas([[
+    ['Id', 'Hora de inicio', 'Hora de finalización', 'Correo electrónico', 'Nombre', 'Seleccione el CD', 'Seleccione la referencia a enviar', 'Indique la cantidad de estibas a enviar', 'Destino de envío', 'Indique la placa del vehículo', 'Indique la fecha de envío'],
+    [7, '12/22/2026 8:00', '12/22/2026 8:05', 'anonymous', '', 'Galapa', 'Envase Marron 330R', 12, 'Planta Barranquilla', 'QWE456', d('2026-12-22')],
+  ]], hoy);
+  assert.deepEqual(forms.envios.map(e => e.respuestas), [{ cd: 'Galapa', referencia: 'Envase Marron 330R', estibas: 12, destino: 'Planta Barranquilla', placa: 'QWE456', fecha: '2026-12-22' }]);
+
+  // Lo que ya está en el módulo (mismo día, CD, referencia, estibas, destino y placa) no se repite.
+  const ya = filasDeFormulario([{ id: 'x', creado_en: '', respuestas: lectura.envios[0].respuestas }]);
+  const r = sinRepetidos(lectura.envios, ya);
+  assert.equal(r.repetidos, 1);
+  assert.deepEqual(r.nuevos.map(e => e.fila), [4]);
 });

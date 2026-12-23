@@ -173,3 +173,43 @@ test('editar y eliminar: cualquier usuario con sesión, siempre con las mismas r
     server.close();
   }
 });
+
+test('la plantilla de Estibas certificadas: guarda varios envíos de una vez, todos o ninguno', async () => {
+  const guardadas: unknown[][] = [];
+  const pool = {
+    query: async (sql: string, params: unknown[]) => {
+      if (sql.includes('insert into')) guardadas.push(params);
+      return { rows: [] };
+    },
+  } as unknown as pg.Pool;
+  const app = express();
+  app.use(express.json());
+  app.use('/api/formularios', rutasFormularios(pool, req => req.get('x-test-user') ? { sub: 'u1', nombre: 'Operador' } : null));
+  const server = app.listen(0);
+  await new Promise<void>(resolve => server.once('listening', resolve));
+  try {
+    const url = `http://localhost:${(server.address() as { port: number }).port}/api/formularios/respuestas/varias`;
+    const post = (body: unknown, conSesion = true) => fetch(url, {
+      method: 'POST', headers: { ...(conSesion ? { 'x-test-user': '1' } : {}), 'Content-Type': 'application/json' }, body: JSON.stringify(body),
+    });
+    const envio = { cd: 'Galapa', referencia: 'Envase Marron 330R', estibas: 20, destino: 'Planta Palmar', placa: 'ABC123', fecha: '2026-12-22' };
+    assert.equal((await post({ formulario: 'estibas-certificadas', respuestas: [envio] }, false)).status, 401);
+    assert.equal((await post({ formulario: 'otro', respuestas: [envio] })).status, 404);
+    assert.equal((await post({ formulario: 'estibas-certificadas', respuestas: [] })).status, 400);
+    // Una que no vale (sin placa): no se guarda ninguna y se dice cuál.
+    const mala = await post({ formulario: 'estibas-certificadas', respuestas: [envio, { ...envio, placa: '' }] });
+    assert.equal(mala.status, 400);
+    assert.match((await mala.json()).error, /^Respuesta 2: .*placa/);
+    assert.equal(guardadas.length, 0);
+
+    const bien = await post({ formulario: 'estibas-certificadas', respuestas: [envio, { ...envio, estibas: '7', destino: 'Planta Barranquilla' }] });
+    assert.equal(bien.status, 201);
+    assert.deepEqual(await bien.json(), { guardadas: 2 });
+    assert.equal(guardadas.length, 1);
+    assert.deepEqual(guardadas[0].slice(2), ['u1', 'Operador (plantilla)']);
+    const filas = JSON.parse(String(guardadas[0][1])) as { respuestas: Record<string, unknown> }[];
+    assert.deepEqual(filas.map(f => [f.respuestas.estibas, f.respuestas.destino]), [[20, 'Planta Palmar'], [7, 'Planta Barranquilla']]);
+  } finally {
+    server.close();
+  }
+});
