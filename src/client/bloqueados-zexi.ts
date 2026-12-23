@@ -2,9 +2,9 @@
 // Se lee en el mismo trabajador de Carga de datos y se calcula igual que allá (src/shared/formato-sap.ts: los HL de cada
 // material con Base Datos y lo guardado de Service Level), pero se guarda aparte, en el tipo «bloqueados»: Inventario y
 // los demás módulos no lo ven. En la página, sus días van encima de los del inventario general. Como allá, se quitan los
-// SKU de marketplace (los que no están en la hoja Fuente de Base Datos); sin Base Datos no se carga. Y solo van los
-// almacenes que lleva la hoja ZEXI del Excel (los que terminan en 01 o 28): el ZEXI completo trae también 4199, 4122…
-import { almacenZexi } from '../shared/bloqueados';
+// SKU de marketplace (los que no están en la hoja Fuente de Base Datos); sin Base Datos no se carga. Van todos los
+// almacenes (Producto, Envase, Multiempaque y PFN): la página abre con el filtro en Producto, que es lo que cuenta el Excel.
+import { TIPOS_ALMACEN, nombreTipoAlmacen, tipoAlmacen } from '../shared/bloqueados';
 import { diaDelNombre } from '../shared/fecha-nombre';
 import { calcularZexiSap } from '../shared/formato-sap';
 import type { FilaSap } from '../shared/formato-sap';
@@ -60,11 +60,7 @@ export async function cargarZexi(file: File, alAvance: (texto: string) => void):
   const lectura = await leerEnSegundoPlano(file, f => alAvance(`Leyendo ${file.name}… ${Math.round(f * 100)} %`));
   if (lectura.formato === 'plantas_sap') throw new Error(`${file.name} es el ZEXI de las plantas; aquí va el de los CD («ZEXI dd»).`);
   if (lectura.formato !== 'sap') throw new Error(`${file.name} no es el ZEXI de SAP (Fecha, Material, Descripción, Ce., Alm., Libre Util, In control-cal, Bloqueado 1, Total General y UM).`);
-  // Solo los almacenes que lleva la hoja ZEXI del Excel (los que terminan en 01 o 28), como el inventario de Service Level.
-  const quitadas = lectura.sap.filas.filter(f => !almacenZexi(f.alm));
-  const sap = { ...lectura.sap, filas: lectura.sap.filas.filter(f => almacenZexi(f.alm)) };
-  if (!sap.filas.length) throw new Error(`${file.name} no trae almacenes que terminen en 01 o 28 (los de la hoja ZEXI).`);
-  const almacenes = [...new Set(quitadas.map(f => f.alm))].sort();
+  const sap = lectura.sap;
   alAvance(`Calculando los HL de ${file.name}…`);
   // Un archivo de un solo día (o sin fecha) va en su fecha, o en la del nombre («ZEXI 23» → el 23), o en la de hoy.
   const fechas = [...new Set(sap.filas.map(f => f.fecha).filter((d): d is number => d !== null))].sort((a, b) => a - b);
@@ -74,11 +70,15 @@ export async function cargarZexi(file: File, alAvance: (texto: string) => void):
   const dias = [...new Set(calculo.lectura.columnas.fecha)].sort((a, b) => a - b);
   if (!dias.length) throw new Error(`${file.name} no trae inventario de la Regional Norte.`);
   const columnas = inventarioDeDias(calculo.lectura.columnas, new Set(dias));
+  // Cuántos registros trae de cada tipo de almacén (los que no son Producto se ven eligiéndolos en el filtro).
+  const porTipo = new Map<string, number>();
+  for (const i of columnas.alm ?? []) { const t = tipoAlmacen(columnas.alms?.[i] ?? ''); porTipo.set(t, (porTipo.get(t) ?? 0) + 1); }
+  const otros = [...porTipo].filter(([t]) => t !== TIPOS_ALMACEN[0].tipo).map(([t, n]) => `${nombreTipoAlmacen(t)} ${n}`);
   const cuando = dias.length === 1 ? `del ${fecha(dias[0])}` : `del ${fecha(dias[0])} al ${fecha(dias.at(-1)!)}`;
   const enCero = calculo.nuevos.filter(n => !n.de).length;
   const avisos = [
     enCero ? `${plural(enCero, 'material no está', 'materiales no están')} en Base Datos y ${enCero === 1 ? 'queda' : 'quedan'} en 0 HL.` : '',
-    quitadas.length ? `Se ${quitadas.length === 1 ? 'quita' : 'quitan'} ${plural(quitadas.length, 'fila', 'filas')} de almacenes que no van en la hoja ZEXI (solo van los que terminan en 01 o 28): ${almacenes.slice(0, 8).join(', ')}${almacenes.length > 8 ? '…' : ''}.` : '',
+    otros.length ? `Además de Producto trae: ${otros.join(', ')} (se ven eligiéndolos en el filtro «Almacén virtual»; la página abre en Producto, como el Excel).` : '',
     calculo.sinFuente.length ? `Se ${calculo.sinFuente.length === 1 ? 'quita' : 'quitan'} ${plural(calculo.sinFuente.length, 'SKU de marketplace', 'SKU de marketplace')} (no están en la hoja Fuente de Base Datos), igual que en Service Level → Carga de datos.` : '',
   ].filter(Boolean);
   const pregunta = `¿Cargar ${file.name} en Productos bloqueados?\n\nInventario ${cuando}: ${plural(columnas.fecha.length, 'registro', 'registros')} de la Regional Norte.`

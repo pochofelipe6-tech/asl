@@ -43,6 +43,7 @@ html:not([data-tema="claro"]) .bq-detalle .bq-bloqueado{color:#f87171}
 .bq-motivo-campo.bq-guardando{border-color:#f59e0b}
 .bq-motivo-campo.bq-guardado{border-color:#22c55e;box-shadow:0 0 0 3px #22c55e33}
 .bq-motivo-campo.bq-con-error{border-color:#dc2626;box-shadow:0 0 0 3px #dc262633}
+select.bq-motivo-lista{padding:0 4px;cursor:pointer}
 
 .bq-app #bqCondicion{min-width:205px}
 .bq-detalle .bq-cero{color:var(--t1-suave);font-weight:600}
