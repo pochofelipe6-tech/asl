@@ -504,7 +504,7 @@ function pintarGraficos(r: ResultadoCertificadas) {
     filas: filasDestinos(x.porDestino, x.estibas), elegida: filtro.cds.includes(x.cd),
   })), b => alternar('cds', b.clave)));
   void destinosVistos;
-  pintarTablaCd(r);
+  pintarCumplimientoCd(r);
 
   porId('ceGMesS').textContent = `${plural(r.porMes.length, 'mes', 'meses')} · por planta · no le afecta el rango de fechas`;
   ponerDibujo('ceGMes', () => {
@@ -519,26 +519,58 @@ function pintarGraficos(r: ResultadoCertificadas) {
   });
 }
 
-/** «Cantidad de estibas certificadas por CD» del Excel: cada CD con lo enviado en el periodo y el total Regional. */
-function pintarTablaCd(r: ResultadoCertificadas) {
-  const conEnvios = new Map(r.porCd.map(x => [x.cd, x.estibas]));
-  // También los CD con meta que no enviaron (en 0), como en el Excel.
-  const cds = [...r.porCd.map(x => x.cd), ...Object.keys(metas.metas).filter(cd => !conEnvios.has(cd) && (!filtro.cds.length || filtro.cds.includes(cd)))];
-  porId('ceTCdS').textContent = `${plural(cds.length, 'CD', 'CD')} · el periodo elegido`;
-  const tabla = crear('table', 'ce-tcd-tabla');
-  const cuerpo = tabla.createTBody();
-  for (const cd of cds) {
-    const tr = cuerpo.insertRow();
-    tr.append(crear('th', undefined, cd), crear('td', 'num', entero(conEnvios.get(cd) ?? 0)));
-  }
-  const regional = crear('div', 'ce-regional');
-  regional.append(crear('span', undefined, 'Regional'), crear('strong', undefined, entero(r.tarjetas.estibas)));
-  const lado = crear('div', 'ce-tcd-lado');
-  lado.append(crear('p', 'ce-tcd-vertical', 'Cantidad de estibas certificadas por CD'));
-  const todo = crear('div', 'ce-tcd-todo');
-  // Todos los CD a la vista, sin barra de desplazamiento.
-  todo.append(lado, tabla, regional);
-  porId('ceTCd').replaceChildren(todo);
+const COLOR_CUMPLE = '#16a34a', COLOR_NO_CUMPLE = '#dc2626';
+/** Barras del % de cumplimiento de cada CD (el % General del cuadro de primero) con la línea de la meta (100 %). */
+function dibujarCumplimiento(caja: HTMLElement, filasCd: readonly FilaCuadro[]) {
+  const ancho = Math.floor(caja.clientWidth);
+  if (!ancho) return;
+  if (!filasCd.length) { caja.replaceChildren(vacio('Sin CD con meta para este mes.')); return; }
+  const FILA = filasCd.length > 14 ? 24 : 28, GROSOR = filasCd.length > 14 ? 14 : 18, ARRIBA = 18;
+  const IZQ = Math.round(Math.min(ancho * 0.4, Math.max(...filasCd.map(x => anchoTexto(x.cd, 12))) + 18));
+  const DER = Math.round(Math.max(...filasCd.map(x => anchoTexto(pctEntero(x.general), 11.5))) + 14);
+  const tope = Math.max(1, ...filasCd.map(x => x.general ?? 0));
+  const largo = Math.max(40, ancho - IZQ - DER);
+  const alto = ARRIBA + filasCd.length * FILA + 4;
+  const hayEleccion = filtro.cds.length > 0;
+  const svg = nodo('svg', { width: ancho, height: alto, viewBox: `0 0 ${ancho} ${alto}`, class: 'bj-svg bj-filtra', role: 'img' });
+  svg.setAttribute('aria-label', filasCd.map(x => `${x.cd}: ${pctEntero(x.general)} de cumplimiento`).join('. '));
+  svg.append(nodo('line', { x1: IZQ, x2: IZQ, y1: ARRIBA - 4, y2: alto, class: 'bj-base' }));
+  filasCd.forEach((x, i) => {
+    const y = ARRIBA + i * FILA, centro = y + FILA / 2, pct = x.general ?? 0;
+    const elegida = filtro.cds.includes(x.cd);
+    const g = nodo('g', { class: `bj-marca${elegida ? ' bj-elegida' : ''}${hayEleccion && !elegida ? ' bj-atenuada' : ''}` });
+    g.append(nodo('rect', { x: 0, y: y + 1, width: ancho, height: FILA - 2, rx: 6, class: 'bj-zona' }));
+    g.append(nodo('text', { x: IZQ - 9, y: centro, 'text-anchor': 'end', 'dominant-baseline': 'central', class: 'bj-eje bj-eje-cat' }, x.cd));
+    const w = pct > 0 ? Math.max(2, (pct / tope) * largo) : 0;
+    if (w) g.append(nodo('rect', { x: IZQ, y: centro - GROSOR / 2, width: w, height: GROSOR, rx: 3, class: 'bj-barra', style: `--c:${pct >= 1 ? COLOR_CUMPLE : COLOR_NO_CUMPLE}` }));
+    g.append(nodo('text', { x: IZQ + w + 6, y: centro, 'dominant-baseline': 'central', class: 'bj-cifra' }, pctEntero(x.general)));
+    const filasTip: FilaTip[] = PLANTAS_CUADRO.filter(p => x.plantas[p].metaMtd !== null || x.plantas[p].real > 0).map(p => {
+      const cel = x.plantas[p];
+      return { nombre: p, valor: cel.metaMtd === null ? `${entero(cel.real)} (sin meta)` : `${entero(cel.real)} de ${entero(cel.metaMtd)} · ${pctEntero(cel.pct)}`, color: colorDestino(p) };
+    });
+    filasTip.push({ nombre: '% General', valor: pctEntero(x.general), fuerte: true });
+    g.addEventListener('pointermove', e => mostrarTip(x.cd, filasTip, e.clientX, e.clientY, elegida ? 'Clic para quitar este filtro' : 'Clic para filtrar toda la página'));
+    g.addEventListener('pointerleave', ocultarTip);
+    g.addEventListener('click', () => { ocultarTip(); alternar('cds', x.cd); });
+    svg.append(g);
+  });
+  // La meta: 100 % (encima de las barras, para que se vea dónde está).
+  const xMeta = IZQ + largo / tope;
+  svg.append(nodo('line', { x1: xMeta, x2: xMeta, y1: ARRIBA - 4, y2: alto, class: 'ce-meta-linea' }));
+  svg.append(nodo('text', { x: Math.min(xMeta, ancho - 30), y: ARRIBA - 8, 'text-anchor': 'middle', class: 'bj-eje' }, 'Meta 100%'));
+  caja.replaceChildren(svg);
+}
+/** «% de cumplimiento por CD» (en lugar de la cantidad por CD): de mayor a menor, con el % Regional al lado. */
+function pintarCumplimientoCd(r: ResultadoCertificadas) {
+  const c = r.cuadro;
+  const conMeta = c.filas.filter(x => x.general !== null).sort((a, b) => (b.general ?? 0) - (a.general ?? 0) || porTexto(a.cd, b.cd));
+  const sinMeta = c.filas.filter(x => x.general === null).map(x => x.cd);
+  porId('ceTCdS').textContent = `${plural(conMeta.length, 'CD', 'CD')} · ${nombreMes(mesDeDia(c.dia))} hasta el ${fecha(c.dia)} · Palmar y Barranquilla${sinMeta.length ? ` · sin meta: ${sinMeta.join(', ')}` : ''}`;
+  ponerDibujo('ceTCdG', () => dibujarCumplimiento(porId('ceTCdG'), conMeta));
+  const regional = porId('ceTCdRegional');
+  const valor = crear('strong', claseCumple(c.regional.general), c.regional.general === null ? '—' : pctEntero(c.regional.general));
+  regional.replaceChildren(crear('span', undefined, 'Regional'), valor);
+  regional.title = `Real MTD ${entero(PLANTAS_CUADRO.reduce((s, p) => s + c.regional.plantas[p].real, 0))} de una meta MTD de ${entero(PLANTAS_CUADRO.reduce((s, p) => s + (c.regional.plantas[p].metaMtd ?? 0), 0))} estibas`;
 }
 
 const POR_PAGINA = 15;

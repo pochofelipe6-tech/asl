@@ -94,15 +94,21 @@ void cargarUsuario();
 function ponerSora() {
   if (location.pathname === '/wall-e' || document.querySelector('.sora-lanzador')) return;
   // El personaje de Walle (sin fondo) flota en la esquina. Al tocarlo abre la conversación en un chat pequeño, en la misma
-  // página (la página /wall-e en modo burbuja, dentro de un marco); se carga la primera vez que se abre.
+  // página (la página /wall-e en modo burbuja, dentro de un marco); se carga la primera vez que se abre. Se puede arrastrar
+  // a cualquier parte de la pantalla: el lugar se recuerda en este equipo y el chat se abre a su lado.
   const estilo = document.createElement('style');
-  estilo.textContent = `.sora-lanzador{position:fixed;right:14px;bottom:10px;z-index:60;display:block;line-height:0;text-decoration:none;filter:drop-shadow(0 8px 14px #000a) drop-shadow(0 0 10px #ffb02059);transition:transform .18s ease,filter .18s ease}
+  estilo.textContent = `.sora-lanzador{position:fixed;right:14px;bottom:10px;z-index:60;display:block;line-height:0;text-decoration:none;touch-action:none;user-select:none;-webkit-user-select:none;cursor:grab;filter:drop-shadow(0 8px 14px #000a) drop-shadow(0 0 10px #ffb02059);transition:transform .18s ease,filter .18s ease}
 .sora-lanzador img{display:block;width:auto;height:96px;animation:sora-flota 3.4s ease-in-out infinite}
 .sora-lanzador:hover{transform:translateY(-3px) scale(1.05);filter:drop-shadow(0 10px 16px #000a) drop-shadow(0 0 16px #ffb020a6)}
 .sora-lanzador:focus-visible{outline:3px solid #ffba48;outline-offset:4px;border-radius:14px}
 .sora-globo{position:absolute;right:calc(100% + 2px);bottom:56px;padding:7px 12px;border-radius:14px 14px 4px 14px;background:#33240a;color:#fff;font:700 13px/1.2 system-ui,sans-serif;white-space:nowrap;box-shadow:0 0 0 1px #ffb02073,0 10px 24px -10px #000c;opacity:0;transform:translateX(6px);transition:opacity .18s ease,transform .18s ease;pointer-events:none}
 .sora-lanzador:hover .sora-globo,.sora-lanzador:focus-visible .sora-globo{opacity:1;transform:none}
 .sora-lanzador[aria-expanded="true"] .sora-globo{display:none}
+.sora-lanzador.arrastrando{cursor:grabbing;transition:none;transform:scale(1.06)}
+.sora-lanzador.arrastrando .sora-globo{display:none}
+.sora-lanzador img{-webkit-user-drag:none;pointer-events:none}
+.sora-lanzador.globo-derecha .sora-globo{right:auto;left:calc(100% + 2px);border-radius:14px 14px 14px 4px;transform:translateX(-6px)}
+.sora-lanzador.globo-derecha:hover .sora-globo,.sora-lanzador.globo-derecha:focus-visible .sora-globo{transform:none}
 .sora-panel{position:fixed;right:18px;bottom:116px;z-index:61;display:flex;flex-direction:column;width:min(400px,calc(100vw - 24px));height:min(600px,calc(100vh - 136px));border:1px solid #ffb02040;border-radius:18px;overflow:hidden;background:#111214;box-shadow:0 24px 60px -20px #000e,0 0 32px -12px #ffb02080;opacity:0;transform:translateY(12px) scale(.97);transform-origin:bottom right;transition:opacity .18s ease,transform .18s ease}
 .sora-panel.abierto{opacity:1;transform:none}
 .sora-panel[hidden]{display:none}
@@ -125,7 +131,8 @@ function ponerSora() {
   const enlace = document.createElement('a');
   enlace.className = 'sora-lanzador';
   enlace.href = '/wall-e';
-  enlace.title = 'Pregúntale a Walle, el asistente de la operación';
+  enlace.title = 'Pregúntale a Walle, el asistente de la operación. Arrástralo para moverlo a donde quieras.';
+  enlace.draggable = false;
   enlace.setAttribute('aria-label', 'Abrir el chat con Walle, el asistente de la operación');
   enlace.setAttribute('aria-expanded', 'false');
   enlace.setAttribute('aria-controls', 'soraPanel');
@@ -133,6 +140,7 @@ function ponerSora() {
   imagen.src = '/img/wall-e/boton.png?v=walle2';
   imagen.alt = '';
   imagen.decoding = 'async';
+  imagen.draggable = false;
   imagen.addEventListener('error', () => enlace.classList.add('sin-imagen'));
   const globo = document.createElement('span');
   globo.className = 'sora-globo';
@@ -148,6 +156,87 @@ function ponerSora() {
   panel.innerHTML = '<header class="sora-panel-cabeza"><img src="/img/wall-e/cara.png?v=walle2" alt=""><span><strong>Walle</strong><small>Asistente de la operación</small></span>'
     + '<a class="sora-panel-boton" href="/wall-e" title="Abrir en pantalla completa" aria-label="Abrir Walle en pantalla completa"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M14 4h6v6M10 20H4v-6M20 4l-7 7M4 20l7-7"/></svg></a>'
     + '<button class="sora-panel-boton" type="button" title="Cerrar" aria-label="Cerrar el chat con Walle"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"/></svg></button></header>';
+  // ---- Moverlo: el lugar es la esquina de arriba a la izquierda, en fracciones de la ventana (sigue bien al cambiar de tamaño).
+  const CLAVE_LUGAR = 'walle-lugar';
+  const MARGEN = 6;
+  let lugar: { x: number; y: number } | null = null;
+  try {
+    const guardado = JSON.parse(localStorage.getItem(CLAVE_LUGAR) ?? 'null') as { x?: unknown; y?: unknown } | null;
+    if (guardado && typeof guardado.x === 'number' && typeof guardado.y === 'number' && Number.isFinite(guardado.x) && Number.isFinite(guardado.y)) lugar = { x: guardado.x, y: guardado.y };
+  } catch { /* Sin almacenamiento: queda en la esquina. */ }
+  const colocar = (izquierda: number, arriba: number) => {
+    const ancho = enlace.offsetWidth, alto = enlace.offsetHeight;
+    const x = Math.round(Math.min(Math.max(MARGEN, izquierda), innerWidth - ancho - MARGEN));
+    const y = Math.round(Math.min(Math.max(MARGEN, arriba), innerHeight - alto - MARGEN));
+    enlace.style.left = `${x}px`;
+    enlace.style.top = `${y}px`;
+    enlace.style.right = 'auto';
+    enlace.style.bottom = 'auto';
+    // El globo «Pregúntale a Walle» sale hacia el lado donde hay espacio.
+    enlace.classList.toggle('globo-derecha', x + ancho / 2 < innerWidth / 2);
+  };
+  /** El chat se abre al lado de Walle (en el celular ocupa casi toda la pantalla, como siempre). */
+  const ubicarPanel = () => {
+    if (!lugar || innerWidth <= 560) {
+      panel.style.left = panel.style.top = panel.style.right = panel.style.bottom = panel.style.transformOrigin = '';
+      return;
+    }
+    const r = enlace.getBoundingClientRect();
+    const ancho = panel.offsetWidth || Math.min(400, innerWidth - 24), alto = panel.offsetHeight || Math.min(600, innerHeight - 136);
+    const derecha = r.left + r.width / 2 > innerWidth / 2;
+    const arriba = r.top - alto - 10 >= 8;
+    const x = Math.min(Math.max(8, derecha ? r.right - ancho : r.left), innerWidth - ancho - 8);
+    const y = Math.min(Math.max(8, arriba ? r.top - alto - 10 : r.bottom + 10), innerHeight - alto - 8);
+    panel.style.left = `${Math.round(x)}px`;
+    panel.style.top = `${Math.round(y)}px`;
+    panel.style.right = 'auto';
+    panel.style.bottom = 'auto';
+    panel.style.transformOrigin = `${arriba ? 'bottom' : 'top'} ${derecha ? 'right' : 'left'}`;
+  };
+  const aplicarLugar = () => {
+    if (lugar) colocar(lugar.x * innerWidth, lugar.y * innerHeight);
+    ubicarPanel();
+  };
+  let arrastre: { id: number; dx: number; dy: number; x0: number; y0: number; movio: boolean } | null = null;
+  // Al soltarlo después de moverlo no se abre el chat.
+  let recienMovido = false;
+  enlace.addEventListener('pointerdown', e => {
+    recienMovido = false;
+    if (e.button !== 0) return;
+    const r = enlace.getBoundingClientRect();
+    arrastre = { id: e.pointerId, dx: e.clientX - r.left, dy: e.clientY - r.top, x0: e.clientX, y0: e.clientY, movio: false };
+    // Desde que lo toca, los movimientos le llegan a Walle aunque el puntero salga de él (o pase sobre el chat).
+    try { enlace.setPointerCapture(e.pointerId); } catch { /* Sin captura: igual se mueve mientras esté encima. */ }
+  });
+  enlace.addEventListener('pointermove', e => {
+    if (!arrastre || e.pointerId !== arrastre.id) return;
+    if (!arrastre.movio) {
+      if (Math.hypot(e.clientX - arrastre.x0, e.clientY - arrastre.y0) < 6) return;
+      arrastre.movio = true;
+      enlace.classList.add('arrastrando');
+    }
+    e.preventDefault();
+    colocar(e.clientX - arrastre.dx, e.clientY - arrastre.dy);
+    if (!panel.hidden) ubicarPanel();
+  });
+  const soltar = (e: PointerEvent) => {
+    if (!arrastre || e.pointerId !== arrastre.id) return;
+    if (arrastre.movio) {
+      const r = enlace.getBoundingClientRect();
+      lugar = { x: r.left / innerWidth, y: r.top / innerHeight };
+      try { localStorage.setItem(CLAVE_LUGAR, JSON.stringify(lugar)); } catch { /* Sin almacenamiento: se queda ahí hasta recargar. */ }
+      enlace.classList.remove('arrastrando');
+      recienMovido = true;
+      ubicarPanel();
+    }
+    arrastre = null;
+  };
+  enlace.addEventListener('pointerup', soltar);
+  enlace.addEventListener('pointercancel', soltar);
+  enlace.addEventListener('dragstart', e => e.preventDefault());
+  window.addEventListener('resize', aplicarLugar);
+  imagen.addEventListener('load', aplicarLugar);
+
   let marco: HTMLIFrameElement | null = null;
   // Si Walle trajo al usuario a esta página (o dejó el chat abierto), el chat sigue abierto aquí.
   const recordar = (estado: string) => { try { sessionStorage.setItem('sora-chat', estado); } catch { /* Sin almacenamiento. */ } };
@@ -161,6 +250,7 @@ function ponerSora() {
       panel.append(marco);
     }
     panel.hidden = false;
+    ubicarPanel();
     enlace.setAttribute('aria-expanded', 'true');
     recordar('abierto');
     requestAnimationFrame(() => { panel.classList.add('abierto'); marco?.focus(); });
@@ -175,6 +265,7 @@ function ponerSora() {
     enlace.focus();
   };
   enlace.addEventListener('click', e => {
+    if (recienMovido) { e.preventDefault(); recienMovido = false; return; }
     if (e.button !== 0 || e.ctrlKey || e.metaKey || e.shiftKey || e.altKey) return;
     e.preventDefault();
     if (panel.hidden) abrir(); else cerrar();
@@ -185,6 +276,7 @@ function ponerSora() {
   window.addEventListener('message', e => { if (e.origin === location.origin && (e.data as { sora?: string } | null)?.sora === 'cerrar' && !panel.hidden) cerrar(); });
   document.head.append(estilo);
   document.body.append(panel, enlace);
+  aplicarLugar();
   let seguia = false;
   try { seguia = sessionStorage.getItem('sora-chat') === 'abierto'; } catch { /* Empieza cerrado. */ }
   if (seguia) abrir();

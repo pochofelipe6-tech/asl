@@ -174,6 +174,71 @@ export function calcularBloqueos(filas: readonly FilaBloqueo[], filtro: FiltrosB
   };
 }
 
+// ---------- En calidad y bloqueado frente al día anterior (por CD y por SKU) ----------
+
+/** Una fila de las tablas: HL en calidad, HL bloqueados, el total (calidad + bloqueado) y ese total el día anterior. */
+export interface FilaVsAnterior {
+  calidad: number; bloqueado: number; total: number;
+  /** El total del día anterior con datos (null si no hay día anterior). */
+  antes: number | null;
+  /** (total − antes) / antes; null si no hay día anterior o si antes era 0 (es nuevo). */
+  cambio: number | null;
+}
+export interface TablasVsAnterior {
+  dia: number; diaAntes: number | null;
+  porCd: ({ cd: string } & FilaVsAnterior)[];
+  porSku: ({ codigo: string; descripcion: string } & FilaVsAnterior)[];
+  total: FilaVsAnterior;
+}
+const filaVs = (calidad: number, bloqueado: number, antes: number | null): FilaVsAnterior => {
+  const total = calidad + bloqueado;
+  return { calidad, bloqueado, total, antes, cambio: antes === null || antes <= 0 ? null : (total - antes) / antes };
+};
+
+/**
+ * Las dos tablas del seguimiento: por CD y por SKU, lo que está en calidad y bloqueado el día elegido y cuánto cambió
+ * el total frente al día anterior con datos (como «Vs día anterior (del total de HL)» del Excel). Usan la fecha, los CD
+ * y los almacenes de los filtros (no la condición). Quedan también las filas que ayer tenían y hoy no (bajan 100 %).
+ */
+export function tablasVsAnterior(filas: readonly FilaBloqueo[], filtro: Pick<FiltrosBloqueos, 'dia' | 'cds' | 'almacenes'>, diaAntes: number | null): TablasVsAnterior {
+  const cds = filtro.cds.length ? new Set(filtro.cds) : null;
+  const almacenes = filtro.almacenes.length ? new Set(filtro.almacenes) : null;
+  const hoyCd = new Map<string, { calidad: number; bloqueado: number }>(), antesCd = new Map<string, number>();
+  const hoySku = new Map<string, { descripcion: string; calidad: number; bloqueado: number }>(), antesSku = new Map<string, number>();
+  const descripciones = new Map<string, string>();
+  for (const f of filas) {
+    if (!f.calidad && !f.bloqueado) continue;
+    if (f.fecha !== filtro.dia && f.fecha !== diaAntes) continue;
+    if (cds ? !cds.has(f.cd) : PLANTAS.has(f.cd)) continue;
+    if (almacenes && !almacenes.has(f.alm)) continue;
+    if (f.fecha === filtro.dia) {
+      const c = hoyCd.get(f.cd) ?? { calidad: 0, bloqueado: 0 };
+      c.calidad += f.calidad; c.bloqueado += f.bloqueado;
+      hoyCd.set(f.cd, c);
+      const s = hoySku.get(f.codigo) ?? { descripcion: f.descripcion, calidad: 0, bloqueado: 0 };
+      s.calidad += f.calidad; s.bloqueado += f.bloqueado;
+      hoySku.set(f.codigo, s);
+    } else {
+      antesCd.set(f.cd, (antesCd.get(f.cd) ?? 0) + f.calidad + f.bloqueado);
+      antesSku.set(f.codigo, (antesSku.get(f.codigo) ?? 0) + f.calidad + f.bloqueado);
+      if (!descripciones.has(f.codigo)) descripciones.set(f.codigo, f.descripcion);
+    }
+  }
+  const hay = diaAntes !== null;
+  const orden = (a: FilaVsAnterior, b: FilaVsAnterior) => b.total - a.total || (b.antes ?? 0) - (a.antes ?? 0);
+  const porCd = [...new Set([...hoyCd.keys(), ...antesCd.keys()])]
+    .map(cd => { const h = hoyCd.get(cd); return { cd, ...filaVs(h?.calidad ?? 0, h?.bloqueado ?? 0, hay ? antesCd.get(cd) ?? 0 : null) }; })
+    .sort((a, b) => orden(a, b) || porTexto(a.cd, b.cd));
+  const porSku = [...new Set([...hoySku.keys(), ...antesSku.keys()])]
+    .map(codigo => {
+      const h = hoySku.get(codigo);
+      return { codigo, descripcion: h?.descripcion ?? descripciones.get(codigo) ?? '', ...filaVs(h?.calidad ?? 0, h?.bloqueado ?? 0, hay ? antesSku.get(codigo) ?? 0 : null) };
+    })
+    .sort((a, b) => orden(a, b) || porTexto(a.codigo, b.codigo));
+  const suma = (k: 'calidad' | 'bloqueado') => porCd.reduce((s, x) => s + x[k], 0);
+  return { dia: filtro.dia, diaAntes, porCd, porSku, total: filaVs(suma('calidad'), suma('bloqueado'), hay ? [...antesCd.values()].reduce((s, v) => s + v, 0) : null) };
+}
+
 // ---------- Motivos de bloqueo y de calidad (hoja manual «bloqueados:motivos») ----------
 
 export const ID_MOTIVOS = 'bloqueados:motivos';
@@ -251,6 +316,18 @@ export function resumenBloqueos(inventario: readonly FilaInventario[]): Linea[] 
   ];
   if (masCd?.bloqueado > 0) {
     lineas.push({ texto: `Más bloqueado en ${masCd.cd} (${hlTexto(masCd.bloqueado)})${masProducto ? `; el producto con más: ${masProducto.descripcion || masProducto.codigo} (${hlTexto(masProducto.valor)})` : ''}.`, nivel: 'info' });
+  }
+  // Las tablas de arriba de la página: calidad + bloqueado frente al día anterior, y el CD que más subió.
+  if (Number.isFinite(antes)) {
+    const vs = tablasVsAnterior(filas, { dia, cds: [], almacenes: [] }, antes);
+    const pct = (c: number) => `${c >= 0 ? '+' : '−'}${Math.round(Math.abs(c) * 100).toLocaleString('es-CO')} %`;
+    const sube = vs.porCd.filter(x => x.cambio !== null && x.cambio > 0).sort((a, b) => (b.cambio ?? 0) - (a.cambio ?? 0))[0];
+    if (vs.total.cambio !== null) {
+      lineas.push({
+        texto: `En calidad y bloqueado: ${hlTexto(vs.total.total)} (${pct(vs.total.cambio)} vs. el día anterior)${sube ? `; el CD que más subió: ${sube.cd} (${pct(sube.cambio!)})` : '; ningún CD subió'}.`,
+        nivel: vs.total.cambio > 0.02 ? 'alerta' : vs.total.cambio < -0.02 ? 'bien' : 'info',
+      });
+    }
   }
   return lineas;
 }
