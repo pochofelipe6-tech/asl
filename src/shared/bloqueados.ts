@@ -82,6 +82,11 @@ export interface ResultadoBloqueos {
 /** Cuántos días de calendario muestra el seguimiento diario. */
 export const DIAS_SEGUIMIENTO = 31;
 export const claveDetalle = (cd: string, codigo: string) => `${cd}|${codigo}`;
+/**
+ * Los almacenes que van en la hoja ZEXI del Excel (y en el inventario de Service Level): los que terminan en 01 o 28.
+ * El ZEXI completo de SAP trae también los de averías y otros (4199, 4122…), que no se cuentan.
+ */
+export const almacenZexi = (alm: string) => /(?:01|28)$/.test(alm.trim());
 const cero = (): Cantidades => ({ disponible: 0, calidad: 0, bloqueado: 0, total: 0 });
 function sumar(a: Cantidades, f: Pick<FilaBloqueo, 'disponible' | 'calidad' | 'bloqueado'>) {
   a.disponible += f.disponible; a.calidad += f.calidad; a.bloqueado += f.bloqueado; a.total += f.disponible + f.calidad + f.bloqueado;
@@ -278,6 +283,46 @@ export function motivosUsados(l: ListaMotivos, cual: 'bloqueo' | 'calidad'): str
   const cuenta = new Map<string, number>();
   for (const m of Object.values(l.motivos)) if (m[cual]) cuenta.set(m[cual], (cuenta.get(m[cual]) ?? 0) + 1);
   return [...cuenta].sort((a, b) => b[1] - a[1] || porTexto(a[0], b[0])).map(([t]) => t);
+}
+
+// ---------- Causas de bloqueo (los motivos de bloqueo escritos en el detalle) ----------
+
+export const SIN_MOTIVO = 'Sin motivo';
+export interface CausaCd { cd: string; hl: number; skus: number }
+export interface CausaBloqueo { causa: string; sinMotivo: boolean; hl: number; skus: number; porCd: CausaCd[] }
+export interface CausasBloqueo { causas: CausaBloqueo[]; total: number; skus: number }
+/** El motivo para agrupar: sin importar mayúsculas, tildes ni espacios de más. */
+const llaveMotivo = (t: string) => t.normalize('NFD').replace(/\p{M}/gu, '').replace(/\s+/g, ' ').trim().toLocaleLowerCase('es');
+
+/**
+ * Los HL bloqueados del detalle (con sus filtros) agrupados por su motivo de bloqueo y, en cada motivo, por CD. El
+ * nombre de cada causa es como más HL se escribió. De más a menos HL; lo que aún no tiene motivo va al final.
+ */
+export function causasBloqueo(detalle: readonly DetalleBloqueo[], l: ListaMotivos): CausasBloqueo {
+  const grupos = new Map<string, { nombres: Map<string, number>; hl: number; skus: number; cds: Map<string, CausaCd> }>();
+  let total = 0, skus = 0;
+  for (const x of detalle) {
+    if (!(x.bloqueado > 0)) continue;
+    const texto = (l.motivos[x.clave]?.bloqueo ?? '').replace(/\s+/g, ' ').trim();
+    const k = texto ? llaveMotivo(texto) : '';
+    let g = grupos.get(k);
+    if (!g) grupos.set(k, g = { nombres: new Map(), hl: 0, skus: 0, cds: new Map() });
+    g.nombres.set(texto, (g.nombres.get(texto) ?? 0) + x.bloqueado);
+    g.hl += x.bloqueado;
+    g.skus++;
+    const c = g.cds.get(x.cd) ?? { cd: x.cd, hl: 0, skus: 0 };
+    c.hl += x.bloqueado;
+    c.skus++;
+    g.cds.set(x.cd, c);
+    total += x.bloqueado;
+    skus++;
+  }
+  const causas = [...grupos].map(([k, g]) => ({
+    causa: k ? [...g.nombres].sort((a, b) => b[1] - a[1] || porTexto(a[0], b[0]))[0][0] : SIN_MOTIVO,
+    sinMotivo: !k, hl: g.hl, skus: g.skus,
+    porCd: [...g.cds.values()].sort((a, b) => b.hl - a.hl || porTexto(a.cd, b.cd)),
+  })).sort((a, b) => Number(a.sinMotivo) - Number(b.sinMotivo) || b.hl - a.hl || porTexto(a.causa, b.causa));
+  return { causas, total, skus };
 }
 
 // ---------- Para el resumen de Walle (Warehouse) ----------

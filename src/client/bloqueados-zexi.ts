@@ -2,7 +2,9 @@
 // Se lee en el mismo trabajador de Carga de datos y se calcula igual que allá (src/shared/formato-sap.ts: los HL de cada
 // material con Base Datos y lo guardado de Service Level), pero se guarda aparte, en el tipo «bloqueados»: Inventario y
 // los demás módulos no lo ven. En la página, sus días van encima de los del inventario general. Como allá, se quitan los
-// SKU de marketplace (los que no están en la hoja Fuente de Base Datos); sin Base Datos no se carga.
+// SKU de marketplace (los que no están en la hoja Fuente de Base Datos); sin Base Datos no se carga. Y solo van los
+// almacenes que lleva la hoja ZEXI del Excel (los que terminan en 01 o 28): el ZEXI completo trae también 4199, 4122…
+import { almacenZexi } from '../shared/bloqueados';
 import { diaDelNombre } from '../shared/fecha-nombre';
 import { calcularZexiSap } from '../shared/formato-sap';
 import type { FilaSap } from '../shared/formato-sap';
@@ -58,7 +60,11 @@ export async function cargarZexi(file: File, alAvance: (texto: string) => void):
   const lectura = await leerEnSegundoPlano(file, f => alAvance(`Leyendo ${file.name}… ${Math.round(f * 100)} %`));
   if (lectura.formato === 'plantas_sap') throw new Error(`${file.name} es el ZEXI de las plantas; aquí va el de los CD («ZEXI dd»).`);
   if (lectura.formato !== 'sap') throw new Error(`${file.name} no es el ZEXI de SAP (Fecha, Material, Descripción, Ce., Alm., Libre Util, In control-cal, Bloqueado 1, Total General y UM).`);
-  const sap = lectura.sap;
+  // Solo los almacenes que lleva la hoja ZEXI del Excel (los que terminan en 01 o 28), como el inventario de Service Level.
+  const quitadas = lectura.sap.filas.filter(f => !almacenZexi(f.alm));
+  const sap = { ...lectura.sap, filas: lectura.sap.filas.filter(f => almacenZexi(f.alm)) };
+  if (!sap.filas.length) throw new Error(`${file.name} no trae almacenes que terminen en 01 o 28 (los de la hoja ZEXI).`);
+  const almacenes = [...new Set(quitadas.map(f => f.alm))].sort();
   alAvance(`Calculando los HL de ${file.name}…`);
   // Un archivo de un solo día (o sin fecha) va en su fecha, o en la del nombre («ZEXI 23» → el 23), o en la de hoy.
   const fechas = [...new Set(sap.filas.map(f => f.fecha).filter((d): d is number => d !== null))].sort((a, b) => a - b);
@@ -72,6 +78,7 @@ export async function cargarZexi(file: File, alAvance: (texto: string) => void):
   const enCero = calculo.nuevos.filter(n => !n.de).length;
   const avisos = [
     enCero ? `${plural(enCero, 'material no está', 'materiales no están')} en Base Datos y ${enCero === 1 ? 'queda' : 'quedan'} en 0 HL.` : '',
+    quitadas.length ? `Se ${quitadas.length === 1 ? 'quita' : 'quitan'} ${plural(quitadas.length, 'fila', 'filas')} de almacenes que no van en la hoja ZEXI (solo van los que terminan en 01 o 28): ${almacenes.slice(0, 8).join(', ')}${almacenes.length > 8 ? '…' : ''}.` : '',
     calculo.sinFuente.length ? `Se ${calculo.sinFuente.length === 1 ? 'quita' : 'quitan'} ${plural(calculo.sinFuente.length, 'SKU de marketplace', 'SKU de marketplace')} (no están en la hoja Fuente de Base Datos), igual que en Service Level → Carga de datos.` : '',
   ].filter(Boolean);
   const pregunta = `¿Cargar ${file.name} en Productos bloqueados?\n\nInventario ${cuando}: ${plural(columnas.fecha.length, 'registro', 'registros')} de la Regional Norte.`

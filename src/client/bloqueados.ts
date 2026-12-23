@@ -3,16 +3,16 @@
 // «Cargar ZEXI» (solo para este módulo: bloqueados-zexi.ts; sus días reemplazan los del general). Filtros de fecha de
 // corte, CD, almacén virtual y condición (sin el material); primero las tablas de calidad y bloqueado por CD y por SKU
 // frente al día anterior (como las del Excel); tarjetas; inventario por CD; distribución (solo fecha y CD);
-// seguimiento diario; todos los productos con su cantidad; por almacén; y el detalle con los motivos de bloqueo y de
-// calidad, que escriben los administradores (hoja manual «bloqueados:motivos»). Los cálculos: src/shared/bloqueados.ts.
+// seguimiento diario; todos los productos con su cantidad; por almacén; las causas de bloqueo (los HL bloqueados por
+// motivo y por CD); y el detalle con los motivos de bloqueo y de calidad, que escriben los administradores (hoja manual «bloqueados:motivos»). Los cálculos: src/shared/bloqueados.ts.
 // Misma familia visual que Bajas (t1.css y bajas.css); tema, usuario y salida: modulos.ts.
 import { porId } from './dom';
 import { SIN_CONEXION, consultarEstados, crear, fecha, fechaLarga, formatoMomento, pedirBloqueados, pedirDatos, plural, porTexto } from './inventario-comun';
 import { cargarZexi } from './bloqueados-zexi';
 import type { CargaInventario } from './inventario-comun';
 import {
-  CONDICIONES, CONDICION_SAP, DIAS_SEGUIMIENTO, ID_MOTIVOS, MAX_MOTIVO, NOMBRE_CONDICION,
-  calcularBloqueos, conMotivo, deCondicion, filasBloqueos, leerMotivos, motivosUsados, opcionesBloqueos, tablasVsAnterior,
+  CONDICIONES, CONDICION_SAP, DIAS_SEGUIMIENTO, ID_MOTIVOS, MAX_MOTIVO, NOMBRE_CONDICION, SIN_MOTIVO,
+  calcularBloqueos, causasBloqueo, conMotivo, deCondicion, filasBloqueos, leerMotivos, motivosUsados, opcionesBloqueos, tablasVsAnterior,
 } from '../shared/bloqueados';
 import type {
   Cantidades, Condicion, DetalleBloqueo, FilaBloqueo, FilaVsAnterior, ListaMotivos, OpcionesBloqueos, ResultadoBloqueos, TablasVsAnterior,
@@ -119,7 +119,7 @@ interface Barra { clave: string; etiqueta: string; titulo: string; partes: Parte
  * Barras horizontales (apiladas si tienen varias partes) con la cantidad de HL al final de cada una, de mayor a menor.
  * Con "alTocar", un clic filtra la página por esa barra.
  */
-function dibujarBarras(caja: HTMLElement, barras: Barra[], alTocar?: (b: Barra) => void, textoVacio?: string, conEje = false) {
+function dibujarBarras(caja: HTMLElement, barras: Barra[], alTocar?: (b: Barra) => void, textoVacio?: string, conEje = false, pista?: (b: Barra) => string) {
   const ancho = Math.floor(caja.clientWidth);
   if (!ancho) return;
   if (!barras.length) { caja.replaceChildren(vacio(textoVacio)); return; }
@@ -156,7 +156,7 @@ function dibujarBarras(caja: HTMLElement, barras: Barra[], alTocar?: (b: Barra) 
       x += w;
     }
     g.append(nodo('text', { x: x + 6, y: centro, 'dominant-baseline': 'central', class: 'bj-cifra' }, conHl(b.total)));
-    g.addEventListener('pointermove', e => mostrarTip(b.titulo, b.filas, e.clientX, e.clientY, alTocar ? (b.elegida ? 'Clic para quitar este filtro' : 'Clic para filtrar toda la página') : undefined));
+    g.addEventListener('pointermove', e => mostrarTip(b.titulo, b.filas, e.clientX, e.clientY, alTocar ? pista?.(b) ?? (b.elegida ? 'Clic para quitar este filtro' : 'Clic para filtrar toda la página') : undefined));
     g.addEventListener('pointerleave', ocultarTip);
     if (alTocar) g.addEventListener('click', () => { ocultarTip(); alTocar(b); });
     svg.append(g);
@@ -525,6 +525,7 @@ async function cargarMotivos() {
     pintarNotaDetalle(error instanceof TypeError ? SIN_CONEXION : (error as Error).message);
   }
   pintarDetalle();
+  pintarCausas();
 }
 
 /** Los guardados, uno detrás de otro (dos casillas seguidas no se pisan). */
@@ -558,6 +559,7 @@ function guardarMotivo(x: DetalleBloqueo, cual: 'bloqueo' | 'calidad', campo: HT
     anuncio.textContent = `Motivo de ${cual === 'bloqueo' ? 'bloqueo' : 'calidad'} guardado: ${x.descripcion} en ${x.cd}.`;
     pintarSugerencias();
     pintarNotaDetalle();
+    pintarCausas();
     setTimeout(() => campo.classList.remove('bq-guardado'), 1800);
   }, (error: unknown) => {
     campo.classList.remove('bq-guardando');
@@ -565,6 +567,72 @@ function guardarMotivo(x: DetalleBloqueo, cual: 'bloqueo' | 'calidad', campo: HT
     pintarNotaDetalle(`No se guardó el motivo de ${x.descripcion} (${x.cd}): ${error instanceof TypeError ? SIN_CONEXION : (error as Error).message}`);
   });
   cola = p.catch(() => undefined);
+}
+
+// ---------- Causas de bloqueo (los motivos de bloqueo del detalle, en HL y por CD) ----------
+
+const COLOR_SIN_MOTIVO = '#94a3b8';
+/** Un clic en una causa la busca en el detalle (sin motivo: el detalle completo, para escribirlos) y baja hasta él. */
+function verCausa(causa: string) {
+  buscar.value = causa === SIN_MOTIVO ? '' : causa;
+  paginaDetalle = 0;
+  pintarDetalle();
+  porId('bqDetT').closest('article')?.scrollIntoView({ behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth', block: 'start' });
+}
+function pintarCausas() {
+  if (!resultado) return;
+  const grafico = porId('bqGCau'), caja = porId('bqCausas');
+  const subGrafico = porId('bqGCauS'), subTabla = porId('bqCauS');
+  const aviso = filtro.condicion === 'calidad' || filtro.condicion === 'disponible'
+    ? `Con la condición ${CONDICION_SAP[filtro.condicion]} no se ve lo bloqueado: elige Bloqueado o todas las condiciones.`
+    : !motivosListos ? 'Cargando los motivos…' : '';
+  if (aviso) {
+    subGrafico.textContent = subTabla.textContent = '';
+    ponerDibujo('bqGCau', () => grafico.replaceChildren(vacio(aviso)));
+    caja.replaceChildren(vacio(aviso));
+    return;
+  }
+  const r = causasBloqueo(resultado.detalle, motivos);
+  const sin = r.causas.find(c => c.sinMotivo);
+  const conCausa = r.causas.length - (sin ? 1 : 0);
+  subGrafico.textContent = r.total ? `${fecha(resultado.dia)} · ${plural(conCausa, 'causa', 'causas')} · ${conHl(r.total)} bloqueados · de mayor a menor${sin ? ' (sin motivo al final)' : ''}` : '';
+  ponerDibujo('bqGCau', () => dibujarBarras(grafico, r.causas.map(c => ({
+    clave: c.causa, etiqueta: recortar(c.causa, 34), titulo: c.causa, total: c.hl,
+    partes: [{ valor: c.hl, color: c.sinMotivo ? COLOR_SIN_MOTIVO : COLOR.bloqueado }],
+    filas: [
+      ...c.porCd.slice(0, 8).map(x => ({ nombre: x.cd, valor: `${conHl(x.hl)} · ${plural(x.skus, 'SKU', 'SKU')}` })),
+      ...(c.porCd.length > 8 ? [{ nombre: `y ${c.porCd.length - 8} CD más`, valor: '' }] : []),
+      { nombre: 'Total', valor: `${conHl(c.hl)} · ${porcentaje(c.hl, r.total)}`, fuerte: true },
+    ],
+  })), b => verCausa(b.clave), 'Nada bloqueado con estos filtros.', false,
+  b => (b.clave === SIN_MOTIVO ? 'Clic para ir al detalle y escribir los motivos' : 'Clic para ver sus materiales en el detalle')));
+
+  if (!r.causas.length) { subTabla.textContent = ''; caja.replaceChildren(vacio('Nada bloqueado con estos filtros.')); return; }
+  subTabla.textContent = `${fecha(resultado.dia)} · ${plural(r.skus, 'material', 'materiales')} por CD · ${conHl(r.total)} bloqueados${sin ? ` · ${conHl(sin.hl)} aún sin motivo` : ''}`;
+  const tabla = crear('table', 'bq-vs-tabla');
+  const cabeza = tabla.createTHead().insertRow();
+  for (const [t, num] of [['Causa de bloqueo', false], ['CD', false], ['SKU', true], ['HL bloqueados', true], ['% del total', true]] as const) cabeza.append(crear('th', num ? 'num' : undefined, t));
+  const cuerpo = tabla.createTBody();
+  for (const c of r.causas) {
+    const tr = cuerpo.insertRow();
+    tr.className = `bq-causa-fila${c.sinMotivo ? ' bq-causa-sin' : ''}`;
+    tr.append(
+      crear('td', 'bq-causa-nombre', c.causa), crear('td', undefined, plural(c.porCd.length, 'CD', 'CD')), crear('td', 'num', entero(c.skus)),
+      crear('td', 'num bq-vs-bloqueado', cantidad(c.hl)), crear('td', 'num', porcentaje(c.hl, r.total)),
+    );
+    for (const x of c.porCd) {
+      const fila = cuerpo.insertRow();
+      fila.className = 'bq-causa-cd';
+      fila.append(crear('td'), crear('td', 'bq-vs-codigo', x.cd), crear('td', 'num', entero(x.skus)), crear('td', 'num', cantidad(x.hl)), crear('td', 'num', porcentaje(x.hl, r.total)));
+    }
+  }
+  const pie = tabla.createTFoot().insertRow();
+  const total = crear('th', undefined, `Total · ${plural(conCausa, 'causa', 'causas')}${sin ? ' y sin motivo' : ''}`);
+  total.colSpan = 2;
+  pie.append(total, crear('td', 'num', entero(r.skus)), crear('td', 'num', cantidad(r.total)), crear('td', 'num', '100 %'));
+  const desliza = crear('div', 'bq-causas-scroll');
+  desliza.append(tabla);
+  caja.replaceChildren(desliza);
 }
 
 // ---------- Resumen y pintado ----------
@@ -694,6 +762,7 @@ function pintar() {
   pintarGraficos(resultado);
   paginaDetalle = 0;
   pintarDetalle();
+  pintarCausas();
 }
 let temporizador = 0;
 function recalcular(espera = 80) {
