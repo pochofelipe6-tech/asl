@@ -1,6 +1,7 @@
 // Productos bloqueados (Warehouse → /bloqueados): el seguimiento del inventario por condición de SAP, en HL, con el
 // inventario del ZEXI que ya guarda Service Level (Inventario Regional Norte); aquí no se sube nada. Filtros de fecha de
-// corte, CD, almacén virtual y condición (sin el material); tarjetas; inventario por CD; distribución (solo fecha y CD);
+// corte, CD, almacén virtual y condición (sin el material); primero las tablas de calidad y bloqueado por CD y por SKU
+// frente al día anterior (como las del Excel); tarjetas; inventario por CD; distribución (solo fecha y CD);
 // seguimiento diario; todos los productos con su cantidad; por almacén; y el detalle con los motivos de bloqueo y de
 // calidad, que escriben los administradores (hoja manual «bloqueados:motivos»). Los cálculos: src/shared/bloqueados.ts.
 // Misma familia visual que Bajas (t1.css y bajas.css); tema, usuario y salida: modulos.ts.
@@ -9,9 +10,11 @@ import { SIN_CONEXION, consultarEstados, crear, fecha, fechaLarga, formatoMoment
 import type { CargaInventario } from './inventario-comun';
 import {
   CONDICIONES, CONDICION_SAP, DIAS_SEGUIMIENTO, ID_MOTIVOS, MAX_MOTIVO, NOMBRE_CONDICION,
-  calcularBloqueos, conMotivo, deCondicion, filasBloqueos, leerMotivos, motivosUsados, opcionesBloqueos,
+  calcularBloqueos, conMotivo, deCondicion, filasBloqueos, leerMotivos, motivosUsados, opcionesBloqueos, tablasVsAnterior,
 } from '../shared/bloqueados';
-import type { Cantidades, Condicion, DetalleBloqueo, FilaBloqueo, ListaMotivos, OpcionesBloqueos, ResultadoBloqueos } from '../shared/bloqueados';
+import type {
+  Cantidades, Condicion, DetalleBloqueo, FilaBloqueo, FilaVsAnterior, ListaMotivos, OpcionesBloqueos, ResultadoBloqueos, TablasVsAnterior,
+} from '../shared/bloqueados';
 import { MESES, diaDeIso, fechaDeDia, isoDeDia } from '../shared/t1';
 
 const SVG = 'http://www.w3.org/2000/svg';
@@ -558,6 +561,102 @@ function guardarMotivo(x: DetalleBloqueo, cual: 'bloqueo' | 'calidad', campo: HT
 
 // ---------- Resumen y pintado ----------
 
+// ---------- En calidad y bloqueado frente al día anterior (por CD y por SKU) ----------
+
+let tablasVs: TablasVsAnterior | null = null;
+const SKU_POR_PAGINA = 15;
+let paginaSku = 0;
+const buscarSku = porId<HTMLInputElement>('bqVsBuscar');
+/** «Vs día anterior (del total de HL)»: verde si baja, rojo si sube (como el formato condicional del Excel). */
+function celdaCambio(x: FilaVsAnterior, diaAntes: number | null): HTMLTableCellElement {
+  const td = crear('td', 'bq-vs-cambio');
+  if (x.antes === null || diaAntes === null) { td.textContent = '—'; td.classList.add('bq-vs-igual'); td.title = 'Sin día anterior para comparar'; return td; }
+  td.title = `${fecha(diaAntes)}: ${conHl(x.antes)} · hoy: ${conHl(x.total)}`;
+  if (x.cambio === null) {
+    // Ayer no tenía nada en calidad ni bloqueado.
+    td.textContent = x.total > 0 ? 'Nuevo' : '0%';
+    td.classList.add(x.total > 0 ? 'bq-vs-sube' : 'bq-vs-igual');
+    return td;
+  }
+  // Entero como en el Excel; con un decimal si el cambio es de menos de 1 %, y 0 % si ni así se nota.
+  const exacto = x.cambio * 100;
+  const decimales = Math.abs(exacto) < 1 ? 1 : 0;
+  const pct = Math.round(exacto * 10 ** decimales) / 10 ** decimales || 0;
+  td.textContent = `${pct.toLocaleString('es-CO', { minimumFractionDigits: pct ? decimales : 0, maximumFractionDigits: decimales })}%`;
+  td.classList.add(pct < 0 ? 'bq-vs-baja' : pct > 0 ? 'bq-vs-sube' : 'bq-vs-igual');
+  return td;
+}
+const celdaHl = (n: number, clase: string) => crear('td', `num ${n > 0 ? clase : 'bq-cero'}`, cantidad(n));
+function tablaVs(columnas: readonly string[], filasTabla: readonly { primeras: (string | HTMLTableCellElement)[]; x: FilaVsAnterior }[], pie: { texto: string; x: FilaVsAnterior }, diaAntes: number | null) {
+  const tabla = crear('table', 'bq-vs-tabla');
+  const cabeza = tabla.createTHead().insertRow();
+  const fijas = columnas.length - 4;
+  columnas.forEach((t, i) => cabeza.append(crear('th', i >= fijas && i < columnas.length - 1 ? 'num' : undefined, t)));
+  const cuerpo = tabla.createTBody();
+  for (const f of filasTabla) {
+    const tr = cuerpo.insertRow();
+    for (const p of f.primeras) tr.append(typeof p === 'string' ? crear('td', undefined, p) : p);
+    tr.append(celdaHl(f.x.calidad, 'bq-vs-calidad'), celdaHl(f.x.bloqueado, 'bq-vs-bloqueado'), crear('td', 'num bq-vs-total', cantidad(f.x.total)), celdaCambio(f.x, diaAntes));
+  }
+  const tr = tabla.createTFoot().insertRow();
+  const total = crear('th', undefined, pie.texto);
+  total.colSpan = fijas;
+  tr.append(total, crear('td', 'num', cantidad(pie.x.calidad)), crear('td', 'num', cantidad(pie.x.bloqueado)), crear('td', 'num', cantidad(pie.x.total)), celdaCambio(pie.x, diaAntes));
+  const desliza = crear('div', 'bq-vs-scroll');
+  desliza.append(tabla);
+  return desliza;
+}
+const textoComparacion = (t: TablasVsAnterior) => (t.diaAntes === null ? 'sin día anterior para comparar' : `vs. el ${fecha(t.diaAntes)}`);
+function pintarVsCd() {
+  const t = tablasVs;
+  if (!t) return;
+  porId('bqVsCdS').textContent = `${fecha(t.dia)} · ${plural(t.porCd.length, 'CD', 'CD')} · ${textoComparacion(t)}`;
+  const caja = porId('bqVsCd');
+  if (!t.porCd.length) { caja.replaceChildren(vacio('Nada en calidad ni bloqueado con estos filtros.')); return; }
+  caja.replaceChildren(tablaVs(
+    ['CD', 'HL en calidad', 'HL bloqueados', 'Total HL', 'Vs día anterior (del total de HL)'],
+    t.porCd.map(x => ({ primeras: [crear('td', 'bq-vs-codigo', x.cd)], x })),
+    { texto: 'Total', x: t.total }, t.diaAntes,
+  ));
+}
+function pintarVsSku() {
+  const t = tablasVs;
+  if (!t) return;
+  const texto = buscarSku.value.trim().toLocaleLowerCase('es');
+  const lista = texto ? t.porSku.filter(x => `${x.codigo} ${x.descripcion}`.toLocaleLowerCase('es').includes(texto)) : t.porSku;
+  porId('bqVsSkuS').textContent = `${fecha(t.dia)} · ${plural(lista.length, 'SKU', 'SKU')} · ${textoComparacion(t)}`;
+  const caja = porId('bqVsSku');
+  caja.classList.add('bq-vs-sku');
+  if (!lista.length) { caja.replaceChildren(vacio(texto ? 'Ningún SKU coincide con la búsqueda.' : 'Nada en calidad ni bloqueado con estos filtros.')); return; }
+  const paginas = Math.ceil(lista.length / SKU_POR_PAGINA);
+  paginaSku = Math.min(paginaSku, paginas - 1);
+  const suma = (k: 'calidad' | 'bloqueado') => lista.reduce((s, x) => s + x[k], 0);
+  const antes = t.diaAntes === null ? null : lista.reduce((s, x) => s + (x.antes ?? 0), 0);
+  const calidad = suma('calidad'), bloqueado = suma('bloqueado');
+  const totalLista: FilaVsAnterior = texto
+    ? { calidad, bloqueado, total: calidad + bloqueado, antes, cambio: antes ? (calidad + bloqueado - antes) / antes : null }
+    : t.total;
+  const tabla = tablaVs(
+    ['SKU', 'Descripción SKU', 'HL en calidad', 'HL bloqueados', 'Total HL', 'Vs día anterior (del total de HL)'],
+    lista.slice(paginaSku * SKU_POR_PAGINA, (paginaSku + 1) * SKU_POR_PAGINA).map(x => ({ primeras: [crear('td', 'bq-vs-codigo', x.codigo), x.descripcion], x })),
+    { texto: `Total · ${plural(lista.length, 'SKU', 'SKU')}`, x: totalLista }, t.diaAntes,
+  );
+  const paginacion = crear('div', 'bj-paginas');
+  const info = crear('span', undefined, `${entero(paginaSku * SKU_POR_PAGINA + 1)}–${entero(Math.min(lista.length, (paginaSku + 1) * SKU_POR_PAGINA))} de ${entero(lista.length)}`);
+  const flecha = (etiqueta: string, deshabilitada: boolean, ir: () => void, trazo: string) => {
+    const b = crear('button', 't1-flecha');
+    b.type = 'button';
+    b.setAttribute('aria-label', etiqueta);
+    b.disabled = deshabilitada;
+    b.append(icono(trazo));
+    b.addEventListener('click', () => { ir(); pintarVsSku(); });
+    return b;
+  };
+  paginacion.append(info, flecha('Página anterior de SKU', paginaSku === 0, () => { paginaSku--; }, 'm14.5 6-6 6 6 6'), flecha('Página siguiente de SKU', paginaSku >= paginas - 1, () => { paginaSku++; }, 'm9.5 6 6 6-6 6'));
+  caja.replaceChildren(tabla, paginacion);
+}
+buscarSku.addEventListener('input', () => { paginaSku = 0; pintarVsSku(); });
+
 function textoCds() {
   if (!filtro.cds.length) return `${plural(opciones?.cds.length ?? 0, 'CD', 'CD')} (sin plantas)`;
   return filtro.cds.length === 1 ? filtro.cds[0] : `${filtro.cds.length} CD`;
@@ -578,6 +677,10 @@ function pintar() {
   const dias = opciones?.dias ?? [];
   const i = dias.indexOf(filtro.dia);
   const previo = i > 0 ? calcularBloqueos(filas, { ...filtro, dia: dias[i - 1] }) : null;
+  tablasVs = tablasVsAnterior(filas, filtro, i > 0 ? dias[i - 1] : null);
+  paginaSku = 0;
+  pintarVsCd();
+  pintarVsSku();
   pintarResumen(resultado);
   pintarTarjetas(resultado, previo);
   pintarGraficos(resultado);
@@ -766,6 +869,7 @@ function mostrarVacio(sinDatos: boolean) {
   porId('bqVacio').hidden = !sinDatos;
   tablero.hidden = sinDatos;
   document.querySelector<HTMLElement>('.bq-kpis')!.hidden = sinDatos;
+  porId('bqVs').hidden = sinDatos;
   document.querySelector<HTMLElement>('#bqFiltros .t1-filtros-fila')!.hidden = sinDatos;
 }
 

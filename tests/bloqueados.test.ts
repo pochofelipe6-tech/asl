@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { DIAS_SEGUIMIENTO, calcularBloqueos, conMotivo, filasBloqueos, leerMotivos, motivosUsados, opcionesBloqueos, resumenBloqueos } from '../src/shared/bloqueados.ts';
+import { DIAS_SEGUIMIENTO, calcularBloqueos, conMotivo, filasBloqueos, leerMotivos, motivosUsados, opcionesBloqueos, resumenBloqueos, tablasVsAnterior } from '../src/shared/bloqueados.ts';
 import type { FilaBloqueo } from '../src/shared/bloqueados.ts';
 import type { ColumnasInventario, FilaInventario } from '../src/shared/inventario.ts';
 import { diaDeIso } from '../src/shared/t1.ts';
@@ -98,5 +98,32 @@ test('Walle resume lo bloqueado del último día con el cambio frente al anterio
   assert.equal(lineas[0].nivel, 'alerta');
   assert.equal(lineas[1].texto, 'En calidad: 25,0 HL (6,0 %).');
   assert.equal(lineas[2].texto, 'Más bloqueado en Riohacha (40,0 HL); el producto con más: Producto A (45,0 HL).');
+  assert.equal(lineas[3].texto, 'En calidad y bloqueado: 70,0 HL (+133 % vs. el día anterior); el CD que más subió: Turbaco (+150 %).');
+  assert.equal(lineas[3].nivel, 'alerta');
   assert.deepEqual(resumenBloqueos([]), []);
+});
+
+test('las tablas por CD y por SKU: calidad, bloqueado, total y el cambio frente al día anterior', () => {
+  const t = tablasVsAnterior(FILAS, { dia: HOY, cds: [], almacenes: [] }, AYER);
+  // Sin las plantas; total = calidad + bloqueado; cambio = (hoy − ayer) / ayer.
+  assert.deepEqual(t.porCd, [
+    { cd: 'Riohacha', calidad: 5, bloqueado: 40, total: 45, antes: 20, cambio: 1.25 },
+    { cd: 'Turbaco', calidad: 20, bloqueado: 5, total: 25, antes: 10, cambio: 1.5 },
+  ]);
+  assert.deepEqual(t.porSku, [
+    { codigo: 'A', descripcion: 'Producto A', calidad: 5, bloqueado: 45, total: 50, antes: 20, cambio: 1.5 },
+    { codigo: 'B', descripcion: 'Producto B', calidad: 20, bloqueado: 0, total: 20, antes: 10, cambio: 1 },
+  ]);
+  assert.deepEqual(t.total, { calidad: 25, bloqueado: 45, total: 70, antes: 30, cambio: 40 / 30 });
+  // Los almacenes y los CD de los filtros también cuentan; sin día anterior no hay cambio.
+  assert.deepEqual(tablasVsAnterior(FILAS, { dia: HOY, cds: [], almacenes: ['3001'] }, AYER).porCd, [{ cd: 'Riohacha', calidad: 0, bloqueado: 30, total: 30, antes: 20, cambio: 0.5 }]);
+  assert.deepEqual(tablasVsAnterior(FILAS, { dia: HOY, cds: ['Barranquilla'], almacenes: [] }, null).porCd, [{ cd: 'Barranquilla', calidad: 100, bloqueado: 100, total: 200, antes: null, cambio: null }]);
+  // Lo nuevo (ayer en 0) no tiene porcentaje; lo que ayer tenía y hoy no, baja 100 %.
+  const otro = [
+    { fecha: AYER, cd: 'Galapa', centro: 'AV01', alm: '1001', codigo: 'X', descripcion: 'Producto X', disponible: 0, calidad: 8, bloqueado: 0 },
+    { fecha: HOY, cd: 'Galapa', centro: 'AV01', alm: '1001', codigo: 'Y', descripcion: 'Producto Y', disponible: 3, calidad: 0, bloqueado: 4 },
+  ];
+  const o = tablasVsAnterior(otro, { dia: HOY, cds: [], almacenes: [] }, AYER);
+  assert.deepEqual(o.porSku.map(x => [x.codigo, x.descripcion, x.total, x.antes, x.cambio]), [['Y', 'Producto Y', 4, 0, null], ['X', 'Producto X', 0, 8, -1]]);
+  assert.deepEqual(o.porCd.map(x => [x.cd, x.total, x.antes, x.cambio]), [['Galapa', 4, 8, -0.5]]);
 });
