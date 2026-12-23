@@ -60,7 +60,7 @@ test('anotar nunca demora la página más de segundo y medio', async () => {
   assert.ok(Date.now() - t0 < 2500);
 });
 
-test('el historial junta ingresos, módulos, cargas, preventas, formularios, hojas, montacargas, aprobaciones y WALL-E', async () => {
+test('el historial junta ingresos, módulos, cargas, preventas, formularios, hojas, montacargas, aprobaciones y Walle', async () => {
   const hace = (horas: number) => new Date(Date.now() - horas * 3_600_000);
   const db = baseFalsa({
     'from public.usuarios_acceso where id': [{ usuario: 'Yenyfer.av40', nombre: 'Yenyfer Herazo', creado_en: hace(24 * 5), aprobado_por: 'Andrés Martinez (Andres.admin)', aprobado_en: hace(24 * 4) }],
@@ -86,7 +86,7 @@ test('el historial junta ingresos, módulos, cargas, preventas, formularios, hoj
   assert.deepEqual(titulos.slice(0, 10), [
     'Cerró sesión', 'Aprobó la cuenta de Pedro Pérez', 'Registró un montacargas', 'Guardó cambios en hoja Citas de Tránsitos',
     'Envió el formulario Control de inventarios', 'Cargó la preventa', 'Cargó ZLTIC', 'Abrió Preventas', 'Ingresó a la app',
-    'Le hizo 3 preguntas a WALL-E que pensó con Claude',
+    'Le hizo 3 preguntas a Walle que pensó con Claude',
   ]);
   assert.ok(titulos.includes('Le aprobaron la cuenta') && titulos.includes('Se registró en la app'));
   const carga = h.eventos.find(e => e.tipo === 'carga' && e.titulo === 'Cargó ZLTIC')!;

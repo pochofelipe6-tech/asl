@@ -8,7 +8,7 @@ import {
 // - Los ingresos, las salidas y los módulos que abre van en public.usuarios_actividad (supabase/usuarios.sql). Se
 //   guardan 90 días; un mismo módulo abierto otra vez antes de 10 minutos no se repite (recargar la página no cuenta).
 // - Lo demás ya queda guardado en sus tablas y aquí solo se lee: cargas de datos (t1_cargas), preventas
-//   (preventas_lotes), formularios, hojas editadas a mano, montacargas, el Excel de frescura y las preguntas a WALL-E.
+//   (preventas_lotes), formularios, hojas editadas a mano, montacargas, el Excel de frescura y las preguntas a Walle.
 // - Si falta la tabla nueva, la app sigue igual: solo no se anotan ni se ven los ingresos y los módulos.
 
 /** Se crea a mano una sola vez (ver supabase/usuarios.sql); la app no cambia la base por su cuenta. */
@@ -107,11 +107,11 @@ export function crearActividad(pool: Pick<pg.Pool, 'query'> | null, ahora = () =
       // Cuentas que aprobó (lo que se guarda es «Nombre (usuario)»).
       usuario ? leer<EventoActividad>('aprobaciones', `select nombre, aprobado_en from public.usuarios_acceso where aprobado_por like $1 and aprobado_en > ${desde}`, [`%(${usuario.replace(/[%_\\]/g, m => `\\${m}`)})`],
         f => ({ tipo: 'cuenta', momento: iso(f.aprobado_en), titulo: `Aprobó la cuenta de ${f.nombre}` })) : Promise.resolve([]),
-      // Preguntas a WALL-E que se pensaron con Claude (se cuentan por día).
+      // Preguntas a Walle que se pensaron con Claude (se cuentan por día).
       leer<EventoActividad>('walle', `select id, (datos->'cuentas'->>$1)::int as n from public.t1_hojas_manuales where id like 'sora:uso:%' and id >= 'sora:uso:' || to_char((now() at time zone 'America/Bogota') - interval '${dias} days', 'YYYY-MM-DD') and datos->'cuentas' ? $1`, [usuarioId],
         f => {
           const dia = /^sora:uso:(\d{4}-\d{2}-\d{2})$/.exec(String(f.id))?.[1];
-          return dia && f.n ? { tipo: 'walle', momento: `${dia}T23:59:00-05:00`, sinHora: true, titulo: `Le hizo ${f.n === 1 ? '1 pregunta' : `${f.n} preguntas`} a WALL-E que pensó con Claude` } : null;
+          return dia && f.n ? { tipo: 'walle', momento: `${dia}T23:59:00-05:00`, sinHora: true, titulo: `Le hizo ${f.n === 1 ? '1 pregunta' : `${f.n} preguntas`} a Walle que pensó con Claude` } : null;
         }),
       leer<string | null>('registro', 'select min(creado_en) as desde from public.usuarios_actividad', [], f => (f.desde ? iso(f.desde) : null)),
     ]);

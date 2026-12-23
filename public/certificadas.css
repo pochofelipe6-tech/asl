@@ -1,0 +1,50 @@
+/* Módulo Envío de estibas certificadas (/estibas-certificadas). Usa t1.css, bajas.css y bloqueados.css (gráficos, dona,
+   detalle y casillas que se guardan); aquí va lo propio: el cuadro del mes por CD y planta y la tabla de metas. */
+.ce-kpis .t1-kpi-icono{--k:#c99700}
+.ce-kpis .ce-kpi-respuestas{--k:#3b82f6}
+.ce-kpis .ce-kpi-cds{--k:#14b8a6}
+.ce-kpis .ce-kpi-cumple{--k:#22c55e}
+.ce-kpis .t1-kpi-valor{white-space:nowrap}
+.ce-kpis .t1-kpi-valor.ce-kpi-mal{color:#dc2626}
+html:not([data-tema="claro"]) .ce-kpis .t1-kpi-valor.ce-kpi-mal{color:#f87171}
+
+/* El cuadro de primero: como la hoja Regional (encabezados azules, % en verde si cumple y en rojo si no). */
+.ce-cuadro-scroll{border-radius:12px}
+.ce-cuadro{width:100%;min-width:760px;border-collapse:collapse;color:var(--t1-texto);font-size:13.5px;font-variant-numeric:tabular-nums}
+.ce-cuadro th,.ce-cuadro td{padding:8px 12px;border:1px solid var(--t1-borde);white-space:nowrap}
+.ce-cuadro thead th{background:#9dc3e6;color:#0f172a;font-weight:800;text-align:center}
+html:not([data-tema="claro"]) .ce-cuadro thead th{background:#1e3a5f;color:#e6effa}
+.ce-cuadro .ce-planta{font-size:14px;letter-spacing:.02em}
+.ce-cuadro .ce-cd{text-align:left;font-weight:700;min-width:140px}
+.ce-cuadro thead .ce-cd,.ce-cuadro thead .ce-general{vertical-align:bottom}
+.ce-cuadro .num{text-align:right}
+.ce-cuadro thead th.num{text-align:center}
+.ce-cuadro tbody tr:hover td{background:var(--t1-hover)}
+.ce-cuadro tfoot th,.ce-cuadro tfoot td{background:#bdd7ee;color:#0f172a;font-weight:900;border-top:2px solid #5b8fc7}
+html:not([data-tema="claro"]) .ce-cuadro tfoot th,html:not([data-tema="claro"]) .ce-cuadro tfoot td{background:#17304d;color:#e6effa}
+.ce-cuadro .ce-pct{font-weight:800;text-align:center}
+.ce-cuadro td.ce-cumple,.ce-cuadro tfoot td.ce-cumple{background:#c6efce;color:#0b6b2a}
+.ce-cuadro td.ce-no-cumple,.ce-cuadro tfoot td.ce-no-cumple{background:#ffc7ce;color:#9c0006}
+.ce-cuadro td.ce-sin-meta{background:color-mix(in srgb,#c6efce 45%,transparent)}
+html:not([data-tema="claro"]) .ce-cuadro td.ce-cumple,html:not([data-tema="claro"]) .ce-cuadro tfoot td.ce-cumple{background:#14532d;color:#bbf7d0}
+html:not([data-tema="claro"]) .ce-cuadro td.ce-no-cumple,html:not([data-tema="claro"]) .ce-cuadro tfoot td.ce-no-cumple{background:#7f1d1d;color:#fecaca}
+html:not([data-tema="claro"]) .ce-cuadro td.ce-sin-meta{background:#14532d55}
+
+/* Las metas */
+.ce-metas{min-width:620px}
+.ce-meta-dia{color:var(--t1-suave);font-weight:700}
+.ce-meta-campo{width:96px;height:32px;padding:0 10px;border:1px solid var(--t1-borde-campo);border-radius:8px;background:var(--t1-campo);color:var(--t1-texto);font:inherit;font-size:13px;font-weight:700;text-align:right;transition:border-color .2s,box-shadow .2s}
+.ce-meta-campo:focus{outline:none;border-color:var(--cc-amarillo);box-shadow:0 0 0 3px color-mix(in srgb,var(--cc-amarillo) 25%,transparent)}
+.ce-meta-campo.bq-guardando{border-color:#f59e0b}
+.ce-meta-campo.bq-con-error{border-color:#dc2626;box-shadow:0 0 0 3px #dc262633}
+
+/* Detalle */
+.ce-detalle{min-width:760px}
+.ce-detalle .t1-muestra{display:inline-block;vertical-align:-1px}
+
+@media(max-width:900px){
+  .ce-kpis{grid-template-columns:repeat(2,minmax(0,1fr))}
+}
+@media(max-width:520px){
+  .ce-kpis{grid-template-columns:1fr}
+}

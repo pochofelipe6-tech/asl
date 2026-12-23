@@ -1,4 +1,4 @@
-// WALL-E (/wall-e): estudia los datos de cada módulo (los mismos que usan sus páginas, con la misma copia en el navegador),
+// Walle (/wall-e): estudia los datos de cada módulo (los mismos que usan sus páginas, con la misma copia en el navegador),
 // aprende por su cuenta qué es lo normal en cada cifra (src/shared/sora-autoestudio.ts), responde con el motor de
 // src/shared/sora.ts y guarda en /api/sora/memoria lo que le enseñan y lo que aprende por su cuenta de las conversaciones.
 import { porId } from './dom';
@@ -118,7 +118,7 @@ async function estudiar(m: Modulo): Promise<void> {
   armarVistas();
   pintarModulos();
 }
-/** Lo que WALL-E aprendió por su cuenta de los datos (se recalcula con cada carga nueva). */
+/** Lo que Walle aprendió por su cuenta de los datos (se recalcula con cada carga nueva). */
 let aprendizaje: Aprendizaje | null = null;
 const respiro = () => new Promise(r => setTimeout(r, 30));
 async function aprender(nuevos: string[] | null) {
@@ -358,7 +358,7 @@ const recortar = (r: Respuesta): Extract<Guardado, { sora: unknown }>['sora'] =>
   titulo: r.titulo, valor: r.valor, texto: r.texto, enlace: r.enlace, sugerencias: r.sugerencias,
   tabla: r.tabla ? { ...r.tabla, filas: r.tabla.filas.slice(0, 200) } : undefined,
 });
-/** La página donde está el usuario (la de afuera, si WALL-E está en el chat flotante). */
+/** La página donde está el usuario (la de afuera, si Walle está en el chat flotante). */
 function paginaActual(): string {
   try { const l = (window.top ?? window).location; return `${l.pathname}${l.hash}`; } catch { return location.pathname; }
 }
@@ -444,7 +444,7 @@ async function pensarConClaude(pregunta: string, charla: readonly Guardado[], lo
 }
 
 // ---------- El resumen de la operación a pantalla completa (src/client/walle-resumen.ts) ----------
-/** Donde va la ventana: la página de afuera si WALL-E está en el chat flotante (mismo origen), para cubrir toda la pantalla. */
+/** Donde va la ventana: la página de afuera si Walle está en el chat flotante (mismo origen), para cubrir toda la pantalla. */
 function documentoDeAfuera(): Document {
   try { return enBurbuja && window.top && window.top !== window ? window.top.document : document; } catch { return document; }
 }
@@ -460,7 +460,7 @@ function avisoResumen(r: Respuesta): Respuesta {
   };
 }
 /**
- * Abre el resumen grande con la explicación completa de WALL-E (y la dice enseguida si se pidió hablando). Si hay clave, el
+ * Abre el resumen grande con la explicación completa de Walle (y la dice enseguida si se pidió hablando). Si hay clave, el
  * análisis de Claude se agrega al final cuando llega. false: no abrió.
  */
 function abrirResumenGrande(r: Respuesta, ctx: Contexto, hablarlo: boolean): boolean {
@@ -486,7 +486,7 @@ function abrirResumenGrande(r: Respuesta, ctx: Contexto, hablarlo: boolean): boo
 /** En el chat flotante: si la página de afuera ya lo cerró (la respuesta de Claude puede tardar), no habla. */
 const chatCerrado = () => { try { return enBurbuja && !!(window.frameElement as HTMLElement | null)?.closest('[hidden]'); } catch { return false; } };
 
-/** Pinta una respuesta de WALL-E (y la guarda en la conversación, salvo al repintar lo guardado). */
+/** Pinta una respuesta de Walle (y la guarda en la conversación, salvo al repintar lo guardado). */
 function decir(r: Respuesta, clase = '', guardarla = true): HTMLElement {
   if (guardarla) guardar({ sora: recortar(r), clase });
   const art = crear('article', `so-msg so-sora ${clase}`.trim());
@@ -543,7 +543,7 @@ let esAdmin = false;
 void fetch('/api/me').then(r => (r.ok ? r.json() : null)).then((u: { rol?: string } | null) => { esAdmin = u?.rol === 'administrador'; }).catch(() => undefined);
 /** La última pregunta con palabras que no entendió: si la reformulan enseguida, aprende por su cuenta qué querían decir. */
 let fallida: { pregunta: string; desconocidas: string[]; momento: number } | null = null;
-/** Lo que se pidió mientras WALL-E pensaba (un chip, una pregunta dictada): se responde al terminar. */
+/** Lo que se pidió mientras Walle pensaba (un chip, una pregunta dictada): se responde al terminar. */
 let enEspera: { texto: string; porVoz: boolean } | null = null;
 async function preguntar(texto: string) {
   const pregunta = texto.trim();
@@ -662,12 +662,12 @@ const ClaseReconocedor = navegador.SpeechRecognition ?? navegador.webkitSpeechRe
 const botonVoz = porId<HTMLButtonElement>('soVoz');
 const sintesis = 'speechSynthesis' in window ? window.speechSynthesis : null;
 const botonLeer = porId<HTMLButtonElement>('soLeer');
-/** Si WALL-E dice en voz alta todas sus respuestas (se recuerda en este navegador; por defecto, sí). */
+/** Si Walle dice en voz alta todas sus respuestas (se recuerda en este navegador; por defecto, sí). */
 let leerEnVoz = sintesis !== null && (() => { try { return localStorage.getItem('sora-voz') !== 'no'; } catch { return true; } })();
 function pintarLeer() {
   botonLeer.setAttribute('aria-pressed', String(leerEnVoz));
   botonLeer.setAttribute('aria-label', leerEnVoz ? 'Silenciar las respuestas en voz alta' : 'Activar las respuestas en voz alta');
-  botonLeer.title = leerEnVoz ? 'WALL-E te responde en voz alta (toca para silenciarlo)' : 'WALL-E está en silencio (toca para que te responda en voz alta)';
+  botonLeer.title = leerEnVoz ? 'Walle te responde en voz alta (toca para silenciarlo)' : 'Walle está en silencio (toca para que te responda en voz alta)';
 }
 if (!sintesis) botonLeer.hidden = true;
 else {
@@ -696,8 +696,8 @@ function escuchar() {
   const marcar = (activo: boolean) => {
     botonVoz.classList.toggle('so-escuchando', activo);
     botonVoz.setAttribute('aria-pressed', String(activo));
-    botonVoz.setAttribute('aria-label', activo ? 'Dejar de escuchar' : 'Hablarle a WALL-E');
-    botonVoz.title = activo ? 'Te escucho… toca para terminar' : 'Hablarle a WALL-E';
+    botonVoz.setAttribute('aria-label', activo ? 'Dejar de escuchar' : 'Hablarle a Walle');
+    botonVoz.title = activo ? 'Te escucho… toca para terminar' : 'Hablarle a Walle';
     campo.placeholder = activo ? 'Te escucho… habla ahora' : ayuda;
   };
   rec.onstart = () => marcar(true);
@@ -733,7 +733,7 @@ function paraVoz(t: string): string {
   return t
     .replace(/\$\s?([\d.,]+)\s?M\b/g, '$1 millones de pesos')
     .replace(/\$\s?([\d.,]+)/g, '$1 pesos')
-    .replace(/WALL-E/g, 'Uoli')
+    .replace(/Walle/g, 'Uoli')
     .replace(/\bHL\b/g, 'hectolitros')
     .replace(/\bpts\b/g, 'puntos')
     .replace(/−/g, 'menos ')
@@ -806,7 +806,7 @@ if (enBurbuja) document.addEventListener('keydown', e => { if (e.key === 'Escape
 if (historial.length) {
   for (const g of historial) { if ('yo' in g) decirYo(g.yo, false); else decir(g.sora, g.clase, false); }
 } else decir({
-  titulo: 'Hola, soy WALL-E',
+  titulo: 'Hola, soy Walle',
   texto: [
     'Soy tu asistente más insano. Estoy estudiando por mi cuenta los datos de la app: inventario, ocupación, cobertura, tránsitos, estibas, bajas, WIP y OFE. Aprendo qué es lo normal en cada CD y te aviso lo que se sale.',
     'Pregúntame como le preguntarías a una persona. Si no te entiendo, dímelo de otra forma y aprendo por mi cuenta.',

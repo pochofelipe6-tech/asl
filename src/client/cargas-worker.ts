@@ -10,8 +10,9 @@ import type { ColumnasWip, LecturaWipCentro } from '../shared/wip';
 import { esEncabezadoFms, leerFms, COLUMNAS_FMS } from '../shared/ofe';
 import { esEncabezadoBajas, leerBajas } from '../shared/bajas';
 import { COLUMNAS_ESTIBAS, esEncabezadoEstibas, leerEstibas } from '../shared/estibas';
+import { esEncabezadoCertificadas, leerCertificadas } from '../shared/certificadas';
 
-export type TipoCargaComando = 'wip' | 'fms' | 'bajas' | 'estibas';
+export type TipoCargaComando = 'wip' | 'fms' | 'bajas' | 'estibas' | 'certificadas';
 export interface PedidoWorkerCargas { file: File; tipo: TipoCargaComando }
 /** Una hoja de WIP leída: con fechas (Data WIP) o por centro (WIP nacional de un día, sin fecha). */
 export type HojaWip =
@@ -46,6 +47,7 @@ const LECTORES = {
   fms: { es: esEncabezadoFms, leer: leerFms, nombre: 'Data FMS', columnas: COLUMNAS_FMS },
   bajas: { es: esEncabezadoBajas, leer: leerBajas, nombre: 'el Excel de bajas', columnas: ['Ce.', 'Nombre 1', 'CMv', 'Material', 'Texto breve de material', 'Fe.contab.', 'Cantidad', 'Importe ML'] },
   estibas: { es: esEncabezadoEstibas, leer: leerEstibas, nombre: 'el Z45 de facturación de estibas', columnas: COLUMNAS_ESTIBAS },
+  certificadas: { es: esEncabezadoCertificadas, leer: leerCertificadas, nombre: 'el Excel de respuestas del Forms de estibas certificadas', columnas: ['el CD', 'el destino (planta)', 'una fecha', 'la cantidad de estibas'] },
 } as const;
 
 /**

@@ -5,7 +5,7 @@ import type { Memoria } from '../shared/sora.ts';
 import { GLOSARIO, PAGINAS } from '../shared/sora-modulos.ts';
 import { LIMITES_CLAUDE, parrafosClaude, sinAutoria, type TurnoClaude } from '../shared/sora-claude.ts';
 
-// WALL-E con Claude (API de Anthropic): GET /api/sora/claude dice si está activo y POST /api/sora/claude responde una
+// Walle con Claude (API de Anthropic): GET /api/sora/claude dice si está activo y POST /api/sora/claude responde una
 // pregunta. Solo funciona con la variable ANTHROPIC_API_KEY (en Vercel y en .env.local); sin ella, o si algo falla, la
 // página responde con el motor de siempre (src/shared/sora.ts). La clave nunca llega al navegador.
 // - Modelo claude-opus-5-5 con esfuerzo «medium» (su valor por defecto, fijado aquí). El pensamiento no se puede apagar en
@@ -31,9 +31,9 @@ const PAUSA_MS = 10 * 60_000;
 const MAX_ENSENANZAS = 20_000;
 
 const REGLAS = [
-  'Eres WALL-E, el asistente de «Torre Control», la app de la Regional Norte para seguir la operación logística (inventario, tránsitos, preventas, T1, WIP, OFE, bajas, estibas, IF y forecast).',
+  'Eres Walle, el asistente de «Torre Control», la app de la Regional Norte para seguir la operación logística (inventario, tránsitos, preventas, T1, WIP, OFE, bajas, estibas, IF y forecast).',
   'Cómo respondes:',
-  '- En español de Colombia y en masculino («estoy listo»). Si te preguntan quién eres: «Hola, soy WALL-E, tu asistente más insano.»',
+  '- En español de Colombia y en masculino («estoy listo»). Si te preguntan quién eres: «Hola, soy Walle, tu asistente más insano.»',
   '- Corto y directo: primero la respuesta o la cifra, después una o dos frases si hacen falta. Unas 90 palabras como máximo, salvo que pidan un análisis.',
   '- Texto plano: sin Markdown, sin tablas y sin emojis. Si son varios puntos, una línea por punto empezando con «• ».',
   '- Las cifras salen solo de los DATOS DE LA APP, de las ENSEÑANZAS o de lo que calculó el motor de la app en el mensaje. Si el dato no está, dilo y di qué módulo o qué archivo revisar. Nunca inventes ni estimes cifras.',
@@ -83,7 +83,7 @@ export function leerPedido(cuerpo: unknown): PedidoWalle | string {
   const local = (c.local ?? {}) as Record<string, unknown>;
   const lista: unknown[] = Array.isArray(c.conversacion) ? c.conversacion : [];
   if (!pregunta || pregunta.length > LIMITES_CLAUDE.pregunta) return 'La pregunta no es válida.';
-  if (contexto.length > LIMITES_CLAUDE.contexto) return 'Los datos para WALL-E pesan demasiado.';
+  if (contexto.length > LIMITES_CLAUDE.contexto) return 'Los datos para Walle pesan demasiado.';
   if (hoy.length > LIMITES_CLAUDE.hoy || aqui.length > LIMITES_CLAUDE.aqui) return 'El pedido no es válido.';
   if (lista.length > LIMITES_CLAUDE.turnos) return 'La conversación es demasiado larga.';
   const conversacion: TurnoClaude[] = [];
@@ -123,7 +123,7 @@ export function armarMensajes(p: PedidoWalle): Anthropic.Beta.BetaMessageParam[]
 export type CodigoClaude = 'SIN_CLAVE' | 'NO_DISPONIBLE' | 'TIEMPO' | 'RECHAZO' | 'CORTADA' | 'VACIA' | 'FALLO' | 'LIMITE_DIA';
 export type ResultadoClaude = { ok: true; texto: string[]; sabe: boolean; modelo: string } | { ok: false; codigo: CodigoClaude };
 
-/** Claude para WALL-E. "cliente" permite probarlo sin llamar a la API (un SDK con un fetch de mentira). */
+/** Claude para Walle. "cliente" permite probarlo sin llamar a la API (un SDK con un fetch de mentira). */
 export function crearWalleClaude(opciones: { cliente?: () => Anthropic; plazoMs?: number } = {}) {
   const plazo = opciones.plazoMs ?? PLAZO_MS;
   let cliente: Anthropic | null = null, pausaHasta = 0;
@@ -154,7 +154,7 @@ export function crearWalleClaude(opciones: { cliente?: () => Anthropic; plazoMs?
         messages: armarMensajes(p),
       }, { signal: senal, timeout: resta });
       const u = r.usage;
-      console.info('WALL-E (Claude):', JSON.stringify({
+      console.info('Walle (Claude):', JSON.stringify({
         id: r.id, modelo: r.model, fin: r.stop_reason, categoria: r.stop_details?.category ?? null,
         entrada: u.input_tokens, salida: u.output_tokens, cacheLeida: u.cache_read_input_tokens ?? 0, cacheEscrita: u.cache_creation_input_tokens ?? 0,
       }));
@@ -167,11 +167,11 @@ export function crearWalleClaude(opciones: { cliente?: () => Anthropic; plazoMs?
       return { ok: true, texto: parrafos, sabe, modelo: r.model };
     } catch (error) {
       if (senal.aborted || error instanceof Anthropic.APIUserAbortError || error instanceof Anthropic.APIConnectionTimeoutError) {
-        console.error('WALL-E (Claude): se acabó el tiempo.');
+        console.error('Walle (Claude): se acabó el tiempo.');
         return { ok: false, codigo: 'TIEMPO' };
       }
       const status = error instanceof Anthropic.APIError ? error.status : undefined;
-      console.error('WALL-E (Claude):', status ?? '', (error as Error).message);
+      console.error('Walle (Claude):', status ?? '', (error as Error).message);
       // Clave mala, sin permiso, modelo no disponible o tope de gasto: no se arreglan solos, se pausa un rato.
       if (error instanceof Anthropic.AuthenticationError || error instanceof Anthropic.PermissionDeniedError || error instanceof Anthropic.NotFoundError
         || error instanceof Anthropic.EnforcedSpendLimitReachedError || error instanceof Anthropic.ContractSpendLimitReachedError
@@ -206,7 +206,7 @@ export function rutasClaude(router: Router, leerMemoria: () => Promise<Memoria>,
     const hasta = Date.now() + PLAZO_MS;
     const corte = new AbortController();
     res.on('close', () => { if (!res.writableEnded) corte.abort(); });
-    if (req.get('sec-fetch-site') === 'cross-site') { res.status(403).json({ ok: false, error: 'Abre la aplicación para hablar con WALL-E.' }); return; }
+    if (req.get('sec-fetch-site') === 'cross-site') { res.status(403).json({ ok: false, error: 'Abre la aplicación para hablar con Walle.' }); return; }
     const pedido = leerPedido(req.body);
     if (typeof pedido === 'string') { res.status(400).json({ ok: false, error: pedido }); return; }
     if (!walle.activo()) { res.json(await walle.preguntar(pedido, '')); return; }
@@ -215,13 +215,13 @@ export function rutasClaude(router: Router, leerMemoria: () => Promise<Memoria>,
       try {
         const uso = await opciones.contarUso(String((res.locals.sesion as { sub?: string }).sub ?? ''));
         if (uso.cuenta > tope('WALLE_TOPE_PERSONA_DIA', 60) || uso.total > tope('WALLE_TOPE_DIA', 400)) { res.json({ ok: false, codigo: 'LIMITE_DIA' }); return; }
-      } catch (error) { console.error('WALL-E (Claude): no pude contar el uso del día:', (error as Error).message); }
+      } catch (error) { console.error('Walle (Claude): no pude contar el uso del día:', (error as Error).message); }
     }
     let ensenanzas = '';
     try {
       const memoria = await Promise.race([leerMemoria(), new Promise<null>(r => setTimeout(() => r(null), ESPERA_MEMORIA_MS))]);
       if (memoria) ensenanzas = textoEnsenanzas(memoria);
-    } catch (error) { console.error('WALL-E (Claude): no pude leer la memoria:', (error as Error).message); }
+    } catch (error) { console.error('Walle (Claude): no pude leer la memoria:', (error as Error).message); }
     res.json(await walle.preguntar(pedido, ensenanzas, { hasta, corte: corte.signal }));
   });
 }

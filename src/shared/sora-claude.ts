@@ -1,4 +1,4 @@
-// WALL-E con Claude: lo que comparten la página (src/client/sora.ts) y el servidor (src/server/sora-claude.ts).
+// Walle con Claude: lo que comparten la página (src/client/sora.ts) y el servidor (src/server/sora-claude.ts).
 // El motor de siempre (responder, src/shared/sora.ts) sigue haciendo las acciones (abrir, subir, enseñar) y las cifras
 // exactas; Claude se piensa lo que el motor no entendió y las preguntas abiertas («¿por qué…?», «¿qué hago…?»), con los
 // datos de la app que arma aquí la página. Sin clave de la API o si algo falla, queda la respuesta del motor.
@@ -48,7 +48,7 @@ const BASE: Record<string, string[]> = {
 /**
  * Los datos de la operación en texto compacto, para Claude. Sale igual mientras no cambien los datos (así el servidor lo
  * aprovecha en la caché de la API). Sin la memoria (las enseñanzas van aparte, sin quién las enseñó) ni nombres de
- * personas: solo cifras por CD, el seguimiento de cada módulo, los resúmenes de los demás y lo que WALL-E notó.
+ * personas: solo cifras por CD, el seguimiento de cada módulo, los resúmenes de los demás y lo que Walle notó.
  */
 export function contextoDeDatos(ctx: Contexto, max: number = LIMITES_CLAUDE.contexto): string {
   const l: string[] = [];
@@ -62,11 +62,11 @@ export function contextoDeDatos(ctx: Contexto, max: number = LIMITES_CLAUDE.cont
   }
   for (const r of ctx.resumenes ?? []) if (r.lineas.length) l.push('', `MÓDULO ${r.modulo}`, ...r.lineas.map(x => `- ${x.texto}`));
   const h = ctx.estudio?.hallazgos ?? [];
-  if (h.length) l.push('', 'LO QUE WALL-E NOTÓ POR SU CUENTA', ...h.slice(0, 25).map(x => `- [${x.nivel === 'alerta' ? 'Revisar' : x.nivel === 'bien' ? 'Bien' : 'Info'}] ${x.modulo}: ${x.texto}`));
+  if (h.length) l.push('', 'LO QUE Walle NOTÓ POR SU CUENTA', ...h.slice(0, 25).map(x => `- [${x.nivel === 'alerta' ? 'Revisar' : x.nivel === 'bien' ? 'Bien' : 'Info'}] ${x.modulo}: ${x.texto}`));
   return sinJefa(l.join('\n').trim()).slice(0, max);
 }
 
-/** La app nunca dice «jefa» (tampoco en lo que responde WALL-E): se cambia por «el Excel». */
+/** La app nunca dice «jefa» (tampoco en lo que responde Walle): se cambia por «el Excel». */
 export const sinJefa = (t: string) => t
   .replace(/\bde (?:la|su|tu|mi|nuestra) jefa\b/gi, 'del Excel')
   .replace(/\ba (?:la|su|tu|mi|nuestra) jefa\b/gi, 'al Excel')

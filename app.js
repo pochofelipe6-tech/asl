@@ -1167,9 +1167,13 @@ var GERENCIA_DE_CD = {
 };
 var LIMITES_OCUPACION = [0.85, 0.9];
 
+// src/shared/bloqueados.ts
+var porTexto = new Intl.Collator("es", { numeric: true }).compare;
+var PLANTAS = new Set(CDS_PLANTA);
+
 // src/shared/sora-explicacion.ts
 var GRUPOS = [
-  { id: "warehouse", nombre: "Warehouse", rutas: ["/t1", "/wip", "/activos", "/formularios", "/ofe", "/bajas", "/estibas", "/solicitudes"] },
+  { id: "warehouse", nombre: "Warehouse", rutas: ["/t1", "/wip", "/activos", "/formularios", "/ofe", "/bajas", "/estibas", "/estibas-certificadas", "/bloqueados", "/solicitudes"] },
   { id: "service-level", nombre: "Service Level", rutas: ["/panel", "/preventas", "/inventario", "/carga-datos", "/if", "/forecast"] }
 ];
 var NOMBRE = String.raw`[\p{Lu}][\p{L}.]*(?: [\p{L}.]+)*?`;
@@ -1320,7 +1324,7 @@ var gerenciaDeCd = /* @__PURE__ */ new Map();
 for (const g of GERENCIAS) if (!gerenciaDeCd.has(g.cd)) gerenciaDeCd.set(g.cd, g);
 
 // src/shared/sora-modulos.ts
-var PLANTAS = new Set(CDS_PLANTA);
+var PLANTAS2 = new Set(CDS_PLANTA);
 var cdsDeGerencia = Object.entries(GERENCIA_DE_CD).reduce((r, [cd, g]) => {
   (r[g] ??= []).push(cd);
   return r;
@@ -1366,7 +1370,7 @@ var GLOSARIO = [
     ruta: "/carga-datos",
     texto: "En Carga de datos se suben los archivos del d\xEDa: el ZEXI de SAP (y el de plantas), el Tran de SAP (tarjeta Tr\xE1nsito), el plan TMS del correo y el forecast. Con eso la app arma el inventario igual que el Excel 3.1."
   },
-  { terminos: ["WALL-E"], texto: "Soy WALL-E, el asistente de la operaci\xF3n: respondo con los datos de la app y aprendo de lo que me ense\xF1an." }
+  { terminos: ["Walle", "WALL-E"], texto: "Soy Walle, el asistente de la operaci\xF3n: respondo con los datos de la app y aprendo de lo que me ense\xF1an." }
 ];
 var PAGINAS = [
   { nombre: "Inicio", ruta: "/modulos", claves: ["inicio", "menu", "menu principal", "pagina principal", "principal", "home", "comando central", "torre control", "torre de control", "menu de modulos", "lista de modulos"] },
@@ -1376,6 +1380,8 @@ var PAGINAS = [
   { nombre: "OFE", ruta: "/ofe", claves: ["ofe", "fms", "montacargas", "eficiencia de montacargas"], filtros: ["cd", "maquina"], fechas: true },
   { nombre: "Bajas", ruta: "/bajas", claves: ["bajas", "baja"], filtros: ["cd", "motivo"], fechas: true },
   { nombre: "Control de estibas", ruta: "/estibas", claves: ["estibas", "control estibas", "control de estibas", "z45", "facturacion de estibas"], filtros: ["cd", "planta"], fechas: true },
+  { nombre: "Estibas certificadas", ruta: "/estibas-certificadas", claves: ["estibas certificadas", "envio de estibas certificadas", "envio de estibas", "estibas certificadas enviadas", "sider", "envio sider", "sider certificados"] },
+  { nombre: "Productos bloqueados", ruta: "/bloqueados", claves: ["productos bloqueados", "producto bloqueado", "seguimiento de productos bloqueados", "seguimiento de bloqueados", "seguimiento bloqueados", "inventario bloqueado", "pendiente de baja", "pendientes de baja", "motivos de bloqueo"] },
   { nombre: "Solicitudes de material", ruta: "/solicitudes", claves: ["solicitudes", "solicitudes de material", "solicitud de material", "pedidos de material"] },
   { nombre: "Warehouse", ruta: "/modulos#warehouse", claves: ["warehouse", "almacen", "modulos de almacen", "bodega"] },
   { nombre: "Service Level", ruta: "/modulos#service-level", claves: ["service level", "nivel de servicio"] },
@@ -1395,7 +1401,7 @@ var PAGINAS = [
   { nombre: "Forecast", ruta: "/forecast", claves: ["forecast", "pronostico", "frc"] },
   { nombre: "Control de inventarios", ruta: "/formularios", claves: ["formularios", "formulario", "control de inventarios", "formulario de inventario", "llenar formulario", "conteos"] },
   { nombre: "Usuarios", ruta: "/usuarios", claves: ["usuarios", "administrar usuarios", "gestion de usuarios", "aprobar usuarios"], soloAdmin: true },
-  { nombre: "WALL-E en pantalla completa", ruta: "/wall-e", claves: ["walle", "walle en grande", "sora", "pantalla completa", "chat en grande"] }
+  { nombre: "Walle en pantalla completa", ruta: "/wall-e", claves: ["walle", "walle en grande", "sora", "pantalla completa", "chat en grande"] }
 ];
 
 // src/shared/sora-claude.ts
@@ -1415,9 +1421,9 @@ var ESPERA_MEMORIA_MS = 3e3;
 var PAUSA_MS = 10 * 6e4;
 var MAX_ENSENANZAS = 2e4;
 var REGLAS = [
-  "Eres WALL-E, el asistente de \xABTorre Control\xBB, la app de la Regional Norte para seguir la operaci\xF3n log\xEDstica (inventario, tr\xE1nsitos, preventas, T1, WIP, OFE, bajas, estibas, IF y forecast).",
+  "Eres Walle, el asistente de \xABTorre Control\xBB, la app de la Regional Norte para seguir la operaci\xF3n log\xEDstica (inventario, tr\xE1nsitos, preventas, T1, WIP, OFE, bajas, estibas, IF y forecast).",
   "C\xF3mo respondes:",
-  "- En espa\xF1ol de Colombia y en masculino (\xABestoy listo\xBB). Si te preguntan qui\xE9n eres: \xABHola, soy WALL-E, tu asistente m\xE1s insano.\xBB",
+  "- En espa\xF1ol de Colombia y en masculino (\xABestoy listo\xBB). Si te preguntan qui\xE9n eres: \xABHola, soy Walle, tu asistente m\xE1s insano.\xBB",
   "- Corto y directo: primero la respuesta o la cifra, despu\xE9s una o dos frases si hacen falta. Unas 90 palabras como m\xE1ximo, salvo que pidan un an\xE1lisis.",
   "- Texto plano: sin Markdown, sin tablas y sin emojis. Si son varios puntos, una l\xEDnea por punto empezando con \xAB\u2022 \xBB.",
   "- Las cifras salen solo de los DATOS DE LA APP, de las ENSE\xD1ANZAS o de lo que calcul\xF3 el motor de la app en el mensaje. Si el dato no est\xE1, dilo y di qu\xE9 m\xF3dulo o qu\xE9 archivo revisar. Nunca inventes ni estimes cifras.",
@@ -1454,7 +1460,7 @@ function leerPedido(cuerpo) {
   const local = c.local ?? {};
   const lista = Array.isArray(c.conversacion) ? c.conversacion : [];
   if (!pregunta || pregunta.length > LIMITES_CLAUDE.pregunta) return "La pregunta no es v\xE1lida.";
-  if (contexto.length > LIMITES_CLAUDE.contexto) return "Los datos para WALL-E pesan demasiado.";
+  if (contexto.length > LIMITES_CLAUDE.contexto) return "Los datos para Walle pesan demasiado.";
   if (hoy.length > LIMITES_CLAUDE.hoy || aqui.length > LIMITES_CLAUDE.aqui) return "El pedido no es v\xE1lido.";
   if (lista.length > LIMITES_CLAUDE.turnos) return "La conversaci\xF3n es demasiado larga.";
   const conversacion = [];
@@ -1521,7 +1527,7 @@ ${p.contexto || "(no hay datos cargados)"}`, cache_control: { type: "ephemeral" 
         messages: armarMensajes(p)
       }, { signal: senal, timeout: resta });
       const u = r.usage;
-      console.info("WALL-E (Claude):", JSON.stringify({
+      console.info("Walle (Claude):", JSON.stringify({
         id: r.id,
         modelo: r.model,
         fin: r.stop_reason,
@@ -1540,11 +1546,11 @@ ${p.contexto || "(no hay datos cargados)"}`, cache_control: { type: "ephemeral" 
       return { ok: true, texto: parrafos, sabe, modelo: r.model };
     } catch (error) {
       if (senal.aborted || error instanceof Anthropic.APIUserAbortError || error instanceof Anthropic.APIConnectionTimeoutError) {
-        console.error("WALL-E (Claude): se acab\xF3 el tiempo.");
+        console.error("Walle (Claude): se acab\xF3 el tiempo.");
         return { ok: false, codigo: "TIEMPO" };
       }
       const status = error instanceof Anthropic.APIError ? error.status : void 0;
-      console.error("WALL-E (Claude):", status ?? "", error.message);
+      console.error("Walle (Claude):", status ?? "", error.message);
       if (error instanceof Anthropic.AuthenticationError || error instanceof Anthropic.PermissionDeniedError || error instanceof Anthropic.NotFoundError || error instanceof Anthropic.EnforcedSpendLimitReachedError || error instanceof Anthropic.ContractSpendLimitReachedError || error instanceof Anthropic.LinkedOrganizationSpendLimitReachedError || status === 402) {
         pausaHasta = Date.now() + PAUSA_MS;
         return { ok: false, codigo: "NO_DISPONIBLE" };
@@ -1580,7 +1586,7 @@ function rutasClaude(router, leerMemoria, opciones = {}) {
       if (!res.writableEnded) corte.abort();
     });
     if (req.get("sec-fetch-site") === "cross-site") {
-      res.status(403).json({ ok: false, error: "Abre la aplicaci\xF3n para hablar con WALL-E." });
+      res.status(403).json({ ok: false, error: "Abre la aplicaci\xF3n para hablar con Walle." });
       return;
     }
     const pedido = leerPedido(req.body);
@@ -1600,7 +1606,7 @@ function rutasClaude(router, leerMemoria, opciones = {}) {
           return;
         }
       } catch (error) {
-        console.error("WALL-E (Claude): no pude contar el uso del d\xEDa:", error.message);
+        console.error("Walle (Claude): no pude contar el uso del d\xEDa:", error.message);
       }
     }
     let ensenanzas = "";
@@ -1608,7 +1614,7 @@ function rutasClaude(router, leerMemoria, opciones = {}) {
       const memoria = await Promise.race([leerMemoria(), new Promise((r) => setTimeout(() => r(null), ESPERA_MEMORIA_MS))]);
       if (memoria) ensenanzas = textoEnsenanzas(memoria);
     } catch (error) {
-      console.error("WALL-E (Claude): no pude leer la memoria:", error.message);
+      console.error("Walle (Claude): no pude leer la memoria:", error.message);
     }
     res.json(await walle.preguntar(pedido, ensenanzas, { hasta, corte: corte.signal }));
   });
@@ -1620,7 +1626,7 @@ var MAX_ENSENANZAS2 = 2e3;
 var MAX_PENDIENTES = 100;
 var MAX_TEXTO = 600;
 var TIPOS = ["dato", "sinonimo", "respuesta"];
-var POR_SU_CUENTA = "WALL-E (aprendi\xF3 por su cuenta)";
+var POR_SU_CUENTA = "Walle (aprendi\xF3 por su cuenta)";
 var vacia = () => ({ ensenanzas: [], pendientes: [] });
 var texto2 = (v) => typeof v === "string" ? v.trim().replace(/\s+/g, " ") : "";
 var valido = (t) => t.length > 0 && t.length <= MAX_TEXTO;
@@ -1674,7 +1680,7 @@ async function contarUsoClaude(pool, sub, ahora = /* @__PURE__ */ new Date()) {
   const dia = new Intl.DateTimeFormat("en-CA", { timeZone: "America/Bogota" }).format(ahora);
   const { rows } = await pool.query(
     `insert into public.t1_hojas_manuales (id, datos, version, usuario_id, usuario_nombre)
-       values ($1, jsonb_build_object('total', 1, 'cuentas', jsonb_build_object($2::text, 1)), 1, null, 'WALL-E')
+       values ($1, jsonb_build_object('total', 1, 'cuentas', jsonb_build_object($2::text, 1)), 1, null, 'Walle')
      on conflict (id) do update set
        datos = jsonb_build_object(
          'total', coalesce((public.t1_hojas_manuales.datos->>'total')::int, 0) + 1,
@@ -1691,7 +1697,7 @@ function rutasSora(pool, sesion) {
   router.use(async (req, res, next) => {
     const s = await sesion(req, res);
     if (!s) {
-      res.status(401).json({ error: "Inicia sesi\xF3n para hablar con WALL-E." });
+      res.status(401).json({ error: "Inicia sesi\xF3n para hablar con Walle." });
       return;
     }
     res.locals.sesion = s;
@@ -1704,7 +1710,7 @@ function rutasSora(pool, sesion) {
     return leer(rows[0]?.datos);
   }, { contarUso: pool ? (sub) => contarUsoClaude(pool, sub) : void 0 });
   const fallo = (res, error) => {
-    console.error("WALL-E:", error.message);
+    console.error("Walle:", error.message);
     res.status(503).json({ error: "No pude guardar en mi memoria. Reintenta en un momento." });
   };
   let lista = null;
@@ -1729,7 +1735,7 @@ function rutasSora(pool, sesion) {
   });
   router.post("/memoria", async (req, res) => {
     if (!pool) {
-      res.status(503).json({ error: "Configura la conexi\xF3n de Supabase para que WALL-E recuerde." });
+      res.status(503).json({ error: "Configura la conexi\xF3n de Supabase para que Walle recuerde." });
       return;
     }
     const s = res.locals.sesion;
@@ -2505,6 +2511,30 @@ for (const g of GERENCIAS) {
 }
 var CDS_NORTE_WIP = [...new Set(NORTE.values())].sort(orden4);
 
+// src/shared/certificadas.ts
+var MAX_FILAS_CERTIFICADAS = 2e5;
+var ESQUEMA_CERTIFICADAS = {
+  filas: ["fecha", "estibas", "respuesta"],
+  indices: { cd: "cds", destino: "destinos", referencia: "referencias" }
+};
+var EPOCA2 = Date.UTC(1899, 11, 30);
+function validarColumnasCertificadas(datos) {
+  const d = datos;
+  if (!d || d.tipo !== "certificadas" || d.version !== 1) return "El tipo de archivo no coincide.";
+  const n = d.fecha?.length ?? 0;
+  if (n < 1 || n > MAX_FILAS_CERTIFICADAS) return "La cantidad de filas no es v\xE1lida.";
+  const numeros = (a) => Array.isArray(a) && a.length === n && a.every((v) => typeof v === "number" && Number.isFinite(v));
+  if (!numeros(d.fecha) || !numeros(d.estibas) || !numeros(d.respuesta)) return "Las columnas de fecha, estibas o respuesta no son v\xE1lidas.";
+  for (const [col, lista] of Object.entries(ESQUEMA_CERTIFICADAS.indices)) {
+    const l = d[lista];
+    const idx = d[col];
+    if (!Array.isArray(l) || !l.every((v) => typeof v === "string" && v.length <= 120)) return `La lista ${lista} no es v\xE1lida.`;
+    if (!Array.isArray(idx) || idx.length !== n || !idx.every((i) => Number.isInteger(i) && i >= 0 && i < l.length)) return `La columna ${col} no es v\xE1lida.`;
+  }
+  return null;
+}
+var porTexto2 = new Intl.Collator("es", { numeric: true }).compare;
+
 // src/shared/transitos.ts
 var MAX_FILAS_TRANSITOS = 4e5;
 var INDICES2 = { cd: "cds", centro: "centros", material: "materiales" };
@@ -2670,8 +2700,8 @@ function validarColumnasForecast(datos) {
   return null;
 }
 var diasForecast = (d) => d.fecha;
-var EPOCA2 = Date.UTC(1899, 11, 30);
-var porTexto = new Intl.Collator("es", { numeric: true, sensitivity: "base" }).compare;
+var EPOCA3 = Date.UTC(1899, 11, 30);
+var porTexto3 = new Intl.Collator("es", { numeric: true, sensitivity: "base" }).compare;
 
 // src/shared/viajes.ts
 var TEXTOS = ["entrega", "material", "descripcion", "factura", "cdOrig", "cdOrigen", "almOrig", "lote", "um", "pedido", "cdDest", "almDest", "placa", "origen", "destino"];
@@ -2751,6 +2781,13 @@ var rutasBajas = (pool, sesion) => rutasCargas(pool, sesion, "Bajas", {
 var rutasEstibas = (pool, sesion) => rutasCargas(pool, sesion, "Control de estibas", {
   estibas: { validar: validarColumnasEstibas, dias: (d) => d.fecha, esquema: ESQUEMA_ESTIBAS }
 });
+var rutasCertificadas = (pool, sesion) => {
+  const router = rutasCargas(pool, sesion, "Estibas certificadas", {
+    certificadas: { validar: validarColumnasCertificadas, dias: (d) => d.fecha, esquema: ESQUEMA_CERTIFICADAS, reemplazo: "todo" }
+  });
+  router.use("/hojas", rutasHojasManuales(pool, sesion));
+  return router;
+};
 var rutasInventario = (pool, sesion) => {
   const router = rutasCargas(pool, sesion, "Inventario Regional Norte", {
     inventario: { validar: validarColumnasInventario, dias: (d) => d.fecha, esquema: ESQUEMA_INVENTARIO },
@@ -3472,11 +3509,13 @@ var MODULO_DE_PAGINA = {
   "/ofe": "OFE",
   "/bajas": "Bajas",
   "/estibas": "Control de estibas",
+  "/estibas-certificadas": "Estibas certificadas",
+  "/bloqueados": "Productos bloqueados",
   "/if": "IF",
   "/forecast": "Forecast",
   "/inventario": "Inventario Regional Norte",
   "/carga-datos": "Carga de datos",
-  "/wall-e": "WALL-E",
+  "/wall-e": "Walle",
   "/usuarios": "Usuarios"
 };
 var NOMBRE_CARGA = {
@@ -3484,6 +3523,7 @@ var NOMBRE_CARGA = {
   espera: "Tiempos de espera (Seguimiento T1)",
   bajas: "Bajas",
   base_datos: "Base Datos",
+  certificadas: "Estibas certificadas (Forms)",
   estibas: "Estibas",
   fms: "FMS (OFE)",
   forecast: "Forecast",
@@ -3510,6 +3550,8 @@ var NOMBRE_FORMULARIO = {
 function nombreHoja(id) {
   if (id === "sku:pendientes") return "SKU pendientes (Inventario)";
   if (id === "transitos:libro") return "libro de Tr\xE1nsitos";
+  if (id === "bloqueados:motivos") return "motivos de Productos bloqueados";
+  if (id === "certificadas:metas") return "metas de Estibas certificadas";
   const hoja = /^transitos:hoja:(.+)$/.exec(id);
   if (hoja) return `hoja ${hoja[1]} de Tr\xE1nsitos`;
   return id;
@@ -3633,14 +3675,14 @@ function crearActividad(pool, ahora = () => Date.now()) {
         [`%(${usuario.replace(/[%_\\]/g, (m) => `\\${m}`)})`],
         (f) => ({ tipo: "cuenta", momento: iso(f.aprobado_en), titulo: `Aprob\xF3 la cuenta de ${f.nombre}` })
       ) : Promise.resolve([]),
-      // Preguntas a WALL-E que se pensaron con Claude (se cuentan por día).
+      // Preguntas a Walle que se pensaron con Claude (se cuentan por día).
       leer3(
         "walle",
         `select id, (datos->'cuentas'->>$1)::int as n from public.t1_hojas_manuales where id like 'sora:uso:%' and id >= 'sora:uso:' || to_char((now() at time zone 'America/Bogota') - interval '${dias} days', 'YYYY-MM-DD') and datos->'cuentas' ? $1`,
         [usuarioId],
         (f) => {
           const dia = /^sora:uso:(\d{4}-\d{2}-\d{2})$/.exec(String(f.id))?.[1];
-          return dia && f.n ? { tipo: "walle", momento: `${dia}T23:59:00-05:00`, sinHora: true, titulo: `Le hizo ${f.n === 1 ? "1 pregunta" : `${f.n} preguntas`} a WALL-E que pens\xF3 con Claude` } : null;
+          return dia && f.n ? { tipo: "walle", momento: `${dia}T23:59:00-05:00`, sinHora: true, titulo: `Le hizo ${f.n === 1 ? "1 pregunta" : `${f.n} preguntas`} a Walle que pens\xF3 con Claude` } : null;
         }
       ),
       leer3("registro", "select min(creado_en) as desde from public.usuarios_actividad", [], (f) => f.desde ? iso(f.desde) : null)
@@ -3789,6 +3831,7 @@ app.use("/api/wip", rutasWip(dbFrescura, leerSesion));
 app.use("/api/ofe", rutasOfe(dbFrescura, leerSesion));
 app.use("/api/bajas", rutasBajas(dbFrescura, leerSesion));
 app.use("/api/estibas", rutasEstibas(dbFrescura, leerSesion));
+app.use("/api/certificadas", rutasCertificadas(dbFrescura, leerSesion));
 app.use("/api/if", rutasIf(dbFrescura, leerSesion));
 app.use("/api/forecast", rutasForecast(dbFrescura, leerSesion));
 app.use("/api/inventario", rutasInventario(dbFrescura, leerSesion));
@@ -4009,6 +4052,8 @@ app.get("/wip", paginaProtegida("wip.html"));
 app.get("/ofe", paginaProtegida("ofe.html"));
 app.get("/bajas", paginaProtegida("bajas.html"));
 app.get("/estibas", paginaProtegida("estibas.html"));
+app.get("/bloqueados", paginaProtegida("bloqueados.html"));
+app.get("/estibas-certificadas", paginaProtegida("certificadas.html"));
 app.get("/if", paginaProtegida("if.html"));
 app.get("/forecast", paginaProtegida("forecast.html"));
 app.get("/inventario", paginaProtegida("inventario.html"));

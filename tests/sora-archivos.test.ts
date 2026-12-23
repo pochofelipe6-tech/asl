@@ -49,7 +49,7 @@ test('entiende qué subir', () => {
   assert.deepEqual(responder('sube el 3.1', { vistas: [], glosario: GLOSARIO, memoria: { ensenanzas: [], pendientes: [] }, hoy: diaDeIso('2026-12-18'), previa: null, paginas: PAGINAS }).subir?.tipos, ['inventario_jefa']);
   const ctx = { vistas: [], glosario: GLOSARIO, memoria: { ensenanzas: [], pendientes: [] }, hoy: diaDeIso('2026-12-18'), previa: null, paginas: PAGINAS };
   assert.deepEqual(responder('sube los archivos para el ZEXI', ctx).subir, { tipos: ['sap'], diaDelMes: null });
-  assert.deepEqual(responder('WALL-E, súbeme el zexi de ayer', ctx).subir, { tipos: ['sap'], diaDelMes: 17 });
+  assert.deepEqual(responder('Walle, súbeme el zexi de ayer', ctx).subir, { tipos: ['sap'], diaDelMes: 17 });
   assert.deepEqual(responder('sube los archivos de hoy', ctx).subir, { tipos: ['sap', 'zltic', 'tms'], diaDelMes: 18 });
   assert.deepEqual(responder('carga el tran del 16', ctx).subir, { tipos: ['zltic'], diaDelMes: 16 });
   assert.match(responder('sube', ctx).texto[0], /¿Qué archivo de Descargas subo\?/);

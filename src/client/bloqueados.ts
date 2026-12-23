@@ -1,0 +1,788 @@
+// Productos bloqueados (Warehouse → /bloqueados): el seguimiento del inventario por condición de SAP, en HL, con el
+// inventario del ZEXI que ya guarda Service Level (Inventario Regional Norte); aquí no se sube nada. Filtros de fecha de
+// corte, CD, almacén virtual y condición (sin el material); tarjetas; inventario por CD; distribución (solo fecha y CD);
+// seguimiento diario; todos los productos con su cantidad; por almacén; y el detalle con los motivos de bloqueo y de
+// calidad, que escriben los administradores (hoja manual «bloqueados:motivos»). Los cálculos: src/shared/bloqueados.ts.
+// Misma familia visual que Bajas (t1.css y bajas.css); tema, usuario y salida: modulos.ts.
+import { porId } from './dom';
+import { SIN_CONEXION, consultarEstados, crear, fecha, fechaLarga, formatoMomento, hl, pedirDatos, plural, porTexto } from './inventario-comun';
+import type { CargaInventario } from './inventario-comun';
+import {
+  CONDICIONES, CONDICION_SAP, DIAS_SEGUIMIENTO, ID_MOTIVOS, MAX_MOTIVO, NOMBRE_CONDICION,
+  calcularBloqueos, conMotivo, deCondicion, filasBloqueos, leerMotivos, motivosUsados, opcionesBloqueos,
+} from '../shared/bloqueados';
+import type { Cantidades, Condicion, DetalleBloqueo, FilaBloqueo, ListaMotivos, OpcionesBloqueos, ResultadoBloqueos } from '../shared/bloqueados';
+import { MESES, diaDeIso, fechaDeDia, isoDeDia } from '../shared/t1';
+
+const SVG = 'http://www.w3.org/2000/svg';
+
+// ---------- Formatos ----------
+
+/** HL con un decimal; lo muy pequeño (menos de 0,05) con hasta tres, para que no salga «0,0». */
+const cantidad = (n: number) => (n > 0 && n < 0.05 ? n.toLocaleString('es-CO', { maximumFractionDigits: 3 }) : hl(n));
+const conHl = (n: number) => `${cantidad(n)} HL`;
+const entero = (n: number) => Math.round(n).toLocaleString('es-CO');
+const porcentaje = (parte: number, total: number) => (total ? `${(parte / total * 100).toLocaleString('es-CO', { minimumFractionDigits: 1, maximumFractionDigits: 1 })} %` : '0 %');
+const MES_CORTO = MESES.map(m => m.slice(0, 3));
+const diaCorto = (dia: number) => { const f = fechaDeDia(dia); return `${f.getUTCDate()} ${MES_CORTO[f.getUTCMonth()]}`; };
+const anchoTexto = (texto: string, tamano = 11.5) => texto.length * tamano * 0.58;
+const recortar = (t: string, n: number) => (t.length > n ? `${t.slice(0, n - 1)}…` : t);
+
+function nodo<K extends keyof SVGElementTagNameMap>(etiqueta: K, atributos: Record<string, string | number>, texto?: string): SVGElementTagNameMap[K] {
+  const el = document.createElementNS(SVG, etiqueta);
+  for (const [nombre, valor] of Object.entries(atributos)) el.setAttribute(nombre, String(valor));
+  if (texto !== undefined) el.textContent = texto;
+  return el;
+}
+function icono(trazos: string): SVGSVGElement {
+  const svg = nodo('svg', { viewBox: '0 0 24 24', class: 't1-ico', 'aria-hidden': 'true' });
+  svg.append(nodo('path', { d: trazos }));
+  return svg;
+}
+
+// ---------- Colores (uno por condición, en todos los gráficos) ----------
+
+const COLOR: Record<Condicion, string> = { disponible: '#3b82f6', calidad: '#f59e0b', bloqueado: '#ef4444' };
+
+// ---------- Estado ----------
+
+interface Filtro { dia: number; cds: string[]; almacenes: string[]; condicion: Condicion | null }
+let filas: FilaBloqueo[] | null = null;
+let opciones: OpcionesBloqueos | null = null;
+let carga: CargaInventario | null = null;
+let resultado: ResultadoBloqueos | null = null;
+const filtro: Filtro = { dia: 0, cds: [], almacenes: [], condicion: null };
+let diaPorDefecto = true;
+let cargando: Promise<void> | null = null;
+
+const anuncio = porId('bqAnuncio');
+const resumenTexto = porId('bqResumen');
+const tablero = porId('bqTablero');
+const campoFecha = porId<HTMLInputElement>('bqFecha');
+const campoCondicion = porId<HTMLSelectElement>('bqCondicion');
+
+/** Lo que muestra la página según la condición elegida (sin condición: el seguimiento es de lo bloqueado). */
+const condicionVista = () => filtro.condicion ?? 'bloqueado';
+
+// ---------- Ventanita de detalle ----------
+
+const tip = porId('bqTip');
+interface FilaTip { nombre: string; valor: string; color?: string; fuerte?: boolean }
+function mostrarTip(titulo: string, filasTip: readonly FilaTip[], x: number, y: number, pista?: string) {
+  const lista = crear('dl', 't1-tip-filas');
+  for (const f of filasTip) {
+    const dt = crear('dt', f.fuerte ? 't1-tip-total' : undefined);
+    if (f.color) { const i = crear('i', 't1-tip-clave'); i.style.setProperty('--c', f.color); dt.append(i); }
+    dt.append(f.nombre);
+    lista.append(dt, crear('dd', f.fuerte ? 't1-tip-total' : undefined, f.valor));
+  }
+  tip.replaceChildren(crear('strong', 't1-tip-titulo', titulo), lista);
+  if (pista) tip.append(crear('p', 't1-tip-pista', pista));
+  tip.hidden = false;
+  const caja = tip.getBoundingClientRect();
+  tip.style.left = `${Math.min(Math.max(8, x - caja.width / 2), innerWidth - caja.width - 8)}px`;
+  tip.style.top = `${y - caja.height - 14 < 8 ? y + 18 : y - caja.height - 14}px`;
+}
+const ocultarTip = () => { tip.hidden = true; };
+addEventListener('scroll', ocultarTip, { passive: true });
+document.addEventListener('scroll', ocultarTip, { passive: true, capture: true });
+
+/** Las tres condiciones de unas cantidades, para la ventanita. */
+const filasCantidades = (c: Cantidades, condicion: Condicion | null = null): FilaTip[] => [
+  ...CONDICIONES.filter(k => !condicion || k === condicion).map(k => ({ nombre: NOMBRE_CONDICION[k], valor: `${conHl(c[k])} · ${porcentaje(c[k], c.total)}`, color: COLOR[k] })),
+  ...(condicion ? [] : [{ nombre: 'Total', valor: conHl(c.total), fuerte: true }]),
+];
+
+// ---------- Gráficos (SVG propio) ----------
+
+/** Marcas "redondas" del eje (unas 4 o 5) entre 0 y el máximo. */
+function marcasEje(max: number): number[] {
+  const bruto = Math.max(max, 1) / 4;
+  const potencia = 10 ** Math.floor(Math.log10(bruto));
+  const paso = [1, 2, 2.5, 5, 10].map(f => f * potencia).find(p => p >= bruto) ?? 10 * potencia;
+  const marcas = [0];
+  while (marcas[marcas.length - 1] < max - 1e-9) marcas.push(marcas[marcas.length - 1] + paso);
+  return marcas;
+}
+const vacio = (texto = 'Sin inventario con estos filtros.') => crear('p', 't1-grafico-vacio', texto);
+
+interface Parte { valor: number; color: string }
+interface Barra { clave: string; etiqueta: string; titulo: string; partes: Parte[]; total: number; filas: FilaTip[]; elegida?: boolean }
+/**
+ * Barras horizontales (apiladas si tienen varias partes) con la cantidad de HL al final de cada una, de mayor a menor.
+ * Con "alTocar", un clic filtra la página por esa barra.
+ */
+function dibujarBarras(caja: HTMLElement, barras: Barra[], alTocar?: (b: Barra) => void, textoVacio?: string) {
+  const ancho = Math.floor(caja.clientWidth);
+  if (!ancho) return;
+  if (!barras.length) { caja.replaceChildren(vacio(textoVacio)); return; }
+  const FILA = barras.length > 14 ? 24 : 30, GROSOR = barras.length > 14 ? 14 : 18;
+  const IZQ = Math.round(Math.min(ancho * 0.45, Math.max(...barras.map(b => anchoTexto(b.etiqueta, 12))) + 18));
+  const DER = Math.round(Math.max(...barras.map(b => anchoTexto(conHl(b.total), 11.5))) + 14);
+  const alto = barras.length * FILA + 8;
+  const tope = Math.max(1e-9, ...barras.map(b => b.total));
+  const largo = Math.max(40, ancho - IZQ - DER);
+  const hayEleccion = barras.some(b => b.elegida);
+  const svg = nodo('svg', { width: ancho, height: alto, viewBox: `0 0 ${ancho} ${alto}`, class: `bj-svg${alTocar ? ' bj-filtra' : ''}`, role: 'img' });
+  svg.setAttribute('aria-label', barras.map(b => `${b.titulo}: ${conHl(b.total)}`).join('. '));
+  svg.append(nodo('line', { x1: IZQ, x2: IZQ, y1: 0, y2: alto, class: 'bj-base' }));
+  barras.forEach((b, i) => {
+    const y = 4 + i * FILA, centro = y + FILA / 2;
+    const g = nodo('g', { class: `bj-marca${b.elegida ? ' bj-elegida' : ''}${hayEleccion && !b.elegida ? ' bj-atenuada' : ''}` });
+    g.append(nodo('rect', { x: 0, y: y + 1, width: ancho, height: FILA - 2, rx: 6, class: 'bj-zona' }));
+    g.append(nodo('text', { x: IZQ - 9, y: centro, 'text-anchor': 'end', 'dominant-baseline': 'central', class: 'bj-eje bj-eje-cat' }, b.etiqueta));
+    let x = IZQ;
+    for (const p of b.partes) {
+      if (p.valor <= 0) continue;
+      const w = Math.max(2, (p.valor / tope) * largo);
+      g.append(nodo('rect', { x, y: centro - GROSOR / 2, width: w, height: GROSOR, rx: 3, class: 'bj-barra', style: `--c:${p.color}` }));
+      x += w;
+    }
+    g.append(nodo('text', { x: x + 6, y: centro, 'dominant-baseline': 'central', class: 'bj-cifra' }, conHl(b.total)));
+    g.addEventListener('pointermove', e => mostrarTip(b.titulo, b.filas, e.clientX, e.clientY, alTocar ? (b.elegida ? 'Clic para quitar este filtro' : 'Clic para filtrar toda la página') : undefined));
+    g.addEventListener('pointerleave', ocultarTip);
+    if (alTocar) g.addEventListener('click', () => { ocultarTip(); alTocar(b); });
+    svg.append(g);
+  });
+  caja.replaceChildren(svg);
+}
+
+/** Dona con la participación de cada condición, el total en el centro y la leyenda con HL y porcentaje. */
+function dibujarDona(caja: HTMLElement, c: Cantidades) {
+  const ancho = Math.floor(caja.clientWidth);
+  if (!ancho) return;
+  if (!c.total) { caja.replaceChildren(vacio()); return; }
+  const lado = 200, r = 76, grosor = 28, centro = lado / 2, vuelta = 2 * Math.PI * r;
+  const svg = nodo('svg', { width: lado, height: lado, viewBox: `0 0 ${lado} ${lado}`, class: 'bj-svg bq-dona', role: 'img' });
+  svg.setAttribute('aria-label', CONDICIONES.map(k => `${NOMBRE_CONDICION[k]}: ${conHl(c[k])} (${porcentaje(c[k], c.total)})`).join('. '));
+  svg.append(nodo('circle', { cx: centro, cy: centro, r, class: 'bq-dona-fondo', 'stroke-width': grosor }));
+  let recorrido = 0;
+  for (const k of CONDICIONES) {
+    if (c[k] <= 0) continue;
+    // Una parte muy pequeña (p. ej. 1 %) se ve igual: mínimo 1,5 % del círculo.
+    const largo = Math.max(vuelta * 0.015, (c[k] / c.total) * vuelta);
+    const arco = nodo('circle', {
+      cx: centro, cy: centro, r, fill: 'none', stroke: COLOR[k], 'stroke-width': grosor, class: 'bq-dona-parte',
+      'stroke-dasharray': `${largo} ${vuelta - largo}`, 'stroke-dashoffset': -recorrido, transform: `rotate(-90 ${centro} ${centro})`,
+    });
+    arco.addEventListener('pointermove', e => mostrarTip(NOMBRE_CONDICION[k], [{ nombre: CONDICION_SAP[k], valor: conHl(c[k]), color: COLOR[k] }, { nombre: 'Del total', valor: porcentaje(c[k], c.total), fuerte: true }], e.clientX, e.clientY));
+    arco.addEventListener('pointerleave', ocultarTip);
+    svg.append(arco);
+    recorrido += largo;
+  }
+  svg.append(nodo('text', { x: centro, y: centro - 4, 'text-anchor': 'middle', class: 'bq-dona-total' }, entero(c.total)));
+  svg.append(nodo('text', { x: centro, y: centro + 16, 'text-anchor': 'middle', class: 'bq-dona-unidad' }, 'HL total'));
+  const leyenda = crear('ul', 'bq-dona-leyenda');
+  for (const k of CONDICIONES) {
+    const li = crear('li');
+    const m = crear('i', 't1-muestra');
+    m.style.setProperty('--c', COLOR[k]);
+    const texto = crear('span');
+    texto.append(crear('b', undefined, NOMBRE_CONDICION[k]), crear('small', undefined, `${conHl(c[k])} · ${porcentaje(c[k], c.total)}`));
+    li.append(m, texto);
+    leyenda.append(li);
+  }
+  const todo = crear('div', 'bq-dona-todo');
+  todo.append(svg, leyenda);
+  caja.replaceChildren(todo);
+}
+
+interface Columna { dia: number; valor: number | null; filas: FilaTip[] }
+/** Una columna por día del periodo (los días sin datos quedan vacíos), con su cantidad encima. */
+function dibujarDias(caja: HTMLElement, columnas: Columna[], color: string, alto = 210) {
+  const ancho = Math.floor(caja.clientWidth);
+  if (!ancho) return;
+  if (!columnas.some(c => c.valor !== null)) { caja.replaceChildren(vacio()); return; }
+  const marcas = marcasEje(Math.max(1, ...columnas.map(c => c.valor ?? 0)) * 1.12);
+  const max = marcas[marcas.length - 1];
+  const IZQ = Math.round(Math.max(...marcas.map(m => anchoTexto(entero(m)))) + 12), DER = 6, ARRIBA = 20;
+  const largo = Math.max(60, ancho - IZQ - DER), hueco = largo / columnas.length;
+  // Todas las fechas, sin saltarse ninguna: si no caben derechas, van inclinadas (y el eje gana alto para ellas); solo si
+  // ni inclinadas caben (un periodo muy largo en una pantalla angosta), se salta las necesarias.
+  const anchoEtiqueta = Math.max(...columnas.map(c => anchoTexto(diaCorto(c.dia))));
+  const inclinar = anchoEtiqueta + 6 > hueco;
+  const ABAJO = inclinar ? Math.round(16 + anchoEtiqueta * 0.77) : 26;
+  const grosor = Math.max(3, Math.min(34, hueco * 0.64));
+  const yDe = (v: number) => ARRIBA + ((max - v) / max) * alto;
+  const svg = nodo('svg', { width: ancho, height: alto + ARRIBA + ABAJO, viewBox: `0 0 ${ancho} ${alto + ARRIBA + ABAJO}`, class: 'bj-svg', role: 'img' });
+  svg.setAttribute('aria-label', columnas.filter(c => c.valor !== null).map(c => `${fecha(c.dia)}: ${conHl(c.valor!)}`).join('. '));
+  for (const m of marcas) {
+    svg.append(nodo('line', { x1: IZQ, x2: ancho - DER, y1: yDe(m), y2: yDe(m), class: m === 0 ? 'bj-base' : 'bj-guia' }));
+    svg.append(nodo('text', { x: IZQ - 7, y: yDe(m), 'text-anchor': 'end', 'dominant-baseline': 'central', class: 'bj-eje' }, entero(m)));
+  }
+  const saltar = inclinar ? Math.max(1, Math.ceil(14 / hueco)) : 1;
+  // La cantidad de cada día encima de su columna; si no caben todas, una sí y otra no.
+  const cifras = columnas.every(c => c.valor === null || anchoTexto(entero(c.valor), 10.5) <= hueco + 2) ? 1 : 2;
+  columnas.forEach((c, i) => {
+    const centro = IZQ + hueco * (i + 0.5);
+    const g = nodo('g', { class: 'bj-marca' });
+    g.append(nodo('rect', { x: IZQ + hueco * i + 1, y: ARRIBA - 14, width: Math.max(1, hueco - 2), height: alto + 14 + ABAJO - 4, rx: 6, class: 'bj-zona' }));
+    if (c.valor !== null) {
+      const y = yDe(Math.max(0, c.valor));
+      g.append(nodo('rect', { x: centro - grosor / 2, y, width: grosor, height: Math.max(0.5, ARRIBA + alto - y), rx: 3, class: 'bj-barra', style: `--c:${color}` }));
+      if (i % cifras === (columnas.length - 1) % cifras) g.append(nodo('text', { x: centro, y: y - 6, 'text-anchor': 'middle', class: 'bj-cifra bj-cifra-col' }, entero(c.valor)));
+    }
+    if ((columnas.length - 1 - i) % saltar === 0) {
+      g.append(inclinar
+        ? nodo('text', { x: centro, y: ARRIBA + alto + 12, 'text-anchor': 'end', transform: `rotate(-50 ${centro} ${ARRIBA + alto + 12})`, class: 'bj-eje bj-eje-x' }, diaCorto(c.dia))
+        : nodo('text', { x: centro, y: ARRIBA + alto + 16, 'text-anchor': 'middle', class: 'bj-eje bj-eje-x' }, diaCorto(c.dia)));
+    }
+    g.addEventListener('pointermove', e => mostrarTip(fechaLarga(c.dia), c.valor === null ? [{ nombre: 'Sin datos ese día', valor: '—' }] : c.filas, e.clientX, e.clientY));
+    g.addEventListener('pointerleave', ocultarTip);
+    svg.append(g);
+  });
+  caja.replaceChildren(svg);
+}
+
+function leyenda(items: { nombre: string; color: string }[]): HTMLElement {
+  const ul = crear('ul', 't1-leyenda');
+  for (const it of items) {
+    const li = crear('li');
+    const m = crear('i', 't1-muestra');
+    m.style.setProperty('--c', it.color);
+    li.append(m, it.nombre);
+    ul.append(li);
+  }
+  return ul;
+}
+
+// Cada gráfico se vuelve a dibujar si cambia de ancho.
+const dibujos = new Map<HTMLElement, () => void>();
+const vigia = new ResizeObserver(entradas => {
+  for (const e of entradas) {
+    const caja = e.target as HTMLElement;
+    const ancho = Math.floor(caja.clientWidth);
+    if (String(ancho) !== caja.dataset.ancho) { caja.dataset.ancho = String(ancho); dibujos.get(caja)?.(); }
+  }
+});
+function ponerDibujo(id: string, dibujo: () => void) {
+  const caja = porId(id);
+  if (!dibujos.has(caja)) vigia.observe(caja);
+  dibujos.set(caja, dibujo);
+  caja.dataset.ancho = String(Math.floor(caja.clientWidth));
+  dibujo();
+}
+
+// ---------- Pintar ----------
+
+const tarjetas = [...document.querySelectorAll<HTMLElement>('.bq-kpi')];
+function pintarTarjetas(r: ResultadoBloqueos) {
+  const t = r.tarjetas;
+  const hay = t.total > 0;
+  porId('bqKpiTotal').textContent = hay ? conHl(t.total) : '—';
+  porId('bqKpiTotalPie').textContent = hay ? `${plural(t.materiales, 'material', 'materiales')} · suma de las tres condiciones` : 'Suma de las tres condiciones';
+  for (const k of CONDICIONES) {
+    const id = k.charAt(0).toUpperCase() + k.slice(1);
+    porId(`bqKpi${id}`).textContent = hay ? conHl(t[k]) : '—';
+    porId(`bqKpi${id}Pie`).textContent = hay ? `${porcentaje(t[k], t.total)} del total · ${CONDICION_SAP[k]}` : CONDICION_SAP[k];
+  }
+  for (const tarjeta of tarjetas) {
+    const elegida = (tarjeta.dataset.condicion || null) === filtro.condicion;
+    tarjeta.classList.toggle('bq-kpi-elegida', elegida && filtro.condicion !== null);
+    tarjeta.setAttribute('aria-pressed', String(elegida));
+  }
+}
+
+const tituloCondicion = (c: Condicion) => (c === 'disponible' ? 'disponible para venta' : c === 'calidad' ? 'en calidad' : 'bloqueado');
+
+function pintarGraficos(r: ResultadoBloqueos) {
+  const c = filtro.condicion;
+
+  // Inventario por CD: se mueve con todos los filtros; cada barra con su cantidad de HL.
+  porId('bqGCdT').textContent = c ? `Inventario ${tituloCondicion(c)} por centro de distribución` : 'Inventario por centro de distribución';
+  porId('bqGCdS').textContent = `${plural(r.porCd.length, 'CD', 'CD')} · ${c ? `solo ${CONDICION_SAP[c]}` : 'las tres condiciones de SAP'} · de mayor a menor`;
+  ponerDibujo('bqGCd', () => {
+    const caja = porId('bqGCd');
+    const dibujo = crear('div');
+    caja.replaceChildren(leyenda((c ? [c] : CONDICIONES).map(k => ({ nombre: NOMBRE_CONDICION[k], color: COLOR[k] }))), dibujo);
+    dibujarBarras(dibujo, r.porCd.map(x => ({
+      clave: x.cd, etiqueta: x.cd, titulo: x.cd, total: deCondicion(x, c),
+      partes: (c ? [c] : CONDICIONES).map(k => ({ valor: x[k], color: COLOR[k] })),
+      filas: filasCantidades(x, c), elegida: filtro.cds.includes(x.cd),
+    })), b => alternar('cds', b.clave));
+  });
+
+  // Distribución: solo fecha y CD.
+  porId('bqGDisS').textContent = 'Participación por condición de SAP · solo le afectan la fecha y el CD';
+  ponerDibujo('bqGDis', () => dibujarDona(porId('bqGDis'), r.distribucion));
+
+  // Seguimiento diario: lo bloqueado (o la condición elegida) de los últimos días, con CD y almacén.
+  const vista = condicionVista();
+  porId('bqGDiaT').textContent = vista === 'bloqueado' ? 'Seguimiento diario de bloqueo' : `Seguimiento diario · ${tituloCondicion(vista)}`;
+  const desde = filtro.dia - DIAS_SEGUIMIENTO + 1;
+  const conDatos = r.diario.length;
+  porId('bqGDiaS').textContent = `${NOMBRE_CONDICION[vista]} en HL, del ${fecha(Math.max(desde, opciones?.dias[0] ?? desde))} al ${fecha(filtro.dia)} · ${plural(conDatos, 'día con datos', 'días con datos')} · le afectan el CD y el almacén`;
+  ponerDibujo('bqGDia', () => {
+    const porDia = new Map(r.diario.map(d => [d.fecha, d]));
+    const columnas: Columna[] = [];
+    let anterior: number | null = null;
+    for (let d = Math.max(desde, opciones?.dias[0] ?? desde); d <= filtro.dia; d++) {
+      const x = porDia.get(d);
+      const valor = x ? x[vista] : null;
+      const filasTip: FilaTip[] = x ? [
+        { nombre: NOMBRE_CONDICION[vista], valor: conHl(x[vista]), color: COLOR[vista], fuerte: true },
+        ...(anterior !== null ? [{ nombre: 'Cambio vs. el día anterior con datos', valor: `${x[vista] - anterior >= 0 ? '+' : '−'}${conHl(Math.abs(x[vista] - anterior))}` }] : []),
+        ...CONDICIONES.filter(k => k !== vista).map(k => ({ nombre: NOMBRE_CONDICION[k], valor: conHl(x[k]), color: COLOR[k] })),
+      ] : [];
+      if (valor !== null) anterior = valor;
+      columnas.push({ dia: d, valor, filas: filasTip });
+    }
+    dibujarDias(porId('bqGDia'), columnas, COLOR[vista]);
+  });
+
+  // Todos los productos (no solo los 10 primeros), cada uno con su cantidad de HL.
+  porId('bqGProT').textContent = vista === 'bloqueado' ? 'Productos bloqueados' : vista === 'calidad' ? 'Productos en calidad' : 'Productos disponibles para venta';
+  const totalProductos = r.productos.reduce((s, p) => s + p.valor, 0);
+  porId('bqGProS').textContent = r.productos.length ? `Todos: ${plural(r.productos.length, 'SKU', 'SKU')} · ${conHl(totalProductos)} · de mayor a menor` : '';
+  ponerDibujo('bqGPro', () => dibujarBarras(porId('bqGPro'), r.productos.map(p => ({
+    clave: p.codigo, etiqueta: recortar(p.descripcion || p.codigo, 34), titulo: `${p.codigo} · ${p.descripcion}`, total: p.valor,
+    partes: [{ valor: p.valor, color: COLOR[vista] }],
+    filas: [...p.porCd.slice(0, 8).map(x => ({ nombre: x.cd, valor: conHl(x.valor) })), ...(p.porCd.length > 8 ? [{ nombre: `y ${p.porCd.length - 8} CD más`, valor: '' }] : []), { nombre: 'Total', valor: conHl(p.valor), fuerte: true }],
+  })), undefined, `Ningún producto ${tituloCondicion(vista)} con estos filtros.`));
+
+  // Por almacén virtual: la condición elegida o, sin condición, calidad + bloqueado.
+  porId('bqGAlmS').textContent = `${plural(r.porAlmacen.length, 'almacén', 'almacenes')} · ${c ? `solo ${CONDICION_SAP[c]}` : 'en calidad + bloqueado'}`;
+  ponerDibujo('bqGAlm', () => {
+    const caja = porId('bqGAlm');
+    const dibujo = crear('div');
+    const partes: Condicion[] = c ? [c] : ['calidad', 'bloqueado'];
+    caja.replaceChildren(leyenda(partes.map(k => ({ nombre: NOMBRE_CONDICION[k], color: COLOR[k] }))), dibujo);
+    dibujarBarras(dibujo, r.porAlmacen.map(a => ({
+      clave: a.alm, etiqueta: `Alm. ${a.alm}`, titulo: `Almacén ${a.alm}`, total: a.valor,
+      partes: c ? [{ valor: a.valor, color: COLOR[c] }] : [{ valor: a.calidad, color: COLOR.calidad }, { valor: a.bloqueado, color: COLOR.bloqueado }],
+      filas: c ? [{ nombre: NOMBRE_CONDICION[c], valor: conHl(a.valor), color: COLOR[c], fuerte: true }]
+        : [{ nombre: 'En calidad', valor: conHl(a.calidad), color: COLOR.calidad }, { nombre: 'Bloqueado', valor: conHl(a.bloqueado), color: COLOR.bloqueado }, { nombre: 'Total', valor: conHl(a.valor), fuerte: true }],
+      elegida: filtro.almacenes.includes(a.alm),
+    })), b => alternar('almacenes', b.clave), 'Ningún almacén con estos filtros.');
+  });
+}
+
+// ---------- Detalle con los motivos ----------
+
+const POR_PAGINA = 20;
+let paginaDetalle = 0;
+const buscar = porId<HTMLInputElement>('bqBuscar');
+const notaDetalle = porId('bqDetNota');
+/** Lo pueden escribir solo los administradores (modulos.ts avisa con «solo-lectura»; el servidor también lo exige). */
+let puedeEscribir = false;
+document.addEventListener('solo-lectura', e => { puedeEscribir = !(e as CustomEvent<boolean>).detail; pintarDetalle(); });
+
+const listaBloqueo = crear('datalist');
+listaBloqueo.id = 'bqListaBloqueo';
+const listaCalidad = crear('datalist');
+listaCalidad.id = 'bqListaCalidad';
+document.body.append(listaBloqueo, listaCalidad);
+
+let motivos: ListaMotivos = { motivos: {} };
+let motivosListos = false;
+function pintarSugerencias() {
+  listaBloqueo.replaceChildren(...motivosUsados(motivos, 'bloqueo').slice(0, 40).map(t => new Option(t)));
+  listaCalidad.replaceChildren(...motivosUsados(motivos, 'calidad').slice(0, 40).map(t => new Option(t)));
+}
+
+function celdaMotivo(x: DetalleBloqueo, cual: 'bloqueo' | 'calidad'): HTMLTableCellElement {
+  const td = crear('td', 'bq-motivo');
+  const cantidad = cual === 'bloqueo' ? x.bloqueado : x.calidad;
+  const m = motivos.motivos[x.clave];
+  const texto = m?.[cual] ?? '';
+  if (m && texto) td.title = `Lo escribió ${m.usuario || 'alguien'}${momentoValido(m.actualizado)}`;
+  if (!cantidad && !texto) { td.append(crear('span', 'bq-sin', '—')); return td; }
+  if (!puedeEscribir || !motivosListos) { td.append(crear('span', texto ? 'bq-motivo-texto' : 'bq-sin', texto || 'Sin motivo')); return td; }
+  const campo = crear('input', 'bq-motivo-campo');
+  campo.type = 'text';
+  campo.maxLength = MAX_MOTIVO;
+  campo.value = texto;
+  campo.placeholder = cual === 'bloqueo' ? 'Motivo de bloqueo' : 'Motivo de calidad';
+  campo.setAttribute('list', cual === 'bloqueo' ? listaBloqueo.id : listaCalidad.id);
+  campo.setAttribute('aria-label', `Motivo de ${cual === 'bloqueo' ? 'bloqueo' : 'calidad'} de ${x.descripcion} en ${x.cd}`);
+  campo.addEventListener('change', () => void guardarMotivo(x, cual, campo));
+  campo.addEventListener('keydown', e => { if (e.key === 'Enter') campo.blur(); if (e.key === 'Escape') { campo.value = motivos.motivos[x.clave]?.[cual] ?? ''; campo.blur(); } });
+  td.append(campo);
+  return td;
+}
+
+function pintarDetalle() {
+  const caja = porId('bqDetalle');
+  if (!resultado) return;
+  const texto = buscar.value.trim().toLocaleLowerCase('es');
+  const lista = texto
+    ? resultado.detalle.filter(f => {
+      const m = motivos.motivos[f.clave];
+      return `${f.codigo} ${f.descripcion} ${f.cd} ${f.almacenes.join(' ')} ${m?.bloqueo ?? ''} ${m?.calidad ?? ''}`.toLocaleLowerCase('es').includes(texto);
+    })
+    : resultado.detalle;
+  const conMotivos = resultado.detalle.filter(f => { const m = motivos.motivos[f.clave]; return (f.bloqueado > 0 && m?.bloqueo) || (f.calidad > 0 && m?.calidad); }).length;
+  porId('bqDetS').textContent = `${plural(lista.length, 'material', 'materiales')} por CD · de más a menos bloqueado${motivosListos ? ` · ${plural(conMotivos, 'con motivo', 'con motivo')}` : ''}`;
+  if (!lista.length) { caja.replaceChildren(vacio(texto ? 'Ningún material coincide con la búsqueda.' : 'Nada en calidad ni bloqueado con estos filtros.')); return; }
+  const paginas = Math.ceil(lista.length / POR_PAGINA);
+  paginaDetalle = Math.min(paginaDetalle, paginas - 1);
+  const tabla = crear('table', 'bj-detalle bq-detalle');
+  const cabeza = tabla.createTHead().insertRow();
+  for (const [t, num] of [['Material', false], ['Descripción', false], ['CD', false], ['Calidad (HL)', true], ['Bloqueado (HL)', true], ['Motivo de bloqueo', false], ['Motivo de calidad', false]] as const) {
+    cabeza.append(crear('th', num ? 'num' : undefined, t));
+  }
+  const cuerpo = tabla.createTBody();
+  for (const f of lista.slice(paginaDetalle * POR_PAGINA, (paginaDetalle + 1) * POR_PAGINA)) {
+    const tr = cuerpo.insertRow();
+    const material = crear('td', 'bq-codigo', f.codigo);
+    if (f.almacenes.length) material.title = `Almacén ${f.almacenes.join(', ')}`;
+    tr.append(
+      material, crear('td', 'bq-descripcion', f.descripcion), crear('td', undefined, f.cd),
+      crear('td', `num ${f.calidad > 0 ? 'bq-calidad' : 'bq-cero'}`, cantidad(f.calidad)),
+      crear('td', `num ${f.bloqueado > 0 ? 'bq-bloqueado' : 'bq-cero'}`, cantidad(f.bloqueado)),
+      celdaMotivo(f, 'bloqueo'), celdaMotivo(f, 'calidad'),
+    );
+  }
+  const pie = tabla.createTFoot().insertRow();
+  const total = crear('th', undefined, `Total · ${plural(lista.length, 'material', 'materiales')}`);
+  total.colSpan = 3;
+  pie.append(total, crear('td', 'num', hl(lista.reduce((s, f) => s + f.calidad, 0))), crear('td', 'num', hl(lista.reduce((s, f) => s + f.bloqueado, 0))), crear('td'), crear('td'));
+  const paginacion = crear('div', 'bj-paginas');
+  const info = crear('span', undefined, `${entero(paginaDetalle * POR_PAGINA + 1)}–${entero(Math.min(lista.length, (paginaDetalle + 1) * POR_PAGINA))} de ${entero(lista.length)}`);
+  const flecha = (etiqueta: string, deshabilitada: boolean, ir: () => void, trazo: string) => {
+    const b = crear('button', 't1-flecha');
+    b.type = 'button';
+    b.setAttribute('aria-label', etiqueta);
+    b.disabled = deshabilitada;
+    b.append(icono(trazo));
+    b.addEventListener('click', () => { ir(); pintarDetalle(); });
+    return b;
+  };
+  paginacion.append(info, flecha('Página anterior', paginaDetalle === 0, () => { paginaDetalle--; }, 'm14.5 6-6 6 6 6'), flecha('Página siguiente', paginaDetalle >= paginas - 1, () => { paginaDetalle++; }, 'm9.5 6 6 6-6 6'));
+  const desliza = crear('div', 'bj-detalle-scroll');
+  desliza.append(tabla);
+  caja.replaceChildren(desliza, paginacion);
+}
+buscar.addEventListener('input', () => { paginaDetalle = 0; pintarDetalle(); });
+
+function pintarNotaDetalle(error = '') {
+  notaDetalle.dataset.tipo = error ? 'error' : '';
+  notaDetalle.textContent = error || (!motivosListos ? 'Cargando los motivos…'
+    : puedeEscribir ? 'Escribe el motivo en su casilla: se guarda al salir de ella (o con Enter) y lo ve todo el equipo.'
+      : 'Los motivos los escriben los administradores.');
+}
+
+// Los motivos viven en el servidor como una hoja manual; dos personas pueden escribir a la vez sin pisarse.
+const RUTA_HOJAS = '/api/inventario/hojas';
+let versionMotivos = 0;
+async function traerMotivos(): Promise<{ version: number; lista: ListaMotivos }> {
+  const r = await fetch(`${RUTA_HOJAS}?prefijo=${encodeURIComponent(ID_MOTIVOS)}`);
+  if (r.status === 401) { location.replace('/'); throw new Error('La sesión terminó.'); }
+  const cuerpo = await r.json().catch(() => ({}));
+  if (!r.ok) throw new Error(cuerpo.error || 'No se pudieron traer los motivos.');
+  const hoja = ((cuerpo.hojas ?? []) as { id: string; version: number; datos: unknown }[]).find(x => x.id === ID_MOTIVOS);
+  const traida = { version: hoja ? Number(hoja.version) || 0 : 0, lista: leerMotivos(hoja?.datos) };
+  // Un pedido que llega tarde no deja una lista más vieja que la que ya se conoce (p. ej. la recién guardada).
+  if (traida.version >= versionMotivos) { versionMotivos = traida.version; motivos = traida.lista; }
+  return traida;
+}
+async function cargarMotivos() {
+  try {
+    await traerMotivos();
+    motivosListos = true;
+    pintarSugerencias();
+    pintarNotaDetalle();
+  } catch (error) {
+    pintarNotaDetalle(error instanceof TypeError ? SIN_CONEXION : (error as Error).message);
+  }
+  pintarDetalle();
+}
+
+/** Los guardados, uno detrás de otro (dos casillas seguidas no se pisan). */
+let cola: Promise<unknown> = Promise.resolve();
+function guardarMotivo(x: DetalleBloqueo, cual: 'bloqueo' | 'calidad', campo: HTMLInputElement) {
+  const texto = campo.value;
+  const usuario = porId('userName').textContent?.trim() || 'Sin nombre';
+  campo.classList.remove('bq-guardado', 'bq-con-error');
+  campo.classList.add('bq-guardando');
+  const hacer = async () => {
+    for (let intento = 0; ; intento++) {
+      const actual = await traerMotivos();
+      const nueva = conMotivo(actual.lista, x.clave, cual, texto, usuario, new Date().toISOString());
+      if (nueva === actual.lista) return;
+      const r = await fetch(`${RUTA_HOJAS}/${encodeURIComponent(ID_MOTIVOS)}`, {
+        method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ version: actual.version, datos: nueva }),
+      });
+      if (r.status === 401) { location.replace('/'); throw new Error('La sesión terminó.'); }
+      const cuerpo = await r.json().catch(() => ({}));
+      if (r.status === 409 && intento < 3) continue;
+      if (!r.ok) throw new Error(cuerpo.error || 'No se pudo guardar el motivo.');
+      versionMotivos = Number(cuerpo.version) || actual.version + 1;
+      motivos = nueva;
+      return;
+    }
+  };
+  const p = cola.then(hacer).then(() => {
+    campo.classList.remove('bq-guardando');
+    campo.classList.add('bq-guardado');
+    campo.value = motivos.motivos[x.clave]?.[cual] ?? '';
+    anuncio.textContent = `Motivo de ${cual === 'bloqueo' ? 'bloqueo' : 'calidad'} guardado: ${x.descripcion} en ${x.cd}.`;
+    pintarSugerencias();
+    pintarNotaDetalle();
+    setTimeout(() => campo.classList.remove('bq-guardado'), 1800);
+  }, (error: unknown) => {
+    campo.classList.remove('bq-guardando');
+    campo.classList.add('bq-con-error');
+    pintarNotaDetalle(`No se guardó el motivo de ${x.descripcion} (${x.cd}): ${error instanceof TypeError ? SIN_CONEXION : (error as Error).message}`);
+  });
+  cola = p.catch(() => undefined);
+}
+
+// ---------- Resumen y pintado ----------
+
+function textoCds() {
+  if (!filtro.cds.length) return `${plural(opciones?.cds.length ?? 0, 'CD', 'CD')} (sin plantas)`;
+  return filtro.cds.length === 1 ? filtro.cds[0] : `${filtro.cds.length} CD`;
+}
+function pintarResumen(r: ResultadoBloqueos) {
+  const partes = [fechaLarga(filtro.dia), textoCds()];
+  if (filtro.almacenes.length) partes.push(filtro.almacenes.length === 1 ? `almacén ${filtro.almacenes[0]}` : `${filtro.almacenes.length} almacenes`);
+  partes.push(r.tarjetas.total ? `bloqueado ${conHl(r.tarjetas.bloqueado)} (${porcentaje(r.tarjetas.bloqueado, r.tarjetas.total)}) · en calidad ${conHl(r.tarjetas.calidad)}` : 'sin inventario');
+  if (filtro.condicion) partes.push(`condición: ${CONDICION_SAP[filtro.condicion]}`);
+  resumenTexto.dataset.tipo = '';
+  resumenTexto.textContent = partes.join(' · ');
+}
+
+function pintar() {
+  if (!filas) return;
+  resultado = calcularBloqueos(filas, filtro);
+  pintarResumen(resultado);
+  pintarTarjetas(resultado);
+  pintarGraficos(resultado);
+  paginaDetalle = 0;
+  pintarDetalle();
+}
+let temporizador = 0;
+function recalcular(espera = 80) {
+  document.body.classList.add('t1-calculando');
+  clearTimeout(temporizador);
+  temporizador = window.setTimeout(() => {
+    try { pintar(); } finally { document.body.classList.remove('t1-calculando'); }
+  }, espera);
+}
+
+// ---------- Filtros ----------
+
+type Lista = 'cds' | 'almacenes';
+/** Lista desplegable con casillas (CD y almacén). */
+function crearMulti(id: string, etiquetaId: string, cual: Lista, todosTexto: string) {
+  const raiz = porId(id);
+  const boton = crear('button', 't1-multi-boton');
+  boton.type = 'button';
+  boton.setAttribute('aria-expanded', 'false');
+  const valor = crear('span', 't1-multi-valor', 'Todos');
+  valor.id = `${id}Valor`;
+  boton.setAttribute('aria-labelledby', `${etiquetaId} ${valor.id}`);
+  boton.append(valor, icono('m6 9 6 6 6-6'));
+  const panel = crear('div', 't1-multi-panel');
+  panel.hidden = true;
+  panel.setAttribute('role', 'group');
+  panel.setAttribute('aria-labelledby', etiquetaId);
+  const todos = crear('button', 't1-multi-todos', todosTexto);
+  todos.type = 'button';
+  const lista = crear('div', 't1-multi-lista');
+  panel.append(todos, lista);
+  raiz.append(boton, panel);
+  const abrir = (si: boolean) => {
+    panel.hidden = !si;
+    boton.setAttribute('aria-expanded', String(si));
+    if (si) panel.querySelector<HTMLElement>('input, button')?.focus();
+  };
+  boton.addEventListener('click', () => abrir(panel.hidden !== false));
+  todos.addEventListener('click', () => { filtro[cual] = []; pintarFiltros(); recalcular(); });
+  panel.addEventListener('keydown', e => { if (e.key === 'Escape') { abrir(false); boton.focus(); } });
+  lista.addEventListener('change', e => {
+    const casilla = e.target as HTMLInputElement;
+    const elegidos = filtro[cual];
+    const i = elegidos.indexOf(casilla.value);
+    if (casilla.checked && i < 0) elegidos.push(casilla.value);
+    if (!casilla.checked && i >= 0) elegidos.splice(i, 1);
+    elegidos.sort(porTexto);
+    pintarFiltros();
+    recalcular();
+  });
+  document.addEventListener('pointerdown', e => { if (!panel.hidden && !raiz.contains(e.target as Node)) abrir(false); });
+  return { boton, valor, lista };
+}
+const multiCds = crearMulti('bqMultiCds', 'bqCdsEt', 'cds', 'Todos (sin plantas)');
+const multiAlms = crearMulti('bqMultiAlms', 'bqAlmsEt', 'almacenes', 'Todos los almacenes');
+
+function llenarMultis() {
+  if (!opciones) return;
+  const casilla = (valor: string, texto: string, elegido: boolean, detalle?: string) => {
+    const et = crear('label', 't1-casilla');
+    const c = crear('input');
+    c.type = 'checkbox';
+    c.value = valor;
+    c.checked = elegido;
+    const t = crear('span', undefined, texto);
+    if (detalle) t.append(crear('small', undefined, detalle));
+    et.append(c, t);
+    return et;
+  };
+  multiCds.lista.classList.toggle('t1-multi-lista-2', opciones.cds.length + opciones.plantas.length > 8);
+  multiCds.lista.replaceChildren(
+    ...opciones.cds.map(cd => casilla(cd, cd, filtro.cds.includes(cd))),
+    ...opciones.plantas.map(cd => casilla(cd, cd, filtro.cds.includes(cd), 'planta')),
+  );
+  multiAlms.lista.classList.toggle('t1-multi-lista-2', opciones.almacenes.length > 8);
+  multiAlms.lista.replaceChildren(...opciones.almacenes.map(a => casilla(a, a, filtro.almacenes.includes(a))));
+  const texto = (elegidos: string[], todos: string) => (!elegidos.length ? todos : elegidos.length === 1 ? elegidos[0] : `${elegidos.length} elegidos`);
+  multiCds.valor.textContent = texto(filtro.cds, 'Todos los CD');
+  multiAlms.valor.textContent = texto(filtro.almacenes, 'Todos');
+  multiCds.boton.classList.toggle('t1-con-valor', filtro.cds.length > 0);
+  multiAlms.boton.classList.toggle('t1-con-valor', filtro.almacenes.length > 0);
+}
+
+/** Pone o quita un CD o un almacén del filtro (también desde un clic en una barra). */
+function alternar(cual: Lista, valor: string) {
+  const elegidos = filtro[cual];
+  const i = elegidos.indexOf(valor);
+  if (i >= 0) elegidos.splice(i, 1); else elegidos.push(valor);
+  elegidos.sort(porTexto);
+  const nombre = cual === 'cds' ? `CD ${valor}` : `almacén ${valor}`;
+  anuncio.textContent = i >= 0 ? `Se quitó el filtro ${nombre}.` : `Filtro aplicado: ${nombre}.`;
+  pintarFiltros();
+  recalcular();
+}
+function ponerCondicion(condicion: Condicion | null) {
+  filtro.condicion = condicion;
+  anuncio.textContent = condicion ? `Condición aplicada: ${CONDICION_SAP[condicion]}.` : 'Se quitó el filtro de condición.';
+  pintarFiltros();
+  recalcular();
+}
+
+/** El día con datos más cercano (hacia atrás; si no hay, hacia adelante). */
+function diaConDatos(dia: number): number {
+  const dias = opciones?.dias ?? [];
+  let elegido = dias[0] ?? dia;
+  for (const d of dias) { if (d <= dia) elegido = d; else break; }
+  return elegido;
+}
+
+function pintarFiltros() {
+  if (!opciones || !opciones.dias.length) return;
+  campoFecha.value = isoDeDia(filtro.dia);
+  campoFecha.min = isoDeDia(opciones.dias[0]);
+  campoFecha.max = isoDeDia(opciones.dias[opciones.dias.length - 1]);
+  campoCondicion.value = filtro.condicion ?? '';
+  llenarMultis();
+  // Filtros aplicados, cada uno con su botón para quitarlo.
+  const lista = porId('bqActivos');
+  const activos: [() => void, string][] = [
+    ...filtro.cds.map(v => [() => alternar('cds', v), `CD: ${v}`] as [() => void, string]),
+    ...filtro.almacenes.map(v => [() => alternar('almacenes', v), `Almacén: ${v}`] as [() => void, string]),
+    ...(filtro.condicion ? [[() => ponerCondicion(null), `Condición: ${CONDICION_SAP[filtro.condicion]}`] as [() => void, string]] : []),
+  ];
+  lista.hidden = !activos.length;
+  lista.replaceChildren(...activos.map(([quitar, texto]) => {
+    const li = crear('li');
+    const b = crear('button', 't1-activo');
+    b.type = 'button';
+    b.setAttribute('aria-label', `Quitar filtro ${texto}`);
+    b.append(crear('span', undefined, texto), icono('M7 7l10 10M17 7 7 17'));
+    b.addEventListener('click', () => { quitar(); porId<HTMLButtonElement>('bqLimpiar').focus(); });
+    li.append(b);
+    return li;
+  }));
+}
+
+campoFecha.addEventListener('change', () => {
+  if (!campoFecha.value || !opciones?.dias.length) return;
+  const pedido = diaDeIso(campoFecha.value);
+  filtro.dia = diaConDatos(pedido);
+  diaPorDefecto = false;
+  anuncio.textContent = filtro.dia === pedido ? `Fecha de corte: ${fecha(filtro.dia)}.` : `El ${fecha(pedido)} no tiene datos: se muestra el ${fecha(filtro.dia)}.`;
+  pintarFiltros();
+  recalcular();
+});
+campoCondicion.addEventListener('change', () => ponerCondicion((campoCondicion.value || null) as Condicion | null));
+// Las tarjetas también filtran por su condición (la del total quita el filtro).
+for (const tarjeta of tarjetas) {
+  tarjeta.tabIndex = 0;
+  tarjeta.setAttribute('role', 'button');
+  const elegir = () => {
+    const c = (tarjeta.dataset.condicion || null) as Condicion | null;
+    ponerCondicion(c === filtro.condicion ? null : c);
+  };
+  tarjeta.addEventListener('click', elegir);
+  tarjeta.addEventListener('keydown', e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); elegir(); } });
+}
+porId('bqLimpiar').addEventListener('click', () => {
+  filtro.cds = [];
+  filtro.almacenes = [];
+  filtro.condicion = null;
+  if (opciones?.dias.length) filtro.dia = opciones.dias[opciones.dias.length - 1];
+  diaPorDefecto = true;
+  anuncio.textContent = 'Se quitaron los filtros.';
+  pintarFiltros();
+  recalcular();
+});
+
+// ---------- Carga de datos ----------
+
+/** «el 22/12/2026, 8:30 a. m.» si la fecha se puede leer. */
+const momentoValido = (texto: string) => { const m = new Date(texto); return Number.isNaN(m.getTime()) ? '' : ` el ${formatoMomento.format(m)}`; };
+function pintarCarga() {
+  const c = carga;
+  porId('bqHeroDatos').textContent = c
+    ? `Inventario del ZEXI guardado en Service Level: del ${fecha(diaDeIso(c.desde))} al ${fecha(diaDeIso(c.hasta))} · última carga: ${c.archivo}, subida por ${c.usuario_nombre || 'sin nombre'}${momentoValido(c.creado_en)}`
+    : 'Sin inventario guardado';
+}
+
+function mostrarVacio(sinDatos: boolean) {
+  porId('bqVacio').hidden = !sinDatos;
+  tablero.hidden = sinDatos;
+  document.querySelector<HTMLElement>('.bq-kpis')!.hidden = sinDatos;
+  document.querySelector<HTMLElement>('#bqFiltros .t1-filtros-fila')!.hidden = sinDatos;
+}
+
+function cargar(): Promise<void> {
+  cargando ??= (async () => {
+    document.body.classList.add('t1-cargando');
+    try {
+      const estados = await consultarEstados();
+      carga = estados.inventario;
+      pintarCarga();
+      if (!carga) {
+        filas = null;
+        mostrarVacio(true);
+        resumenTexto.dataset.tipo = '';
+        resumenTexto.textContent = 'Aún no hay inventario: súbelo en Service Level → Carga de datos.';
+        return;
+      }
+      resumenTexto.textContent = `Cargando ${plural(carga.filas, 'registro', 'registros')} del inventario…`;
+      filas = filasBloqueos(await pedirDatos(carga));
+      opciones = opcionesBloqueos(filas);
+      if (!opciones.dias.length) { mostrarVacio(true); return; }
+      filtro.cds = filtro.cds.filter(v => opciones!.cds.includes(v) || opciones!.plantas.includes(v));
+      filtro.almacenes = filtro.almacenes.filter(v => opciones!.almacenes.includes(v));
+      filtro.dia = diaPorDefecto || !filtro.dia ? opciones.dias[opciones.dias.length - 1] : diaConDatos(filtro.dia);
+      mostrarVacio(false);
+      pintarFiltros();
+      recalcular(0);
+    } catch (error) {
+      resumenTexto.dataset.tipo = 'error';
+      resumenTexto.textContent = error instanceof TypeError ? SIN_CONEXION : (error as Error).message;
+    } finally {
+      document.body.classList.remove('t1-cargando');
+      cargando = null;
+    }
+  })();
+  return cargando;
+}
+
+/** Si alguien sube inventario nuevo o escribe motivos mientras la página está abierta, se traen sin recargar. */
+async function revisarCambios() {
+  if (cargando || document.hidden) return;
+  try {
+    const estados = await consultarEstados();
+    if ((estados.inventario?.creado_en ?? null) !== (carga?.creado_en ?? null) && !cargando) await cargar();
+    if (!document.querySelector('.bq-motivo-campo:focus, .bq-guardando')) await cargarMotivos();
+  } catch { /* Sin conexión: se intenta en la próxima revisión. */ }
+}
+setInterval(() => void revisarCambios(), 120_000);
+document.addEventListener('visibilitychange', () => { if (!document.hidden) void revisarCambios(); });
+
+pintarNotaDetalle();
+void cargar().then(() => cargarMotivos());

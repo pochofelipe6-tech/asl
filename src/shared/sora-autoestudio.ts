@@ -1,4 +1,4 @@
-// WALL-E estudia por su cuenta la operación (nadie tiene que entrenarla): con los datos de cada módulo arma la serie diaria de sus
+// Walle estudia por su cuenta la operación (nadie tiene que entrenarla): con los datos de cada módulo arma la serie diaria de sus
 // cifras clave (las «vigilar» de cada vista), en total y por CD, y aprende qué es lo normal en cada una (el rango de los
 // últimos 60 días). Con eso nota lo que se sale: valores fuera de lo normal, rachas, tendencias, récords, el día de la
 // semana en que más se mueve cada cifra, qué CD suele liderar y qué CD dejó de reportar. Se recalcula cada vez que llega

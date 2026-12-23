@@ -32,6 +32,8 @@ const DIA_CORTO = ['dom', 'lun', 'mar', 'mié', 'jue', 'vie', 'sáb'];
 const mayuscula = (t: string) => t.charAt(0).toUpperCase() + t.slice(1);
 /** "2 nov". */
 const diaCorto = (dia: number) => { const f = fechaDeDia(dia); return `${f.getUTCDate()} ${MES_CORTO[f.getUTCMonth()]}`; };
+/** Solo el número del día («1», «2»…), para el eje de los gráficos diarios. */
+const numeroDelDia = (dia: number) => String(fechaDeDia(dia).getUTCDate());
 /** "Lunes, 02/11/2026". */
 const fechaLarga = (dia: number) => `${mayuscula(DIAS_SEMANA[fechaDeDia(dia).getUTCDay()])}, ${fecha(dia)}`;
 /** "Noviembre 2026" de "2026-11". */
@@ -194,6 +196,12 @@ interface Grafico {
   entera: boolean;
   /** Líneas de meta (verdes punteadas, como en el Power BI). */
   metas: { nombre: string; valor: number }[];
+  /**
+   * Todas las etiquetas del eje, sin saltarse ninguna (las semanas «23 24…», los días «1 2 3…»); si no caben derechas,
+   * se inclinan. Con etiquetaX, una por cada día o semana del periodo, aunque no tenga datos.
+   */
+  todasEtiquetas?: boolean;
+  etiquetaX?: (x: number) => string;
 }
 function nuevoGrafico(caja: string, subtitulo: string | null, nombre: string, forma: Grafico['forma'], formato: Formato, series: Serie[], encabezado: string, extra: Partial<Grafico> = {}): Grafico {
   return {
@@ -203,12 +211,12 @@ function nuevoGrafico(caja: string, subtitulo: string | null, nombre: string, fo
 }
 const graficos: Record<string, Grafico> = {
   // Comparte fila con la tabla por CD (14 filas): un poco más alto para llenar la tarjeta.
-  dia: nuevoGrafico('wipGDia', 'wipGDiaS', 'Seguimiento usabilidad de WIP por día', 'linea', 'pct', MEDIDAS.map(m => SERIES_USO[m.clave]), 'Fecha', { leyenda: false, proporcion: 0.2, altoMax: 200, metas: [{ nombre: 'Meta 100 %', valor: 1 }] }),
-  dts: nuevoGrafico('wipGDts', 'wipGDtsS', 'Seguimiento cargue de DTs por día', 'linea', 'cifra', [FINALIZADOS, TOTAL_DTS], 'Fecha', { proporcion: 0.19, altoMax: 185 }),
+  dia: nuevoGrafico('wipGDia', 'wipGDiaS', 'Seguimiento usabilidad de WIP por día', 'linea', 'pct', MEDIDAS.map(m => SERIES_USO[m.clave]), 'Fecha', { leyenda: false, proporcion: 0.2, altoMax: 200, todasEtiquetas: true, etiquetaX: numeroDelDia, metas: [{ nombre: 'Meta 100 %', valor: 1 }] }),
+  dts: nuevoGrafico('wipGDts', 'wipGDtsS', 'Seguimiento cargue de DTs por día', 'linea', 'cifra', [FINALIZADOS, TOTAL_DTS], 'Fecha', { proporcion: 0.19, altoMax: 185, todasEtiquetas: true, etiquetaX: numeroDelDia }),
   cd: nuevoGrafico('wipGCd', 'wipGCdS', 'Porcentaje de usabilidad WIP por CD', 'columnas', 'pct', [WIP], 'CD', { dimension: 'cds', altoMax: 215, semaforo: true }),
   gerencia: nuevoGrafico('wipGGer', 'wipGGerS', 'Porcentaje de usabilidad WIP por gerencia', 'columnas', 'pct', [WIP], 'Gerencia', { semaforo: true, entera: true }),
   ol: nuevoGrafico('wipGOl', null, 'Porcentaje de usabilidad WIP por OL', 'columnas', 'pct', [WIP], 'OL', { semaforo: true, entera: true }),
-  semana: nuevoGrafico('wipGSem', 'wipGSemS', 'Porcentaje de usabilidad WIP por semana', 'linea', 'pct', [WIP], 'Semana', { proporcion: 0.24, altoMax: 175, semaforo: true }),
+  semana: nuevoGrafico('wipGSem', 'wipGSemS', 'Porcentaje de usabilidad WIP por semana', 'linea', 'pct', [WIP], 'Semana', { proporcion: 0.24, altoMax: 175, semaforo: true, todasEtiquetas: true, etiquetaX: x => String(x) }),
 };
 
 /** Marcas "redondas" del eje (unas 4 o 5) desde un piso hasta cubrir el tope. */
@@ -475,15 +483,25 @@ function dibujarLinea(g: Grafico, ancho: number): SVGSVGElement {
   const DERECHA = Math.round(Math.max(42, ...finales.map((i, k) => (i < 0 ? 0 : anchoTexto(valorDe(g, g.categorias[i].valores[k])) + 14))));
   const ARRIBA = 14;
   const ALTO = Math.round(Math.min(g.altoMax, Math.max(Math.min(150, g.altoMax), ancho * g.proporcion)));
-  const ABAJO = 30;
-  const base = ARRIBA + ALTO;
-  const altoTotal = base + ABAJO;
   const largo = Math.max(60, ancho - IZQUIERDA - DERECHA);
-  const yDe = (v: number) => base - ((v - piso) / (tope - piso)) * ALTO;
   const continuo = n > 1 && g.categorias.every(c => c.x !== undefined);
   const x0 = g.categorias[0].x ?? 0;
   const x1 = g.categorias[n - 1].x ?? 0;
-  const xDe = (i: number) => (continuo ? IZQUIERDA + 10 + ((g.categorias[i].x! - x0) / (x1 - x0)) * (largo - 20) : IZQUIERDA + (largo / n) * (i + 0.5));
+  const posicion = (x: number) => IZQUIERDA + 10 + ((x - x0) / (x1 - x0)) * (largo - 20);
+  const xDe = (i: number) => (continuo ? posicion(g.categorias[i].x!) : IZQUIERDA + (largo / n) * (i + 0.5));
+  // Las etiquetas del eje: con etiquetaX, una por cada día (o semana) del periodo; si no, la de cada punto.
+  const etiquetasX = g.todasEtiquetas && continuo && g.etiquetaX
+    ? Array.from({ length: x1 - x0 + 1 }, (_, k) => ({ x: posicion(x0 + k), texto: g.etiquetaX!(x0 + k) }))
+    : g.categorias.map((c, i) => ({ x: xDe(i), texto: c.etiqueta }));
+  // Con todas las etiquetas: si no caben derechas en su espacio, van inclinadas (y el eje gana alto para ellas); si ni
+  // inclinadas caben (un periodo muy largo), se salta las necesarias.
+  const anchoEtiqueta = Math.max(...etiquetasX.map(e => anchoTexto(e.texto)));
+  const espacio = largo / Math.max(1, etiquetasX.length);
+  const inclinar = !!g.todasEtiquetas && anchoEtiqueta + 4 > espacio;
+  const ABAJO = inclinar ? Math.round(18 + anchoEtiqueta * 0.77) : 30;
+  const base = ARRIBA + ALTO;
+  const altoTotal = base + ABAJO;
+  const yDe = (v: number) => base - ((v - piso) / (tope - piso)) * ALTO;
   const svg = nodo('svg', { width: ancho, height: altoTotal, viewBox: `0 0 ${ancho} ${altoTotal}`, class: 't1-svg t1-svg-linea', tabindex: 0, role: 'img' });
   svg.setAttribute('aria-label', etiquetaAccesible(g, 'punto', 'Usa las flechas izquierda y derecha para leer cada uno.'));
   marcas.forEach((m, i) => {
@@ -497,10 +515,14 @@ function dibujarLinea(g: Grafico, ancho: number): SVGSVGElement {
     svg.append(nodo('line', { x1: IZQUIERDA, x2: ancho - DERECHA + 8, y1: y, y2: y, class: 'wip-meta' }));
     return nodo('text', { x: IZQUIERDA + 4, y: y - 5, class: 'wip-meta-texto' }, m.nombre.toUpperCase());
   });
-  const caben = Math.max(2, Math.floor(largo / (Math.max(...g.categorias.map(c => anchoTexto(c.etiqueta))) + 16)));
-  const saltar = Math.max(1, Math.ceil(n / caben));
-  g.categorias.forEach((c, i) => {
-    if (i % saltar === 0) svg.append(nodo('text', { x: xDe(i), y: base + 18, 'text-anchor': 'middle', class: 't1-eje t1-eje-x' }, c.etiqueta));
+  const caben = Math.max(2, Math.floor(largo / (anchoEtiqueta + 16)));
+  const saltar = !g.todasEtiquetas ? Math.max(1, Math.ceil(etiquetasX.length / caben)) : inclinar ? Math.max(1, Math.ceil(14 / espacio)) : 1;
+  etiquetasX.forEach((e, i) => {
+    // Se cuenta desde la última, para que el último día (o semana) siempre tenga su etiqueta.
+    if ((etiquetasX.length - 1 - i) % saltar) return;
+    svg.append(inclinar
+      ? nodo('text', { x: e.x, y: base + 14, 'text-anchor': 'end', transform: `rotate(-50 ${e.x} ${base + 14})`, class: 't1-eje t1-eje-x' }, e.texto)
+      : nodo('text', { x: e.x, y: base + 18, 'text-anchor': 'middle', class: 't1-eje t1-eje-x' }, e.texto));
   });
   const conPuntos = n <= 45;
   const cifrasFinales: number[] = [];
@@ -1131,7 +1153,7 @@ function pintarGraficos(r: ResultadoWip) {
   ponerCategorias(graficos.ol, [...r.porOl].sort(porValor(x => x.wip)).map(x => ({ clave: x.ol, etiqueta: x.ol, titulo: `OL ${x.ol}`, valores: [x.wip] })));
   ponerCategorias(graficos.semana, r.porSemana.map(s => {
     const dias = diasDeSemana.get(s.semana);
-    return { clave: String(s.semana), etiqueta: `Semana ${s.semana}`, titulo: `Semana ${s.semana}${dias ? ` · ${diaCorto(dias[0])} a ${diaCorto(dias[1])}` : ''}`, valores: [s.wip], x: s.semana };
+    return { clave: String(s.semana), etiqueta: String(s.semana), titulo: `Semana ${s.semana}${dias ? ` · ${diaCorto(dias[0])} a ${diaCorto(dias[1])}` : ''}`, valores: [s.wip], x: s.semana };
   }), `${plural(r.porSemana.length, 'semana', 'semanas')} · todas las fechas cargadas (no le afectan el rango ni el mes)${filtro.cds.length ? ' · CD elegidos' : ''}`);
 }
 
@@ -1282,7 +1304,7 @@ function cargar(): Promise<void> {
       filtro.cds = filtro.cds.filter(v => opciones!.cds.includes(v));
       if (rangoPorDefecto || !filtro.desde) rangoInicial();
       else ponerDentro();
-      // Lo que pidió WALL-E al abrir («abre WIP de Corozal de esta semana»).
+      // Lo que pidió Walle al abrir («abre WIP de Corozal de esta semana»).
       const pedido = tomarPedidoSora();
       if (pedido) {
         const rango = rangoPedido(pedido, opciones.desde, opciones.hasta);

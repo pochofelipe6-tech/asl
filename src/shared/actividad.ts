@@ -11,7 +11,7 @@ export interface EventoActividad {
   momento: string;
   titulo: string;
   detalle?: string;
-  /** Solo se sabe el día (p. ej. las preguntas a WALL-E se cuentan por día). */
+  /** Solo se sabe el día (p. ej. las preguntas a Walle se cuentan por día). */
   sinHora?: boolean;
 }
 
@@ -51,18 +51,20 @@ export const MODULO_DE_PAGINA: Record<string, string> = {
   '/ofe': 'OFE',
   '/bajas': 'Bajas',
   '/estibas': 'Control de estibas',
+  '/estibas-certificadas': 'Estibas certificadas',
+  '/bloqueados': 'Productos bloqueados',
   '/if': 'IF',
   '/forecast': 'Forecast',
   '/inventario': 'Inventario Regional Norte',
   '/carga-datos': 'Carga de datos',
-  '/wall-e': 'WALL-E',
+  '/wall-e': 'Walle',
   '/usuarios': 'Usuarios',
 };
 
 /** Nombre de cada tipo de archivo guardado en Carga de datos (t1_cargas). */
 export const NOMBRE_CARGA: Record<string, string> = {
   atct: 'ATCT (Seguimiento T1)', espera: 'Tiempos de espera (Seguimiento T1)', bajas: 'Bajas', base_datos: 'Base Datos',
-  estibas: 'Estibas', fms: 'FMS (OFE)', forecast: 'Forecast', frc_dia: 'FRC del día', frc_semanal: 'FRC Semanal',
+  certificadas: 'Estibas certificadas (Forms)', estibas: 'Estibas', fms: 'FMS (OFE)', forecast: 'Forecast', frc_dia: 'FRC del día', frc_semanal: 'FRC Semanal',
   if_cd: 'IF por CD', inventario: 'Inventario (ZEXI)', plantas: 'Inventario de plantas', tms_cd: 'TMS CD',
   tms_plantas: 'TMS Plantas', transitos: 'Tránsitos', transitos_llave: 'Llave de tránsitos', transitos_tablas: 'Tablas de tránsitos',
   viajes: 'Viajes', vttp: 'VTTP', wip: 'WIP', zltic: 'ZLTIC',
@@ -79,6 +81,8 @@ export const NOMBRE_FORMULARIO: Record<string, string> = {
 export function nombreHoja(id: string): string {
   if (id === 'sku:pendientes') return 'SKU pendientes (Inventario)';
   if (id === 'transitos:libro') return 'libro de Tránsitos';
+  if (id === 'bloqueados:motivos') return 'motivos de Productos bloqueados';
+  if (id === 'certificadas:metas') return 'metas de Estibas certificadas';
   const hoja = /^transitos:hoja:(.+)$/.exec(id);
   if (hoja) return `hoja ${hoja[1]} de Tránsitos`;
   return id;

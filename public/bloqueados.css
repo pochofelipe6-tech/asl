@@ -1,0 +1,62 @@
+/* Módulo Productos bloqueados (/bloqueados). Usa las piezas de Seguimiento T1 (t1.css) y de Bajas (bajas.css: gráficos
+   SVG y detalle); aquí va lo propio: tarjetas por condición, la dona, la lista de todos los productos y los motivos. */
+.bq-ir{text-decoration:none}
+.bq-kpis .t1-kpi-icono{--k:#7c8496}
+.bq-kpis .bq-kpi-total{--k:#c99700}
+.bq-kpis .bq-kpi-disponible{--k:#3b82f6}
+.bq-kpis .bq-kpi-calidad{--k:#f59e0b}
+.bq-kpis .bq-kpi-bloqueado{--k:#ef4444}
+.bq-kpis .t1-kpi-valor{white-space:nowrap;font-size:clamp(24px,1.9vw,32px)}
+.bq-kpi{cursor:pointer;transition:border-color .2s,box-shadow .2s,transform .2s}
+.bq-kpi:hover{transform:translateY(-1px)}
+.bq-kpi:focus-visible{outline:2px solid var(--cc-amarillo);outline-offset:2px}
+.bq-kpi.bq-kpi-elegida{border-color:var(--cc-amarillo)!important;box-shadow:0 0 0 2px color-mix(in srgb,var(--cc-amarillo) 45%,transparent),0 6px 18px -8px #0006}
+
+/* Dona de la distribución */
+.bq-dona-caja{display:flex;align-items:center;justify-content:center}
+.bq-dona-todo{display:flex;align-items:center;justify-content:center;gap:22px;flex-wrap:wrap;width:100%}
+.bq-dona-fondo{fill:none;stroke:var(--t1-guia)}
+.bq-dona-parte{cursor:default;transition:opacity .2s}
+.bq-dona:hover .bq-dona-parte{opacity:.75}
+.bq-dona .bq-dona-parte:hover{opacity:1}
+.bq-dona-total{fill:var(--t1-texto);font-size:24px;font-weight:900;font-variant-numeric:tabular-nums}
+.bq-dona-unidad{fill:var(--t1-suave);font-size:12px;font-weight:700}
+.bq-dona-leyenda{display:grid;gap:12px;margin:0;padding:0;list-style:none}
+.bq-dona-leyenda li{display:flex;align-items:flex-start;gap:9px}
+.bq-dona-leyenda .t1-muestra{margin-top:4px}
+.bq-dona-leyenda b{display:block;color:var(--t1-texto);font-size:13px;font-weight:800}
+.bq-dona-leyenda small{display:block;color:var(--t1-suave);font-size:12.5px;font-weight:700;font-variant-numeric:tabular-nums}
+
+/* Todos los productos: la lista completa se desplaza dentro de su tarjeta. */
+.bq-productos{max-height:560px;overflow-y:auto;overscroll-behavior:contain;padding-right:4px}
+.bq-productos:focus-visible{outline:2px solid var(--cc-amarillo);outline-offset:2px;border-radius:8px}
+
+/* Detalle con motivos */
+.bq-nota{margin:-4px 0 10px;color:var(--t1-suave);font-size:12.5px;font-weight:600}
+.bq-nota[data-tipo="error"]{color:#dc2626;font-weight:800}
+.bq-detalle{min-width:1060px}
+.bq-codigo{font-weight:800;font-variant-numeric:tabular-nums;white-space:nowrap}
+.bq-descripcion{max-width:300px;font-weight:600}
+.bq-detalle .bq-calidad{color:#b77400;font-weight:800}
+.bq-detalle .bq-bloqueado{color:#dc2626;font-weight:800}
+html:not([data-tema="claro"]) .bq-detalle .bq-calidad{color:#fbbf24}
+html:not([data-tema="claro"]) .bq-detalle .bq-bloqueado{color:#f87171}
+.bq-detalle tfoot th,.bq-detalle tfoot td{border-top:2px solid var(--t1-borde);font-weight:900}
+.bq-motivo{min-width:210px}
+.bq-motivo-texto{font-weight:700}
+.bq-sin{color:var(--t1-tenue,var(--t1-suave));font-weight:600}
+.bq-motivo-campo{width:100%;min-width:190px;height:32px;padding:0 10px;border:1px solid var(--t1-borde-campo);border-radius:8px;background:var(--t1-campo);color:var(--t1-texto);font:inherit;font-size:12.5px;font-weight:600;transition:border-color .2s,box-shadow .2s}
+.bq-motivo-campo:focus{outline:none;border-color:var(--cc-amarillo);box-shadow:0 0 0 3px color-mix(in srgb,var(--cc-amarillo) 25%,transparent)}
+.bq-motivo-campo::placeholder{color:var(--t1-suave);font-weight:500}
+.bq-motivo-campo.bq-guardando{border-color:#f59e0b}
+.bq-motivo-campo.bq-guardado{border-color:#22c55e;box-shadow:0 0 0 3px #22c55e33}
+.bq-motivo-campo.bq-con-error{border-color:#dc2626;box-shadow:0 0 0 3px #dc262633}
+
+@media(max-width:900px){
+  .bq-kpis{grid-template-columns:repeat(2,minmax(0,1fr))}
+}
+@media(max-width:520px){
+  .bq-kpis{grid-template-columns:1fr}
+}
+.bq-app #bqCondicion{min-width:205px}
+.bq-detalle .bq-cero{color:var(--t1-suave);font-weight:600}

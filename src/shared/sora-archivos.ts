@@ -1,15 +1,15 @@
-// Los archivos que WALL-E sabe subir desde la carpeta Descargas («sube los archivos del ZEXI»): cómo se llaman allí y con
+// Los archivos que Walle sabe subir desde la carpeta Descargas («sube los archivos del ZEXI»): cómo se llaman allí y con
 // qué botón de Carga de datos se suben. El servidor (src/server/sora-descargas.ts) solo da la lista de la carpeta y los
 // archivos elegidos; aquí se elige cuáles son.
 
-/** Sin tildes ni signos, en minúsculas (como compara WALL-E). */
+/** Sin tildes ni signos, en minúsculas (como compara Walle). */
 const normalizar = (t: string) => t.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/[^a-z0-9ñ]+/g, ' ').trim();
 
 export interface ArchivoDescargas { nombre: string; tamano: number; modificado: number }
 
 export interface TipoArchivo {
   clave: string;
-  /** Cómo lo nombra WALL-E («el ZEXI y el ZEXI Plantas»). */
+  /** Cómo lo nombra Walle («el ZEXI y el ZEXI Plantas»). */
   nombre: string;
   /** El botón de Carga de datos con el que se sube. */
   formato: 'sap' | 'zltic' | 'tms_cd' | 'vttp' | 'frc_semanal' | 'zexi';

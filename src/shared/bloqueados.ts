@@ -1,0 +1,256 @@
+// Productos bloqueados (Warehouse → /bloqueados): el inventario del ZEXI que ya guarda la app en Service Level
+// (Inventario Regional Norte) visto por condición de SAP, en HL y día por día:
+// - Disponible para venta: libre utilización (PT Piso).
+// - En calidad: in control-cal (novedad de calidad, reempaque, rentas o revisión de averías).
+// - Bloqueado: no saldrá al mercado; queda pendiente de baja.
+// Aquí solo van los cálculos; la página es src/client/bloqueados.ts. Los motivos de bloqueo y de calidad que se escriben
+// en el detalle se guardan como una hoja manual (id «bloqueados:motivos», /api/inventario/hojas).
+import { CDS_PLANTA } from './inventario.ts';
+import type { ColumnasInventario, FilaInventario } from './inventario.ts';
+import type { Linea } from './sora.ts';
+import { isoDeDia } from './t1.ts';
+
+export type Condicion = 'disponible' | 'calidad' | 'bloqueado';
+export const CONDICIONES: readonly Condicion[] = ['disponible', 'calidad', 'bloqueado'];
+export const NOMBRE_CONDICION: Record<Condicion, string> = { disponible: 'Disponible para venta', calidad: 'En calidad', bloqueado: 'Bloqueado' };
+/** Cómo se llama cada condición en SAP (columnas del ZEXI). */
+export const CONDICION_SAP: Record<Condicion, string> = { disponible: 'Libre utilización', calidad: 'In control-cal', bloqueado: 'Bloqueado' };
+
+/** Un material en un almacén de un CD, un día. Cantidades en HL. */
+export interface FilaBloqueo {
+  fecha: number; cd: string; centro: string; alm: string; codigo: string; descripcion: string;
+  disponible: number; calidad: number; bloqueado: number;
+}
+
+/** Las filas del inventario guardado (columnas) con lo que usa este módulo; deja fuera las que están en cero. */
+export function filasBloqueos(c: ColumnasInventario): FilaBloqueo[] {
+  const materiales = c.materiales.map(m => { const i = m.indexOf('|'); return i < 0 ? [m, ''] : [m.slice(0, i), m.slice(i + 1)]; });
+  const filas: FilaBloqueo[] = [];
+  for (let i = 0; i < c.fecha.length; i++) {
+    const disponible = c.piso[i] || 0, calidad = c.calidad[i] || 0, bloqueado = c.bloqueado[i] || 0;
+    if (!disponible && !calidad && !bloqueado) continue;
+    const [codigo, descripcion] = materiales[c.material[i]];
+    filas.push({
+      fecha: c.fecha[i], cd: c.cds[c.cd[i]], centro: c.centros[c.centro[i]], alm: c.alm && c.alms ? c.alms[c.alm[i]] ?? '' : '',
+      codigo, descripcion, disponible, calidad, bloqueado,
+    });
+  }
+  return filas;
+}
+
+const porTexto = new Intl.Collator('es', { numeric: true }).compare;
+const PLANTAS = new Set(CDS_PLANTA);
+
+export interface OpcionesBloqueos { dias: number[]; cds: string[]; plantas: string[]; almacenes: string[] }
+/** Días con datos, CD (las plantas aparte, como en Inventario) y almacenes. */
+export function opcionesBloqueos(filas: readonly FilaBloqueo[]): OpcionesBloqueos {
+  const dias = new Set<number>(), cds = new Set<string>(), almacenes = new Set<string>();
+  for (const f of filas) { dias.add(f.fecha); cds.add(f.cd); if (f.alm) almacenes.add(f.alm); }
+  const lista = [...cds].sort(porTexto);
+  return {
+    dias: [...dias].sort((a, b) => a - b),
+    cds: lista.filter(c => !PLANTAS.has(c)), plantas: lista.filter(c => PLANTAS.has(c)),
+    almacenes: [...almacenes].sort(porTexto),
+  };
+}
+
+/** Los filtros de la página. CD y almacén vacíos: todos (los CD sin las plantas, como en Inventario). */
+export interface FiltrosBloqueos { dia: number; cds: readonly string[]; almacenes: readonly string[]; condicion: Condicion | null }
+
+export interface Cantidades { disponible: number; calidad: number; bloqueado: number; total: number }
+export interface ProductoBloqueo { codigo: string; descripcion: string; valor: number; porCd: { cd: string; valor: number }[] }
+/** Una fila del detalle: el material en el CD (sumando sus almacenes), con lo que tiene en calidad y bloqueado. */
+export interface DetalleBloqueo { clave: string; cd: string; codigo: string; descripcion: string; almacenes: string[]; calidad: number; bloqueado: number }
+export interface ResultadoBloqueos {
+  dia: number;
+  /** Las tarjetas: día, CD y almacén (la condición no las cambia; solo resalta la suya). */
+  tarjetas: Cantidades & { materiales: number };
+  /** Por CD, con todos los filtros (con una condición, solo esa). De mayor a menor. */
+  porCd: ({ cd: string } & Cantidades)[];
+  /** Todos los productos con la condición elegida (sin condición, lo bloqueado), de mayor a menor. */
+  productos: ProductoBloqueo[];
+  /** La distribución: solo día y CD (no se mueve con el almacén ni la condición). */
+  distribucion: Cantidades;
+  /** Por almacén virtual: la condición elegida o, sin condición, calidad + bloqueado. */
+  porAlmacen: { alm: string; valor: number; calidad: number; bloqueado: number }[];
+  /** Día por día hasta el día elegido (los últimos DIAS_SEGUIMIENTO días de calendario): CD y almacén. */
+  diario: ({ fecha: number } & Cantidades)[];
+  /** Lo que está en calidad o bloqueado (con una condición de calidad o bloqueo, solo esa). De más a menos bloqueado. */
+  detalle: DetalleBloqueo[];
+}
+
+/** Cuántos días de calendario muestra el seguimiento diario. */
+export const DIAS_SEGUIMIENTO = 31;
+export const claveDetalle = (cd: string, codigo: string) => `${cd}|${codigo}`;
+const cero = (): Cantidades => ({ disponible: 0, calidad: 0, bloqueado: 0, total: 0 });
+function sumar(a: Cantidades, f: Pick<FilaBloqueo, 'disponible' | 'calidad' | 'bloqueado'>) {
+  a.disponible += f.disponible; a.calidad += f.calidad; a.bloqueado += f.bloqueado; a.total += f.disponible + f.calidad + f.bloqueado;
+}
+/** Lo de la condición elegida (sin condición, el total). */
+export const deCondicion = (c: Pick<Cantidades, Condicion | 'total'>, condicion: Condicion | null) => (condicion ? c[condicion] : c.total);
+/** Lo que se ve de una fila con la condición elegida: sin condición, todo; con una, solo esa. */
+const soloCondicion = (f: Cantidades, condicion: Condicion | null): Cantidades => (condicion
+  ? { ...cero(), [condicion]: f[condicion], total: f[condicion] }
+  : f);
+
+export function calcularBloqueos(filas: readonly FilaBloqueo[], filtro: FiltrosBloqueos): ResultadoBloqueos {
+  const cds = filtro.cds.length ? new Set(filtro.cds) : null;
+  const almacenes = filtro.almacenes.length ? new Set(filtro.almacenes) : null;
+  const cdOk = (cd: string) => (cds ? cds.has(cd) : !PLANTAS.has(cd));
+  const almOk = (alm: string) => !almacenes || almacenes.has(alm);
+  const { condicion, dia } = filtro;
+  const desde = dia - DIAS_SEGUIMIENTO + 1;
+
+  const tarjetas = cero(), distribucion = cero();
+  const materiales = new Set<string>();
+  const porCd = new Map<string, Cantidades>();
+  const productos = new Map<string, ProductoBloqueo & { cds: Map<string, number> }>();
+  const porAlmacen = new Map<string, { valor: number; calidad: number; bloqueado: number }>();
+  const diario = new Map<number, Cantidades>();
+  const detalle = new Map<string, DetalleBloqueo>();
+
+  for (const f of filas) {
+    if (f.fecha > dia || f.fecha < desde || !cdOk(f.cd)) continue;
+    if (f.fecha === dia) sumar(distribucion, f);
+    if (!almOk(f.alm)) continue;
+    let d = diario.get(f.fecha);
+    if (!d) diario.set(f.fecha, d = cero());
+    sumar(d, f);
+    if (f.fecha !== dia) continue;
+
+    sumar(tarjetas, f);
+    materiales.add(f.codigo);
+    const visto = soloCondicion({ disponible: f.disponible, calidad: f.calidad, bloqueado: f.bloqueado, total: f.disponible + f.calidad + f.bloqueado }, condicion);
+    if (condicion && !visto.total) continue;
+    let c = porCd.get(f.cd);
+    if (!c) porCd.set(f.cd, c = cero());
+    sumar(c, visto);
+
+    // Productos: la condición elegida (sin condición, lo bloqueado: lo que pide seguimiento).
+    const valor = f[condicion ?? 'bloqueado'];
+    if (valor > 0) {
+      let p = productos.get(f.codigo);
+      if (!p) productos.set(f.codigo, p = { codigo: f.codigo, descripcion: f.descripcion, valor: 0, porCd: [], cds: new Map() });
+      p.valor += valor;
+      p.cds.set(f.cd, (p.cds.get(f.cd) ?? 0) + valor);
+    }
+
+    if (f.alm) {
+      const enAlm = condicion ? f[condicion] : f.calidad + f.bloqueado;
+      if (enAlm > 0) {
+        const a = porAlmacen.get(f.alm) ?? { valor: 0, calidad: 0, bloqueado: 0 };
+        a.valor += enAlm;
+        if (!condicion || condicion === 'calidad') a.calidad += f.calidad;
+        if (!condicion || condicion === 'bloqueado') a.bloqueado += f.bloqueado;
+        porAlmacen.set(f.alm, a);
+      }
+    }
+
+    const calidad = condicion === 'bloqueado' ? 0 : f.calidad, bloqueado = condicion === 'calidad' ? 0 : f.bloqueado;
+    if (calidad > 0 || bloqueado > 0) {
+      const clave = claveDetalle(f.cd, f.codigo);
+      let x = detalle.get(clave);
+      if (!x) detalle.set(clave, x = { clave, cd: f.cd, codigo: f.codigo, descripcion: f.descripcion, almacenes: [], calidad: 0, bloqueado: 0 });
+      x.calidad += calidad;
+      x.bloqueado += bloqueado;
+      if (f.alm && !x.almacenes.includes(f.alm)) x.almacenes.push(f.alm);
+    }
+  }
+
+  const deMayor = (a: number, b: number) => b - a;
+  return {
+    dia,
+    tarjetas: { ...tarjetas, materiales: materiales.size },
+    porCd: [...porCd].map(([cd, c]) => ({ cd, ...c })).sort((a, b) => deMayor(a.total, b.total) || porTexto(a.cd, b.cd)),
+    productos: [...productos.values()]
+      .map(({ cds: m, ...p }) => ({ ...p, porCd: [...m].map(([cd, valor]) => ({ cd, valor })).sort((a, b) => deMayor(a.valor, b.valor)) }))
+      .sort((a, b) => deMayor(a.valor, b.valor) || porTexto(a.codigo, b.codigo)),
+    distribucion,
+    porAlmacen: [...porAlmacen].map(([alm, a]) => ({ alm, ...a })).sort((a, b) => deMayor(a.valor, b.valor) || porTexto(a.alm, b.alm)),
+    diario: [...diario].map(([fecha, c]) => ({ fecha, ...c })).sort((a, b) => a.fecha - b.fecha),
+    detalle: [...detalle.values()]
+      .map(x => ({ ...x, almacenes: x.almacenes.sort(porTexto) }))
+      .sort((a, b) => deMayor(a.bloqueado, b.bloqueado) || deMayor(a.calidad, b.calidad) || porTexto(a.cd, b.cd) || porTexto(a.codigo, b.codigo)),
+  };
+}
+
+// ---------- Motivos de bloqueo y de calidad (hoja manual «bloqueados:motivos») ----------
+
+export const ID_MOTIVOS = 'bloqueados:motivos';
+export const MAX_MOTIVO = 200;
+export interface Motivo { bloqueo: string; calidad: string; usuario: string; actualizado: string }
+export interface ListaMotivos { motivos: Record<string, Motivo> }
+
+/** Lee lo guardado (lo que no tenga la forma esperada se ignora). */
+export function leerMotivos(datos: unknown): ListaMotivos {
+  const motivos: Record<string, Motivo> = {};
+  const crudo = (datos as { motivos?: unknown } | null)?.motivos;
+  if (crudo && typeof crudo === 'object' && !Array.isArray(crudo)) {
+    for (const [clave, v] of Object.entries(crudo as Record<string, unknown>)) {
+      if (!v || typeof v !== 'object') continue;
+      const m = v as Record<string, unknown>;
+      const texto = (x: unknown) => (typeof x === 'string' ? x.trim().slice(0, MAX_MOTIVO) : '');
+      const motivo = { bloqueo: texto(m.bloqueo), calidad: texto(m.calidad), usuario: texto(m.usuario), actualizado: texto(m.actualizado) };
+      if (motivo.bloqueo || motivo.calidad) motivos[clave] = motivo;
+    }
+  }
+  return { motivos };
+}
+
+/** La lista con el motivo de ese material en ese CD cambiado (si quedan los dos vacíos, se quita). */
+export function conMotivo(l: ListaMotivos, clave: string, cual: 'bloqueo' | 'calidad', texto: string, usuario: string, momento: string): ListaMotivos {
+  const antes = l.motivos[clave] ?? { bloqueo: '', calidad: '', usuario: '', actualizado: '' };
+  const limpio = texto.replace(/\s+/g, ' ').trim().slice(0, MAX_MOTIVO);
+  if (antes[cual] === limpio) return l;
+  const nuevo = { ...antes, [cual]: limpio, usuario, actualizado: momento };
+  const motivos = { ...l.motivos };
+  if (nuevo.bloqueo || nuevo.calidad) motivos[clave] = nuevo; else delete motivos[clave];
+  return { motivos };
+}
+
+/** Los motivos ya escritos, de más a menos usados (para sugerirlos al escribir uno nuevo). */
+export function motivosUsados(l: ListaMotivos, cual: 'bloqueo' | 'calidad'): string[] {
+  const cuenta = new Map<string, number>();
+  for (const m of Object.values(l.motivos)) if (m[cual]) cuenta.set(m[cual], (cuenta.get(m[cual]) ?? 0) + 1);
+  return [...cuenta].sort((a, b) => b[1] - a[1] || porTexto(a[0], b[0])).map(([t]) => t);
+}
+
+// ---------- Para el resumen de Walle (Warehouse) ----------
+
+const hlTexto = (n: number) => `${n.toLocaleString('es-CO', { minimumFractionDigits: 1, maximumFractionDigits: 1 })} HL`;
+const pctTexto = (parte: number, total: number) => `${(total ? (parte / total) * 100 : 0).toLocaleString('es-CO', { minimumFractionDigits: 1, maximumFractionDigits: 1 })} %`;
+const fechaTexto = (dia: number) => isoDeDia(dia).split('-').reverse().join('/');
+
+/**
+ * Lo principal de Productos bloqueados con el inventario que ya tiene Walle: lo bloqueado y en calidad del último día
+ * (sin plantas), el cambio frente al día anterior con datos y dónde está lo más bloqueado. Para revisar si lo bloqueado
+ * subió más de 2 %; va bien si bajó más de 2 %.
+ */
+export function resumenBloqueos(inventario: readonly FilaInventario[]): Linea[] {
+  let dia = -Infinity, antes = -Infinity;
+  for (const f of inventario) {
+    if (f.fecha > dia) { antes = dia; dia = f.fecha; } else if (f.fecha < dia && f.fecha > antes) antes = f.fecha;
+  }
+  if (!Number.isFinite(dia)) return [];
+  const filas: FilaBloqueo[] = [];
+  for (const f of inventario) {
+    if (f.fecha !== dia && f.fecha !== antes) continue;
+    filas.push({ fecha: f.fecha, cd: f.cd, centro: f.centro, alm: f.zexi.alm, codigo: f.codigo, descripcion: f.descripcion, disponible: f.piso, calidad: f.calidad, bloqueado: f.bloqueado });
+  }
+  const r = calcularBloqueos(filas, { dia, cds: [], almacenes: [], condicion: null });
+  const t = r.tarjetas;
+  if (!t.total) return [];
+  const previo = Number.isFinite(antes) ? calcularBloqueos(filas, { dia: antes, cds: [], almacenes: [], condicion: null }).tarjetas : null;
+  const cambio = previo && previo.bloqueado ? (t.bloqueado - previo.bloqueado) / previo.bloqueado : null;
+  const textoCambio = previo ? `; ${t.bloqueado - previo.bloqueado >= 0 ? '+' : '−'}${hlTexto(Math.abs(t.bloqueado - previo.bloqueado))} vs. el día anterior` : '';
+  const masCd = [...r.porCd].sort((a, b) => b.bloqueado - a.bloqueado)[0];
+  const masProducto = r.productos[0];
+  const lineas: Linea[] = [
+    { texto: `Bloqueado del ${fechaTexto(dia)}: ${hlTexto(t.bloqueado)} (${pctTexto(t.bloqueado, t.total)} del inventario sin plantas${textoCambio}).`, nivel: cambio === null ? 'info' : cambio > 0.02 ? 'alerta' : cambio < -0.02 ? 'bien' : 'info', principal: true },
+    { texto: `En calidad: ${hlTexto(t.calidad)} (${pctTexto(t.calidad, t.total)}).`, nivel: 'info' },
+  ];
+  if (masCd?.bloqueado > 0) {
+    lineas.push({ texto: `Más bloqueado en ${masCd.cd} (${hlTexto(masCd.bloqueado)})${masProducto ? `; el producto con más: ${masProducto.descripcion || masProducto.codigo} (${hlTexto(masProducto.valor)})` : ''}.`, nivel: 'info' });
+  }
+  return lineas;
+}

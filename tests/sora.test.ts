@@ -132,7 +132,7 @@ test('estibas y bajas', () => {
 });
 
 test('aprende datos, sinónimos y respuestas, y los olvida', () => {
-  const l = leerEnsenanza('WALL-E, aprende que AV03 es el CD de Sabanalarga');
+  const l = leerEnsenanza('Walle, aprende que AV03 es el CD de Sabanalarga');
   assert.deepEqual(l, { tipo: 'dato', tema: 'AV03', texto: 'AV03 es el CD de Sabanalarga' });
   assert.deepEqual(leerEnsenanza('cuando diga la costa me refiero a Santa Marta'), { tipo: 'sinonimo', tema: 'la costa', texto: 'Santa Marta' });
   assert.deepEqual(leerEnsenanza('si te preguntan cuál es la meta de ocupación responde 85 %'), { tipo: 'respuesta', tema: 'cuál es la meta de ocupación', texto: '85 %' });
@@ -168,10 +168,12 @@ test('resumen general de toda la app: una fila por módulo, lo urgente primero y
     const r = responder(p, c);
     assert.equal(r.titulo, 'Resumen general de la operación', p);
     // Como el menú: primero Warehouse y después Service Level.
-    assert.deepEqual(r.tabla!.filas.map(f => f[0]), ['Seguimiento T1', 'Bajas', 'Control de estibas', 'Inventario Regional Norte'], p);
+    assert.deepEqual(r.tabla!.filas.map(f => f[0]), ['Seguimiento T1', 'Bajas', 'Control de estibas', 'Productos bloqueados', 'Inventario Regional Norte'], p);
   }
   const r = responder('dame un resumen', c);
-  assert.ok(r.tabla!.filas[3][1].includes('SKU en quiebre: 1'));
+  assert.ok(r.tabla!.filas[4][1].includes('SKU en quiebre: 1'));
+  // Productos bloqueados (Warehouse) sale del mismo inventario.
+  assert.match(r.tabla!.filas[3][1], /^Bloqueado del \d{2}\/\d{2}\/\d{4}: /);
   assert.equal(r.tabla!.filas[0][2], 'Revisar');
   assert.match(r.texto.join(' '), /Lo más urgente: .*Seguimiento T1, Corozal pasó de 60 min/);
   assert.match(r.texto.join(' '), /Sin datos cargados todavía: Forecast\./);
@@ -180,7 +182,7 @@ test('resumen general de toda la app: una fila por módulo, lo urgente primero y
   for (const p of ['dame un resumen de solo warehouse', 'resumen de wharehouse', 'resumen de whare house', 'resumen del almacén']) {
     const w = responder(p, c);
     assert.equal(w.titulo, 'Resumen de Warehouse', p);
-    assert.deepEqual(w.tabla!.filas.map(f => f[0]), ['Seguimiento T1', 'Bajas', 'Control de estibas'], p);
+    assert.deepEqual(w.tabla!.filas.map(f => f[0]), ['Seguimiento T1', 'Bajas', 'Control de estibas', 'Productos bloqueados'], p);
     assert.deepEqual(w.detalleResumen!.grupo, 'warehouse', p);
   }
   for (const p of ['dame un resumen de solo service level', 'resumen de servcielevel', 'resumen de servicel level', 'resumen del nivel de servicio']) {
@@ -235,7 +237,7 @@ test('una palabra conocida no se lee como otra parecida («planta» no es «plat
   assert.ok(r.tabla?.filas.length);
 });
 
-// ---------- Lo que WALL-E aprende por su cuenta ----------
+// ---------- Lo que Walle aprende por su cuenta ----------
 
 /** 30 días de inventario normal (Corozal ~100 HL, Santa Marta ~200 HL, tránsitos todos los días) y un último día raro. */
 function operacion(): VistaCualquiera[] {
@@ -301,14 +303,14 @@ test('lo que aprende por su cuenta queda a su nombre en la memoria', async () =>
 });
 
 test('sabe quién es', () => {
-  assert.equal(preguntar('¿Quién eres?').texto[0], 'Hola, soy WALL-E, tu asistente más insano.');
-  assert.equal(preguntar('¿cómo te llamas?').titulo, 'Hola, soy WALL-E');
-  assert.ok(preguntar('hola').texto[0].startsWith('Hola, soy WALL-E, tu asistente más insano.'));
+  assert.equal(preguntar('¿Quién eres?').texto[0], 'Hola, soy Walle, tu asistente más insano.');
+  assert.equal(preguntar('¿cómo te llamas?').titulo, 'Hola, soy Walle');
+  assert.ok(preguntar('hola').texto[0].startsWith('Hola, soy Walle, tu asistente más insano.'));
   // Su nombre, escrito o dictado de varias formas (y el de antes) no estorba la pregunta.
   const inventario = preguntar('cuanto inventario hay en corozal').valor;
   assert.ok(inventario);
-  for (const n of ['WALL-E', 'wall e', 'Wally', 'WALL·E', 'guali', 'Sora']) {
-    assert.ok(preguntar('Hola ' + n).texto[0].startsWith('Hola, soy WALL-E'), n);
+  for (const n of ['Walle', 'WALL-E', 'wall e', 'Wally', 'WALL·E', 'guali', 'Sora']) {
+    assert.ok(preguntar('Hola ' + n).texto[0].startsWith('Hola, soy Walle'), n);
     assert.equal(preguntar(n + ', ¿cuánto inventario hay en Corozal?').valor, inventario, n);
   }
 });
@@ -316,7 +318,7 @@ test('sabe quién es', () => {
 test('navega por la app: abre módulos, respeta permisos y no confunde preguntas de datos', () => {
   const ir = (t: string, extra: Partial<Contexto> = {}) => responder(t, { ...ctx(), paginas: PAGINAS, aqui: '/inventario', ...extra });
   assert.equal(ir('abre el módulo de bajas').ir?.ruta, '/bajas');
-  assert.equal(ir('WALL-E, llévame a control de estibas por favor').ir?.ruta, '/estibas');
+  assert.equal(ir('Walle, llévame a control de estibas por favor').ir?.ruta, '/estibas');
   assert.equal(ir('ve al inicio').ir?.ruta, '/modulos');
   assert.equal(ir('abre la carga de datos').ir?.ruta, '/carga-datos');
   assert.equal(ir('abre el inventatio').ir, undefined); // ya está en Inventario
@@ -381,7 +383,7 @@ test('abre pestañas y pone filtros dentro de los módulos', () => {
   assert.equal(ir('abre bajas', '/modulos', { vistas: [] }).ir?.esperar, undefined);
 });
 
-test('las pestañas que WALL-E abre en Inventario son las del módulo', async () => {
+test('las pestañas que Walle abre en Inventario son las del módulo', async () => {
   const { HOJAS } = await import('../src/shared/hojas-inventario-definiciones.ts');
   const inventario = PAGINAS.find(p => p.ruta === '/inventario')!;
   assert.deepEqual(inventario.pestanas, ['Ocupación', ...HOJAS.map(h => h.nombre)]);
