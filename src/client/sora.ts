@@ -313,7 +313,7 @@ function avatar() {
   const a = crear('span', 'so-avatar');
   a.setAttribute('aria-hidden', 'true');
   const cara = crear('img');
-  cara.src = '/img/wall-e/cara.png';
+  cara.src = '/img/wall-e/cara.png?v=walle2';
   cara.alt = '';
   a.append(cara);
   return a;

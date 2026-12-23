@@ -5,7 +5,7 @@
 // calidad, que escriben los administradores (hoja manual «bloqueados:motivos»). Los cálculos: src/shared/bloqueados.ts.
 // Misma familia visual que Bajas (t1.css y bajas.css); tema, usuario y salida: modulos.ts.
 import { porId } from './dom';
-import { SIN_CONEXION, consultarEstados, crear, fecha, fechaLarga, formatoMomento, hl, pedirDatos, plural, porTexto } from './inventario-comun';
+import { SIN_CONEXION, consultarEstados, crear, fecha, fechaLarga, formatoMomento, pedirDatos, plural, porTexto } from './inventario-comun';
 import type { CargaInventario } from './inventario-comun';
 import {
   CONDICIONES, CONDICION_SAP, DIAS_SEGUIMIENTO, ID_MOTIVOS, MAX_MOTIVO, NOMBRE_CONDICION,
@@ -18,8 +18,8 @@ const SVG = 'http://www.w3.org/2000/svg';
 
 // ---------- Formatos ----------
 
-/** HL con un decimal; lo muy pequeño (menos de 0,05) con hasta tres, para que no salga «0,0». */
-const cantidad = (n: number) => (n > 0 && n < 0.05 ? n.toLocaleString('es-CO', { maximumFractionDigits: 3 }) : hl(n));
+/** HL sin decimales; lo que no llega a medio HL sale «<1» (para que no parezca cero). */
+const cantidad = (n: number) => (n > 0 && n < 0.5 ? '<1' : Math.round(n).toLocaleString('es-CO'));
 const conHl = (n: number) => `${cantidad(n)} HL`;
 const entero = (n: number) => Math.round(n).toLocaleString('es-CO');
 const porcentaje = (parte: number, total: number) => (total ? `${(parte / total * 100).toLocaleString('es-CO', { minimumFractionDigits: 1, maximumFractionDigits: 1 })} %` : '0 %');
@@ -112,20 +112,30 @@ interface Barra { clave: string; etiqueta: string; titulo: string; partes: Parte
  * Barras horizontales (apiladas si tienen varias partes) con la cantidad de HL al final de cada una, de mayor a menor.
  * Con "alTocar", un clic filtra la página por esa barra.
  */
-function dibujarBarras(caja: HTMLElement, barras: Barra[], alTocar?: (b: Barra) => void, textoVacio?: string) {
+function dibujarBarras(caja: HTMLElement, barras: Barra[], alTocar?: (b: Barra) => void, textoVacio?: string, conEje = false) {
   const ancho = Math.floor(caja.clientWidth);
   if (!ancho) return;
   if (!barras.length) { caja.replaceChildren(vacio(textoVacio)); return; }
   const FILA = barras.length > 14 ? 24 : 30, GROSOR = barras.length > 14 ? 14 : 18;
   const IZQ = Math.round(Math.min(ancho * 0.45, Math.max(...barras.map(b => anchoTexto(b.etiqueta, 12))) + 18));
   const DER = Math.round(Math.max(...barras.map(b => anchoTexto(conHl(b.total), 11.5))) + 14);
-  const alto = barras.length * FILA + 8;
-  const tope = Math.max(1e-9, ...barras.map(b => b.total));
+  const filas = barras.length * FILA + 8;
+  // Con eje: marcas redondas abajo (0, 5.000, 10.000…), sus guías y el título «HL».
+  const marcas = conEje ? marcasEje(Math.max(1, ...barras.map(b => b.total))) : [];
+  const tope = conEje ? marcas[marcas.length - 1] : Math.max(1e-9, ...barras.map(b => b.total));
+  const alto = filas + (conEje ? 40 : 0);
   const largo = Math.max(40, ancho - IZQ - DER);
   const hayEleccion = barras.some(b => b.elegida);
   const svg = nodo('svg', { width: ancho, height: alto, viewBox: `0 0 ${ancho} ${alto}`, class: `bj-svg${alTocar ? ' bj-filtra' : ''}`, role: 'img' });
   svg.setAttribute('aria-label', barras.map(b => `${b.titulo}: ${conHl(b.total)}`).join('. '));
-  svg.append(nodo('line', { x1: IZQ, x2: IZQ, y1: 0, y2: alto, class: 'bj-base' }));
+  for (const m of marcas) {
+    const x = IZQ + (m / tope) * largo;
+    if (m) svg.append(nodo('line', { x1: x, x2: x, y1: 0, y2: filas, class: 'bj-guia' }));
+    svg.append(nodo('text', { x, y: filas + 14, 'text-anchor': 'middle', class: 'bj-eje' }, entero(m)));
+  }
+  if (conEje) svg.append(nodo('text', { x: IZQ + largo / 2, y: filas + 33, 'text-anchor': 'middle', class: 'bq-eje-titulo' }, 'HL'));
+  svg.append(nodo('line', { x1: IZQ, x2: IZQ, y1: 0, y2: filas, class: 'bj-base' }));
+  if (conEje) svg.append(nodo('line', { x1: IZQ, x2: IZQ + largo, y1: filas, y2: filas, class: 'bj-base' }));
   barras.forEach((b, i) => {
     const y = 4 + i * FILA, centro = y + FILA / 2;
     const g = nodo('g', { class: `bj-marca${b.elegida ? ' bj-elegida' : ''}${hayEleccion && !b.elegida ? ' bj-atenuada' : ''}` });
@@ -266,16 +276,34 @@ function ponerDibujo(id: string, dibujo: () => void) {
 // ---------- Pintar ----------
 
 const tarjetas = [...document.querySelectorAll<HTMLElement>('.bq-kpi')];
-function pintarTarjetas(r: ResultadoBloqueos) {
-  const t = r.tarjetas;
+/** El cambio frente al día anterior con datos: flecha verde si sube, roja si baja, con el porcentaje. */
+function pintarCambio(el: HTMLElement, hoy: number, antes: number | null, diaAntes: number | null) {
+  el.className = 'bq-t-cambio';
+  if (antes === null || diaAntes === null) { el.textContent = 'Sin día anterior para comparar'; el.removeAttribute('title'); return; }
+  const cambio = antes ? (hoy - antes) / antes : hoy ? 1 : 0;
+  const sube = cambio >= 0;
+  el.classList.add(sube ? 'bq-sube' : 'bq-baja');
+  const flecha = nodo('svg', { viewBox: '0 0 20 20', class: 'bq-flecha', 'aria-hidden': 'true' });
+  flecha.append(nodo('circle', { cx: 10, cy: 10, r: 10, fill: sube ? '#22c55e' : '#ef4444' }), nodo('path', { d: sube ? 'M10 15V5.5M6 9.5l4-4 4 4' : 'M10 5v9.5M6 10.5l4 4 4-4', fill: 'none', stroke: '#fff', 'stroke-width': 2.4, 'stroke-linecap': 'round', 'stroke-linejoin': 'round' }));
+  const pct = `${(Math.abs(cambio) * 100).toLocaleString('es-CO', { minimumFractionDigits: 1, maximumFractionDigits: 1 })}%`;
+  el.replaceChildren(flecha, crear('b', undefined, pct), 'vs. día anterior');
+  el.title = `Frente al ${fecha(diaAntes)}: ${conHl(antes)}`;
+}
+function pintarTarjetas(r: ResultadoBloqueos, previo: ResultadoBloqueos | null) {
+  const t = r.tarjetas, p = previo?.tarjetas ?? null;
   const hay = t.total > 0;
   porId('bqKpiTotal').textContent = hay ? conHl(t.total) : '—';
-  porId('bqKpiTotalPie').textContent = hay ? `${plural(t.materiales, 'material', 'materiales')} · suma de las tres condiciones` : 'Suma de las tres condiciones';
+  pintarCambio(porId('bqKpiTotalPie'), t.total, p ? p.total : null, previo?.dia ?? null);
   for (const k of CONDICIONES) {
     const id = k.charAt(0).toUpperCase() + k.slice(1);
     porId(`bqKpi${id}`).textContent = hay ? conHl(t[k]) : '—';
-    porId(`bqKpi${id}Pie`).textContent = hay ? `${porcentaje(t[k], t.total)} del total · ${CONDICION_SAP[k]}` : CONDICION_SAP[k];
+    pintarCambio(porId(`bqKpi${id}Pie`), t[k], p ? p[k] : null, previo?.dia ?? null);
   }
+  // Insights clave: la participación de cada condición (como la dona: fecha y CD).
+  const d = r.distribucion;
+  porId('bqInsDisponible').textContent = d.total ? porcentaje(d.disponible, d.total) : '—';
+  porId('bqInsCalidad').textContent = d.total ? porcentaje(d.calidad, d.total) : '—';
+  porId('bqInsBloqueado').textContent = d.total ? porcentaje(d.bloqueado, d.total) : '—';
   for (const tarjeta of tarjetas) {
     const elegida = (tarjeta.dataset.condicion || null) === filtro.condicion;
     tarjeta.classList.toggle('bq-kpi-elegida', elegida && filtro.condicion !== null);
@@ -299,7 +327,7 @@ function pintarGraficos(r: ResultadoBloqueos) {
       clave: x.cd, etiqueta: x.cd, titulo: x.cd, total: deCondicion(x, c),
       partes: (c ? [c] : CONDICIONES).map(k => ({ valor: x[k], color: COLOR[k] })),
       filas: filasCantidades(x, c), elegida: filtro.cds.includes(x.cd),
-    })), b => alternar('cds', b.clave));
+    })), b => alternar('cds', b.clave), undefined, true);
   });
 
   // Distribución: solo fecha y CD.
@@ -436,7 +464,7 @@ function pintarDetalle() {
   const pie = tabla.createTFoot().insertRow();
   const total = crear('th', undefined, `Total · ${plural(lista.length, 'material', 'materiales')}`);
   total.colSpan = 3;
-  pie.append(total, crear('td', 'num', hl(lista.reduce((s, f) => s + f.calidad, 0))), crear('td', 'num', hl(lista.reduce((s, f) => s + f.bloqueado, 0))), crear('td'), crear('td'));
+  pie.append(total, crear('td', 'num', cantidad(lista.reduce((s, f) => s + f.calidad, 0))), crear('td', 'num', cantidad(lista.reduce((s, f) => s + f.bloqueado, 0))), crear('td'), crear('td'));
   const paginacion = crear('div', 'bj-paginas');
   const info = crear('span', undefined, `${entero(paginaDetalle * POR_PAGINA + 1)}–${entero(Math.min(lista.length, (paginaDetalle + 1) * POR_PAGINA))} de ${entero(lista.length)}`);
   const flecha = (etiqueta: string, deshabilitada: boolean, ir: () => void, trazo: string) => {
@@ -546,8 +574,12 @@ function pintarResumen(r: ResultadoBloqueos) {
 function pintar() {
   if (!filas) return;
   resultado = calcularBloqueos(filas, filtro);
+  // El día anterior con datos, para el cambio de las tarjetas.
+  const dias = opciones?.dias ?? [];
+  const i = dias.indexOf(filtro.dia);
+  const previo = i > 0 ? calcularBloqueos(filas, { ...filtro, dia: dias[i - 1] }) : null;
   pintarResumen(resultado);
-  pintarTarjetas(resultado);
+  pintarTarjetas(resultado, previo);
   pintarGraficos(resultado);
   paginaDetalle = 0;
   pintarDetalle();
