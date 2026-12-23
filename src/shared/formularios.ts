@@ -43,6 +43,14 @@ export const CDS_REGIONAL_NORTE = [
   'La Arenosa', 'Magangue', 'Monteria', 'Riohacha', 'San Andres', 'Santa Marta', 'Turbaco', 'Valledupar',
 ] as const;
 
+/** Las referencias y los destinos del Forms «ENVIO SIDER CERTIFICADOS / REGIONAL NORTE», como están allá. */
+export const REFERENCIAS_CERTIFICADAS = [
+  'Botella Flint 1000R', 'Botella Flint 250 Cc', 'Botella Marron 1000Cc', 'Botella Marron 225R', 'Botella Marron 250 Cc', 'Botella Marron 850 Ml R',
+  'Envase Costeñita 175R', 'Envase Flint 175R', 'Envase Flint 330R', 'Envase Flint 750R', 'Envase Green 320R', 'Envase Marron 330R',
+  'Envase Marron 750R', 'Envase Marron Budweiser 250Cc R', 'Envase Marron Club Col 330R', 'Estiba Cerv Madera 1280X1080X120',
+] as const;
+export const DESTINOS_CERTIFICADAS = ['Planta Barranquilla', 'Planta Palmar', 'Planta Itagüí'] as const;
+
 /** Cantidades contadas en unidades: enteras y sin negativos. */
 const UNIDADES = { tipo: 'numero', entero: true, minimo: 0 } as const;
 const EN_UNIDADES = 'Indique todas las respuestas en unidades';
@@ -91,6 +99,26 @@ export const FORMULARIOS: readonly Formulario[] = [
           { id: 'cajas_1000cc_x13', titulo: 'Cantidad de cajas plásticas 1000cc x 13', corto: '1000cc x 13', ...UNIDADES },
           { id: 'cajas_250cc_x38', titulo: 'Cantidad de cajas plásticas 250cc x 38', corto: '250cc x 38', ...UNIDADES },
           { id: 'cajas_225cc_x38', titulo: 'Cantidad de cajas plásticas 225cc x 38', corto: '225cc x 38', ...UNIDADES },
+        ],
+      },
+    ],
+  },
+  {
+    // Copia del Forms «ENVIO SIDER CERTIFICADOS / REGIONAL NORTE» (las mismas preguntas, en el mismo orden). Lo llena
+    // el módulo Estibas certificadas (src/client/certificadas.ts) y sus respuestas se suman a las del Excel del Forms.
+    id: 'estibas-certificadas',
+    titulo: 'ENVIO SIDER CERTIFICADOS / REGIONAL NORTE',
+    descripcion: 'Seguimiento al envío de envase certificado a plantas',
+    secciones: [
+      {
+        titulo: 'Envío de estibas certificadas',
+        preguntas: [
+          { id: 'cd', titulo: 'Seleccione el CD', corto: 'CD', tipo: 'lista', obligatoria: true, opciones: CDS_REGIONAL_NORTE },
+          { id: 'referencia', titulo: 'Seleccione la referencia a enviar', corto: 'Referencia', tipo: 'lista', obligatoria: true, opciones: REFERENCIAS_CERTIFICADAS },
+          { id: 'estibas', titulo: 'Indique la cantidad de estibas a enviar', corto: 'Estibas', tipo: 'numero', entero: true, minimo: 1, obligatoria: true },
+          { id: 'destino', titulo: 'Destino de envío', corto: 'Destino', tipo: 'opcion', obligatoria: true, opciones: DESTINOS_CERTIFICADAS },
+          { id: 'placa', titulo: 'Indique la placa del vehículo', corto: 'Placa', tipo: 'texto', obligatoria: true },
+          { id: 'fecha', titulo: 'Indique la fecha de envío', corto: 'Fecha de envío', tipo: 'fecha', obligatoria: true },
         ],
       },
     ],

@@ -20,10 +20,12 @@ export interface ColumnasCertificadas {
   cd: number[]; cds: string[];
   destino: number[]; destinos: string[];
   referencia: number[]; referencias: string[];
+  /** La placa del vehículo (vacía si el Excel no la trae). */
+  placa: number[]; placas: string[];
 }
 export const ESQUEMA_CERTIFICADAS = {
   filas: ['fecha', 'estibas', 'respuesta'],
-  indices: { cd: 'cds', destino: 'destinos', referencia: 'referencias' },
+  indices: { cd: 'cds', destino: 'destinos', referencia: 'referencias', placa: 'placas' },
 } as const;
 export interface Lectura<T> { columnas: T; filas: number; omitidas: { fila: number; motivo: string }[]; desde: number | null; hasta: number | null }
 
@@ -36,7 +38,7 @@ function indexador() {
 }
 
 /** Las columnas del Excel del Forms, por su encabezado (sin tildes ni mayúsculas). */
-interface Columnas { id: number; fecha: number; cd: number; destino: number; referencia: number; cantidades: { col: number; referencia: string }[]; fechaDeForms: boolean }
+interface Columnas { id: number; fecha: number; cd: number; destino: number; referencia: number; placa: number; cantidades: { col: number; referencia: string }[]; horas: number[] }
 const ES_CANTIDAD = /\bcantidad\b|\bnumero de estibas\b|\bestibas\b|\btotal de estibas\b/;
 const ES_REFERENCIA = /\breferencia\b|\btipo de envase\b|\benvase\b|\bbotella\b|\bmaterial\b|\btipo de estiba\b/;
 const NO_DATO = /^(id|hora de inicio|hora de finalizacion|correo electronico|nombre|hora de la ultima modificacion|correo|email)$/;
@@ -50,14 +52,15 @@ function columnasDe(cabecera: readonly unknown[]): Columnas | null {
   const fin = buscar(t => t === 'hora de finalizacion'), inicio = buscar(t => t === 'hora de inicio');
   const fecha = preguntaFecha >= 0 ? preguntaFecha : fin >= 0 ? fin : inicio;
   if (fecha < 0) return null;
-  const usadas = new Set([cd, destino, fecha, buscar(t => t === 'id')]);
+  const placa = buscar(t => /\bplaca\b/.test(t));
+  const usadas = new Set([cd, destino, fecha, placa, buscar(t => t === 'id')]);
   const referencia = buscar(t => ES_REFERENCIA.test(t) && !ES_CANTIDAD.test(t) && !usadas.has(h.indexOf(t)));
   // Una columna de cantidad (con su referencia en otra columna), o una por referencia («Cantidad de estibas Envase Marron 330R»).
   const cantidades = h.map((t, col) => ({ t, col }))
     .filter(x => x.t && !usadas.has(x.col) && x.col !== referencia && !NO_DATO.test(x.t) && (ES_CANTIDAD.test(x.t) || (referencia < 0 && ES_REFERENCIA.test(x.t))))
     .map(x => ({ col: x.col, referencia: nombreReferencia(cadena(cabecera[x.col])) }));
   if (!cantidades.length) return null;
-  return { id: buscar(t => t === 'id'), fecha, cd, destino, referencia: cantidades.length === 1 ? referencia : -1, cantidades, fechaDeForms: preguntaFecha < 0 };
+  return { id: buscar(t => t === 'id'), fecha, cd, destino, referencia: cantidades.length === 1 ? referencia : -1, placa, cantidades, horas: [inicio, fin].filter(i => i >= 0) };
 }
 /** «Cantidad de estibas certificadas de Envase Marron 330R» → «Envase Marron 330R»; si no queda nada, «Sin referencia». */
 function nombreReferencia(encabezado: string): string {
@@ -105,11 +108,25 @@ function diaDe(v: unknown, mesPrimero: boolean): number | null {
 export function leerCertificadas(filas: readonly (readonly unknown[])[]): Lectura<ColumnasCertificadas> {
   const col = columnasDe(filas[0] ?? []);
   if (!col) throw new Error('El archivo no tiene las columnas del Forms de estibas certificadas: el CD, el destino (planta), una fecha y la cantidad de estibas.');
-  const cds = indexador(), destinos = indexador(), referencias = indexador();
+  const cds = indexador(), destinos = indexador(), referencias = indexador(), placas = indexador();
   const c: ColumnasCertificadas = {
     tipo: 'certificadas', version: 1, fecha: [], estibas: [], respuesta: [],
-    cd: [], cds: cds.lista, destino: [], destinos: destinos.lista, referencia: [], referencias: referencias.lista,
+    cd: [], cds: cds.lista, destino: [], destinos: destinos.lista, referencia: [], referencias: referencias.lista, placa: [], placas: placas.lista,
   };
+  // El orden de las fechas escritas como texto, para todo el archivo: si alguna de la fecha trae más de 12 adelante, es
+  // día/mes; si la trae en el medio, mes/día. Si ninguna lo dice, lo dicen la hora de inicio o de finalización del Forms
+  // (que van en el mismo orden), y si tampoco, el Excel del Forms va en mes/día.
+  const ordenDe = (j: number): boolean | null => {
+    for (let i = 1; i < filas.length; i++) {
+      const m = /^(\d{1,2})[/.-](\d{1,2})[/.-]\d{4}/.exec(typeof filas[i]?.[j] === 'string' ? String(filas[i][j]).trim() : '');
+      if (m && +m[1] > 12) return false;
+      if (m && +m[2] > 12) return true;
+    }
+    return null;
+  };
+  let mesPrimero = ordenDe(col.fecha);
+  for (const j of col.horas) if (mesPrimero === null) mesPrimero = ordenDe(j);
+  mesPrimero ??= col.horas.length > 0;
   const textos: string[] = [];
   for (let i = 1; i < filas.length; i++) for (const q of col.cantidades) { const v = filas[i]?.[q.col]; if (typeof v === 'string') textos.push(v); }
   const decimal = textos.length ? separadorDecimal(textos) : ',';
@@ -119,7 +136,7 @@ export function leerCertificadas(filas: readonly (readonly unknown[])[]): Lectur
     const r = filas[i];
     if (!r || r.every(v => v === null || v === undefined || v === '')) continue;
     const cd = nombreCd(r[col.cd]), destino = nombreDestino(r[col.destino]);
-    const dia = diaDe(r[col.fecha], col.fechaDeForms);
+    const dia = diaDe(r[col.fecha], mesPrimero);
     if (!cd) { omitidas.push({ fila: i + 1, motivo: 'Sin CD' }); continue; }
     if (!destino) { omitidas.push({ fila: i + 1, motivo: 'Sin destino' }); continue; }
     if (dia === null) { omitidas.push({ fila: i + 1, motivo: 'Fecha no válida' }); continue; }
@@ -137,6 +154,7 @@ export function leerCertificadas(filas: readonly (readonly unknown[])[]): Lectur
       c.cd.push(cds.indice(cd.slice(0, 60)));
       c.destino.push(destinos.indice(destino.slice(0, 60)));
       c.referencia.push(referencias.indice(referencia.slice(0, 120)));
+      c.placa.push(placas.indice(col.placa >= 0 ? cadena(r[col.placa]).toUpperCase().replace(/\s+/g, '').slice(0, 20) : ''));
       alguna = true;
     }
     if (!alguna) { omitidas.push({ fila: i + 1, motivo: 'Sin cantidad de estibas' }); continue; }
@@ -165,9 +183,37 @@ export function validarColumnasCertificadas(datos: unknown): string | null {
 
 // ---------- Filas, opciones y cálculos ----------
 
-export interface FilaCertificada { fecha: number; cd: string; destino: string; referencia: string; estibas: number; respuesta: number }
+export interface FilaCertificada {
+  fecha: number; cd: string; destino: string; referencia: string; estibas: number;
+  /** El Id de la respuesta del Forms; las del formulario de la app van en negativo (-1, -2…) para no cruzarse. */
+  respuesta: number;
+  placa: string;
+  /** De dónde salió: el Excel del Forms o el formulario de la app (este con el id con que se guardó, para borrarlo). */
+  origen: 'forms' | 'app';
+  id?: string;
+}
 export function filasCertificadas(c: ColumnasCertificadas): FilaCertificada[] {
-  return c.fecha.map((fecha, i) => ({ fecha, cd: c.cds[c.cd[i]], destino: c.destinos[c.destino[i]], referencia: c.referencias[c.referencia[i]], estibas: c.estibas[i], respuesta: c.respuesta[i] }));
+  return c.fecha.map((fecha, i) => ({
+    fecha, cd: c.cds[c.cd[i]], destino: c.destinos[c.destino[i]], referencia: c.referencias[c.referencia[i]], estibas: c.estibas[i], respuesta: c.respuesta[i],
+    placa: c.placas?.[c.placa?.[i] ?? -1] ?? '', origen: 'forms' as const,
+  }));
+}
+
+/** Las respuestas del formulario de la app (formularios_respuestas, «estibas-certificadas») como filas del módulo. */
+export function filasDeFormulario(registros: readonly { id: string; creado_en: string; respuestas: Record<string, unknown> }[]): FilaCertificada[] {
+  const filas: FilaCertificada[] = [];
+  registros.forEach((x, i) => {
+    const r = x.respuestas;
+    const iso = typeof r.fecha === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(r.fecha) ? r.fecha : '';
+    const estibas = Number(r.estibas);
+    const cd = nombreCd(r.cd), destino = nombreDestino(r.destino);
+    if (!iso || !cd || !destino || !Number.isFinite(estibas) || estibas <= 0) return;
+    filas.push({
+      fecha: Math.round((Date.parse(`${iso}T00:00:00Z`) - EPOCA) / 86_400_000), cd, destino, referencia: cadena(r.referencia) || 'Sin referencia', estibas,
+      respuesta: -(i + 1), placa: cadena(r.placa).toUpperCase().replace(/\s+/g, ''), origen: 'app', id: x.id,
+    });
+  });
+  return filas;
 }
 
 const porTexto = new Intl.Collator('es', { numeric: true }).compare;

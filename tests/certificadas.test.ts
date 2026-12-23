@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import {
   METAS_INICIALES, calcularCertificadas, conMeta, esEncabezadoCertificadas, filasCertificadas, leerCertificadas, leerMetas,
-  opcionesCertificadas, validarColumnasCertificadas,
+  filasDeFormulario, opcionesCertificadas, validarColumnasCertificadas,
 } from '../src/shared/certificadas.ts';
 import { diaDeIso } from '../src/shared/t1.ts';
 
@@ -21,16 +21,16 @@ test('lee el Excel de respuestas del Forms: una fila por referencia o una column
     [4, '12/2/2026 9:00', '12/2/2026 9:05', 'anonymous', '', 'Galapa', 'Planta Palmar', 'Envase Marron 330R', 0],
   ]);
   assert.deepEqual(filasCertificadas(l.columnas), [
-    { fecha: d('2026-12-01'), cd: 'Turbaco', destino: 'Planta Barranquilla', referencia: 'Envase Marron 330R', estibas: 20, respuesta: 1 },
-    { fecha: d('2026-12-22'), cd: 'Monteria', destino: 'Planta Palmar', referencia: 'Botella Marron 1000Cc', estibas: 5, respuesta: 2 },
+    { fecha: d('2026-12-01'), cd: 'Turbaco', destino: 'Planta Barranquilla', referencia: 'Envase Marron 330R', estibas: 20, respuesta: 1, placa: '', origen: 'forms' },
+    { fecha: d('2026-12-22'), cd: 'Monteria', destino: 'Planta Palmar', referencia: 'Botella Marron 1000Cc', estibas: 5, respuesta: 2, placa: '', origen: 'forms' },
   ]);
   assert.deepEqual(l.omitidas, [{ fila: 4, motivo: 'Sin CD' }, { fila: 5, motivo: 'Sin cantidad de estibas' }]);
   assert.equal(validarColumnasCertificadas(l.columnas), null);
   assert.match(validarColumnasCertificadas({ ...l.columnas, estibas: [1] }) ?? '', /estibas/);
-  // Una pregunta por referencia; la fecha de la pregunta «Fecha de envío» en día/mes/año.
+  // Una pregunta por referencia; la fecha de la pregunta «Fecha de envío», en el mismo orden (mes/día) que la hora de inicio.
   const ancho = leerCertificadas([
     ['Id', 'Hora de inicio', 'Hora de finalización', 'Seleccione el CD', 'Planta destino', 'Fecha de envío', 'Cantidad de estibas Envase Marron 330R', 'Cantidad de estibas Botella Flint 250 Cc'],
-    [7, '12/22/2026 9:00', '12/22/2026 9:10', 'Galapa', 'Planta Palmar', '05/12/2026', 10, 3],
+    [7, '12/22/2026 9:00', '12/22/2026 9:10', 'Galapa', 'Planta Palmar', '12/05/2026', 10, 3],
   ]);
   assert.deepEqual(filasCertificadas(ancho.columnas).map(f => [f.fecha, f.referencia, f.estibas]), [[d('2026-12-05'), 'Envase Marron 330R', 10], [d('2026-12-05'), 'Botella Flint 250 Cc', 3]]);
   assert.throws(() => leerCertificadas([['Material', 'Cantidad']]), /columnas del Forms/);
@@ -87,6 +87,45 @@ test('las metas: las del Excel si no hay nada guardado, y se cambian por CD y pl
   assert.equal(conMeta(l, 'Galapa', 'Planta Palmar', 300), l);
   assert.equal(conMeta(l, 'Caucasia', 'Planta Barranquilla', 50).metas.Caucasia['Planta Palmar'], null);
   assert.equal(leerMetas({ metas: { Galapa: { 'Planta Palmar': -4, 'Planta Barranquilla': 'x' } } }).metas.Galapa['Planta Palmar'], null);
-  const o = opcionesCertificadas([{ fecha: 5, cd: 'Turbaco', destino: 'Planta Palmar', referencia: 'A', estibas: 1, respuesta: 1 }, { fecha: 3, cd: 'Galapa', destino: 'Planta Barranquilla', referencia: 'B', estibas: 1, respuesta: 2 }]);
+  const o = opcionesCertificadas([{ fecha: 5, cd: 'Turbaco', destino: 'Planta Palmar', referencia: 'A', estibas: 1, respuesta: 1, placa: '', origen: 'forms' as const }, { fecha: 3, cd: 'Galapa', destino: 'Planta Barranquilla', referencia: 'B', estibas: 1, respuesta: 2, placa: '', origen: 'forms' as const }]);
   assert.deepEqual([o.desde, o.hasta, o.cds, o.destinos], [3, 5, ['Galapa', 'Turbaco'], ['Planta Barranquilla', 'Planta Palmar']]);
+});
+
+test('la placa y el orden de las fechas del Excel del Forms', () => {
+  const cabecera = ['Id', 'Hora de inicio', 'Hora de finalización', 'Seleccione el CD', 'Seleccione la referencia a enviar', 'Indique la cantidad de estibas a enviar', 'Destino de envió', 'Indique la placa del vehículo', 'Indique la fecha de envio'];
+  // Sin ninguna fecha que lo diga, el Excel del Forms va en mes/día: 12/5 es el 5 de diciembre.
+  const l = leerCertificadas([cabecera, [1, '12/5/2026 8:00', '12/5/2026 8:05', 'Galapa', 'Envase Marron 330R', 12, 'Planta Palmar', ' abc 123 ', '12/5/2026']]);
+  assert.deepEqual(filasCertificadas(l.columnas).map(f => [f.fecha, f.placa, f.origen]), [[d('2026-12-05'), 'ABC123', 'forms']]);
+  // Si una fecha trae más de 12 adelante, toda la columna va en día/mes.
+  const dm = leerCertificadas([cabecera,
+    [1, '', '', 'Galapa', 'Envase Marron 330R', 12, 'Planta Palmar', 'XYZ1', '12/5/2026'],
+    [2, '', '', 'Galapa', 'Envase Marron 330R', 3, 'Planta Palmar', 'XYZ1', '23/5/2026'],
+  ]);
+  assert.deepEqual(filasCertificadas(dm.columnas).map(f => f.fecha), [d('2026-05-12'), d('2026-05-23')]);
+  // Y si la trae en el medio, mes/día.
+  const md = leerCertificadas([cabecera,
+    [1, '', '', 'Galapa', 'Envase Marron 330R', 12, 'Planta Palmar', '', '5/12/2026'],
+    [2, '', '', 'Galapa', 'Envase Marron 330R', 3, 'Planta Palmar', '', '5/23/2026'],
+  ]);
+  assert.deepEqual(filasCertificadas(md.columnas).map(f => [f.fecha, f.placa]), [[d('2026-05-12'), ''], [d('2026-05-23'), '']]);
+  assert.equal(validarColumnasCertificadas(md.columnas), null);
+  // Si la fecha no lo dice, lo dice la hora de inicio: 22/12 es día/mes, así que 05/12 es el 5 de diciembre.
+  const porHora = leerCertificadas([cabecera, [1, '22/12/2026 9:00', '22/12/2026 9:05', 'Galapa', 'Envase Marron 330R', 12, 'Planta Palmar', '', '05/12/2026']]);
+  assert.deepEqual(filasCertificadas(porHora.columnas).map(f => f.fecha), [d('2026-12-05')]);
+});
+
+test('las respuestas del formulario de la app se vuelven filas del módulo', () => {
+  const filas = filasDeFormulario([
+    { id: 'a1', creado_en: '2026-12-23T15:00:00Z', respuestas: { cd: 'Turbaco', referencia: 'Envase Marron 330R', estibas: 24, destino: 'planta palmar', placa: 'abc 123', fecha: '2026-12-23' } },
+    { id: 'a2', creado_en: '2026-12-23T15:00:00Z', respuestas: { cd: 'Galapa', referencia: 'Envase Flint 330R', estibas: 0, destino: 'Planta Palmar', placa: 'X', fecha: '2026-12-23' } },
+    { id: 'a3', creado_en: '2026-12-23T15:00:00Z', respuestas: { cd: 'Galapa', referencia: 'Envase Flint 330R', estibas: 5, destino: 'Planta Palmar', placa: 'X', fecha: '23/12/2026' } },
+    { id: 'a4', creado_en: '2026-12-23T15:00:00Z', respuestas: { cd: 'Montería', estibas: 7, destino: 'Planta Itagüí', placa: 'QWE987', fecha: '2026-12-01' } },
+  ]);
+  assert.deepEqual(filas, [
+    { fecha: d('2026-12-23'), cd: 'Turbaco', destino: 'Planta Palmar', referencia: 'Envase Marron 330R', estibas: 24, respuesta: -1, placa: 'ABC123', origen: 'app', id: 'a1' },
+    { fecha: d('2026-12-01'), cd: 'Monteria', destino: 'Planta Itagüí', referencia: 'Sin referencia', estibas: 7, respuesta: -4, placa: 'QWE987', origen: 'app', id: 'a4' },
+  ]);
+  // Se suman con las del Excel en el cuadro de primero.
+  const r = calcularCertificadas(filas, { desde: d('2026-12-01'), hasta: d('2026-12-23'), cds: [], destinos: [], referencias: [] }, METAS_INICIALES);
+  assert.deepEqual([r.tarjetas.estibas, r.tarjetas.respuestas], [31, 2]);
 });

@@ -48,3 +48,66 @@ html:not([data-tema="claro"]) .ce-cuadro td.ce-sin-meta{background:#14532d55}
 @media(max-width:520px){
   .ce-kpis{grid-template-columns:1fr}
 }
+
+/* ---------- El tablero como el Excel: por día, por referencia, por CD / por mes, destinos, cantidad por CD ---------- */
+.ce-tablero3{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:16px;align-items:stretch}
+.ce-tablero3>.t1-card{min-width:0}
+.ce-linea .ce-curva{fill:none;stroke:var(--c);stroke-width:3.5;stroke-linecap:round;stroke-linejoin:round;filter:drop-shadow(0 3px 4px color-mix(in srgb,var(--c) 35%,transparent))}
+.ce-linea .ce-punto-marca{fill:var(--t1-card);stroke:var(--c);stroke-width:2.5;opacity:0;transition:opacity .15s}
+.ce-linea .ce-punto:hover .ce-punto-marca{opacity:1}
+.ce-tcd-todo{display:grid;grid-template-columns:auto minmax(0,1fr) auto;gap:14px;align-items:center}
+.ce-tcd-lado{align-self:stretch;display:flex;align-items:center;justify-content:center;padding:10px 6px;border-radius:14px;background:#9dc3e6}
+html:not([data-tema="claro"]) .ce-tcd-lado{background:#1e3a5f}
+.ce-tcd-vertical{margin:0;writing-mode:vertical-rl;transform:rotate(180deg);color:#0f172a;font-size:12.5px;font-weight:900;letter-spacing:.04em;text-transform:uppercase;text-align:center}
+html:not([data-tema="claro"]) .ce-tcd-vertical{color:#e6effa}
+.ce-tcd-tabla{width:100%;border-collapse:separate;border-spacing:0 2px;font-size:12.5px;line-height:1.3;font-variant-numeric:tabular-nums}
+.ce-tcd-tabla th,.ce-tcd-tabla td{padding:2px 10px;border:1px solid #9dc3e6;text-align:left;color:var(--t1-texto)}
+.ce-tcd-tabla th{border-right:0;border-radius:6px 0 0 6px;background:color-mix(in srgb,#9dc3e6 45%,transparent);font-weight:700}
+.ce-tcd-tabla td{border-left:0;border-radius:0 6px 6px 0;font-weight:800}
+html:not([data-tema="claro"]) .ce-tcd-tabla th,html:not([data-tema="claro"]) .ce-tcd-tabla td{border-color:#2c4f7a}
+html:not([data-tema="claro"]) .ce-tcd-tabla th{background:#1e3a5f88}
+.ce-regional{display:flex;flex-direction:column;align-items:center;min-width:112px;border-radius:12px;overflow:hidden;box-shadow:0 6px 16px -10px #1e3a5f99}
+.ce-regional span{width:100%;padding:8px 14px;background:#9dc3e6;color:#0f172a;font-size:16px;font-weight:900;text-align:center}
+.ce-regional strong{width:100%;padding:6px 14px;border:2px solid #9dc3e6;border-top:0;border-radius:0 0 12px 12px;background:var(--t1-card);color:var(--t1-texto);font-size:20px;font-weight:900;text-align:center}
+html:not([data-tema="claro"]) .ce-regional span{background:#1e3a5f;color:#e6effa}
+html:not([data-tema="claro"]) .ce-regional strong{border-color:#1e3a5f}
+
+/* Detalle: de dónde salió cada fila y borrar lo registrado en la app */
+.ce-acciones{width:1%;white-space:nowrap}
+.ce-borrar{display:inline-grid;place-items:center;width:28px;height:28px;border:1px solid var(--t1-borde);border-radius:8px;background:transparent;color:#dc2626;cursor:pointer;vertical-align:middle}
+.ce-borrar .t1-ico{width:16px;height:16px}
+.ce-borrar:hover{background:#dc26261a;border-color:#dc2626}
+
+/* El formulario (las mismas preguntas del Forms) */
+.ce-dialogo{width:min(640px,calc(100vw - 24px));max-height:calc(100dvh - 24px);margin:auto;padding:0;border:0;border-radius:22px;background:var(--t1-card);color:var(--t1-texto);box-shadow:0 30px 80px -20px #000a}
+.ce-dialogo::backdrop{background:#0b0d12b3;backdrop-filter:blur(3px)}
+.ce-form{display:flex;flex-direction:column;max-height:calc(100dvh - 24px)}
+.ce-form-cabeza{display:flex;align-items:flex-start;gap:14px;padding:22px 22px 14px;border-bottom:4px solid var(--cc-amarillo);background:linear-gradient(135deg,#1c1f2b,#111319);color:#fff;border-radius:22px 22px 0 0}
+.ce-form-cabeza h2{margin:0;font-size:18px;font-weight:900;line-height:1.25}
+.ce-form-cabeza p{margin:4px 0 0;color:#cbd5e1;font-size:13.5px}
+.ce-form-cabeza>div{flex:1;min-width:0}
+.ce-form-ico{display:grid;place-items:center;flex:none;width:44px;height:44px;border-radius:12px;background:var(--cc-amarillo);color:#111}
+.ce-form-ico svg,.ce-form-cerrar svg{width:24px;height:24px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
+.ce-form-cerrar{display:grid;place-items:center;flex:none;width:36px;height:36px;border:1px solid #ffffff33;border-radius:10px;background:transparent;color:#fff;cursor:pointer}
+.ce-form-nota{margin:12px 22px 0;color:var(--t1-suave);font-size:12.5px}
+.ce-form-nota b,.ce-oblig{color:#dc2626}
+.ce-form-preguntas{display:flex;flex-direction:column;gap:14px;margin:0;padding:14px 22px 6px;overflow-y:auto;list-style:none}
+.ce-pregunta{padding:14px 16px;border:1px solid var(--t1-borde);border-radius:14px;background:var(--t1-card-2,transparent)}
+.ce-pregunta.ce-con-error{border-color:#dc2626;box-shadow:0 0 0 3px #dc262622}
+.ce-pregunta-titulo{display:block;margin:0 0 9px;color:var(--t1-texto);font-size:14.5px;font-weight:800}
+.ce-num{color:var(--t1-suave);font-weight:900}
+.ce-control{width:100%;height:42px;padding:0 12px;border:1px solid var(--t1-borde-campo);border-radius:10px;background:var(--t1-campo);color:var(--t1-texto);font:inherit;font-size:14px}
+.ce-control:focus{outline:none;border-color:var(--cc-amarillo);box-shadow:0 0 0 3px color-mix(in srgb,var(--cc-amarillo) 25%,transparent)}
+.ce-opciones{display:flex;flex-wrap:wrap;gap:8px}
+.ce-opcion{display:flex;align-items:center;gap:8px;padding:9px 14px;border:1px solid var(--t1-borde-campo);border-radius:999px;background:var(--t1-campo);font-size:14px;font-weight:700;cursor:pointer}
+.ce-opcion:has(input:checked){border-color:var(--cc-amarillo);background:color-mix(in srgb,var(--cc-amarillo) 18%,var(--t1-campo))}
+.ce-opcion input{accent-color:#c99700}
+.ce-pregunta-error{margin:6px 0 0;color:#dc2626;font-size:12.5px;font-weight:700}
+.ce-pregunta-error:empty{display:none}
+.ce-form-estado{margin:6px 22px 0;font-size:13px;font-weight:700;color:var(--t1-suave)}
+.ce-form-estado[data-tipo="error"]{color:#dc2626}
+.ce-form-estado:empty{display:none}
+.ce-form-pie{display:flex;justify-content:flex-end;gap:10px;padding:14px 22px 20px}
+
+@media(max-width:1280px){.ce-tablero3{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media(max-width:820px){.ce-tablero3{grid-template-columns:1fr}.ce-tcd-todo{grid-template-columns:auto minmax(0,1fr)}.ce-regional{grid-column:1 / -1;justify-self:center}}
