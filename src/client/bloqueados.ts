@@ -14,11 +14,11 @@ import { cargarZexi } from './bloqueados-zexi';
 import type { CargaInventario } from './inventario-comun';
 import {
   ALMACEN_POR_DEFECTO, CAUSAS_BLOQUEO, CONDICIONES, CONDICION_SAP, DIAS_SEGUIMIENTO, ID_MOTIVOS, MAX_MOTIVO, NOMBRE_CONDICION, SIN_MOTIVO,
-  calcularBloqueos, causasBloqueo, conMotivo, deCondicion, filasBloqueos, finesTipoAlmacen, leerMotivos, llaveMotivo, motivosUsados,
-  nombreTipoAlmacen, opcionesBloqueos, tablasVsAnterior,
+  calcularBloqueos, causaDeLista, causasBloqueo, conMotivo, deCondicion, filasBloqueos, finesTipoAlmacen, leerMotivos, motivosUsados,
+  nombreTipoAlmacen, opcionesBloqueos, tablaMotivos, tablasVsAnterior,
 } from '../shared/bloqueados';
 import type {
-  Cantidades, Condicion, DetalleBloqueo, FilaBloqueo, FilaVsAnterior, ListaMotivos, OpcionesBloqueos, ResultadoBloqueos, TablasVsAnterior,
+  Cantidades, Condicion, DetalleBloqueo, FilaBloqueo, FilaMotivos, FilaVsAnterior, ListaMotivos, OpcionesBloqueos, ResultadoBloqueos, TablasVsAnterior,
 } from '../shared/bloqueados';
 import { diaDeIso, fechaDeDia, isoDeDia } from '../shared/t1';
 
@@ -434,7 +434,7 @@ function celdaMotivo(x: DetalleBloqueo, cual: 'bloqueo' | 'calidad'): HTMLTableC
   if (cual === 'bloqueo') {
     // El motivo de bloqueo se elige de la lista (un texto de antes que no esté en ella se conserva como otra opción).
     const lista = crear('select', 'bq-motivo-campo bq-motivo-lista');
-    const deLista = CAUSAS_BLOQUEO.find(c => llaveMotivo(c) === llaveMotivo(texto));
+    const deLista = causaDeLista(texto);
     lista.append(new Option('Elige el motivo', ''), ...CAUSAS_BLOQUEO.map(c => new Option(c)), ...(texto && !deLista ? [new Option(texto)] : []));
     lista.value = texto ? deLista ?? texto : '';
     lista.setAttribute('aria-label', `Motivo de bloqueo de ${x.descripcion} en ${x.cd}`);
@@ -462,7 +462,9 @@ function pintarDetalle() {
   const lista = texto
     ? resultado.detalle.filter(f => {
       const m = motivos.motivos[f.clave];
-      return `${f.codigo} ${f.descripcion} ${f.cd} ${f.almacenes.join(' ')} ${m?.bloqueo ?? ''} ${m?.calidad ?? ''}`.toLocaleLowerCase('es').includes(texto);
+      // También por la causa de la lista (un motivo escrito antes como «Obsolesencia» sale al buscar «Obsolescencia»).
+      const causa = m?.bloqueo ? causaDeLista(m.bloqueo) ?? 'Otros' : '';
+      return `${f.codigo} ${f.descripcion} ${f.cd} ${f.almacenes.join(' ')} ${m?.bloqueo ?? ''} ${causa} ${m?.calidad ?? ''}`.toLocaleLowerCase('es').includes(texto);
     })
     : resultado.detalle;
   const conMotivos = resultado.detalle.filter(f => { const m = motivos.motivos[f.clave]; return (f.bloqueado > 0 && m?.bloqueo) || (f.calidad > 0 && m?.calidad); }).length;
@@ -596,8 +598,8 @@ function verCausa(causa: string) {
 }
 function pintarCausas() {
   if (!resultado) return;
-  const grafico = porId('bqGCau'), caja = porId('bqCausas');
-  const subGrafico = porId('bqGCauS'), subTabla = porId('bqCauS');
+  const grafico = porId('bqGCau'), caja = porId('bqMotivos');
+  const subGrafico = porId('bqGCauS'), subTabla = porId('bqMotS');
   const aviso = filtro.condicion === 'calidad' || filtro.condicion === 'disponible'
     ? `Con la condición ${CONDICION_SAP[filtro.condicion]} no se ve lo bloqueado: elige Bloqueado o todas las condiciones.`
     : !motivosListos ? 'Cargando los motivos…' : '';
@@ -620,32 +622,38 @@ function pintarCausas() {
       { nombre: 'Total', valor: `${conHl(c.hl)} · ${porcentaje(c.hl, r.total)}`, fuerte: true },
     ],
   })), b => verCausa(b.clave), 'Nada bloqueado con estos filtros.', false,
-  b => (b.clave === SIN_MOTIVO ? 'Clic para ir al detalle y escribir los motivos' : 'Clic para ver sus materiales en el detalle')));
+  b => (b.clave === SIN_MOTIVO ? 'Clic para ir al detalle y elegir los motivos' : 'Clic para ver sus materiales en el detalle')));
 
-  if (!r.causas.length) { subTabla.textContent = ''; caja.replaceChildren(vacio('Nada bloqueado con estos filtros.')); return; }
-  subTabla.textContent = `${fecha(resultado.dia)} · ${plural(r.skus, 'material', 'materiales')} por CD · ${conHl(r.total)} bloqueados${sin ? ` · ${conHl(sin.hl)} aún sin motivo` : ''}`;
-  const tabla = crear('table', 'bq-vs-tabla');
-  const cabeza = tabla.createTHead().insertRow();
-  for (const [t, num] of [['Causa de bloqueo', false], ['CD', false], ['SKU', true], ['HL bloqueados', true], ['% del total', true]] as const) cabeza.append(crear('th', num ? 'num' : undefined, t));
+  // La tabla, como la del Excel: por CD, calidad, bloqueado, total y los bloqueados de cada motivo.
+  const t = tablaMotivos(resultado.detalle, motivos);
+  if (!t.filas.length) { subTabla.textContent = ''; caja.replaceChildren(vacio('Nada en calidad ni bloqueado con estos filtros.')); return; }
+  subTabla.textContent = `${fecha(resultado.dia)} · ${plural(t.filas.length, 'CD', 'CD')} · ${conHl(t.total.bloqueado)} bloqueados${t.total.sinMotivo > 0 ? ` · ${conHl(t.total.sinMotivo)} aún sin motivo` : ''} · de más a menos bloqueado`;
+  const tabla = crear('table', 'bq-vs-tabla bq-motivos-tabla');
+  const cabeza = tabla.createTHead();
+  const grupos = cabeza.insertRow();
+  const cd = crear('th', undefined, 'CD');
+  cd.rowSpan = 2;
+  const inventario = crear('th', undefined, 'Inventario (HL)');
+  inventario.colSpan = 3;
+  const porMotivo = crear('th', 'bq-mot-grupo bq-mot-borde', 'HL bloqueados por motivo de bloqueo');
+  porMotivo.colSpan = CAUSAS_BLOQUEO.length + 1;
+  grupos.append(cd, inventario, porMotivo);
+  const columnas = cabeza.insertRow();
+  columnas.append(
+    crear('th', 'num', 'Calidad'), crear('th', 'num', 'Bloqueado'), crear('th', 'num', 'Total HL'),
+    ...CAUSAS_BLOQUEO.map((c, i) => crear('th', `num bq-mot-causa${i ? '' : ' bq-mot-borde'}`, c)), crear('th', 'num bq-mot-sin', SIN_MOTIVO),
+  );
+  const celdas = (f: FilaMotivos) => [
+    crear('td', `num ${f.calidad > 0 ? 'bq-vs-calidad' : 'bq-cero'}`, cantidad(f.calidad)),
+    crear('td', `num ${f.bloqueado > 0 ? 'bq-vs-bloqueado' : 'bq-cero'}`, cantidad(f.bloqueado)),
+    crear('td', 'num bq-vs-total', cantidad(f.total)),
+    ...f.porCausa.map((v, i) => crear('td', `num${v > 0 ? '' : ' bq-cero'}${i ? '' : ' bq-mot-borde'}`, cantidad(v))),
+    crear('td', `num bq-mot-sin${f.sinMotivo > 0 ? '' : ' bq-cero'}`, cantidad(f.sinMotivo)),
+  ];
   const cuerpo = tabla.createTBody();
-  for (const c of r.causas) {
-    const tr = cuerpo.insertRow();
-    tr.className = `bq-causa-fila${c.sinMotivo ? ' bq-causa-sin' : ''}`;
-    tr.append(
-      crear('td', 'bq-causa-nombre', c.causa), crear('td', undefined, plural(c.porCd.length, 'CD', 'CD')), crear('td', 'num', entero(c.skus)),
-      crear('td', 'num bq-vs-bloqueado', cantidad(c.hl)), crear('td', 'num', porcentaje(c.hl, r.total)),
-    );
-    for (const x of c.porCd) {
-      const fila = cuerpo.insertRow();
-      fila.className = 'bq-causa-cd';
-      fila.append(crear('td'), crear('td', 'bq-vs-codigo', x.cd), crear('td', 'num', entero(x.skus)), crear('td', 'num', cantidad(x.hl)), crear('td', 'num', porcentaje(x.hl, r.total)));
-    }
-  }
-  const pie = tabla.createTFoot().insertRow();
-  const total = crear('th', undefined, `Total · ${plural(conCausa, 'causa', 'causas')}${sin ? ' y sin motivo' : ''}`);
-  total.colSpan = 2;
-  pie.append(total, crear('td', 'num', entero(r.skus)), crear('td', 'num', cantidad(r.total)), crear('td', 'num', '100 %'));
-  const desliza = crear('div', 'bq-causas-scroll');
+  for (const f of t.filas) cuerpo.insertRow().append(crear('td', 'bq-vs-codigo', f.cd), ...celdas(f));
+  tabla.createTFoot().insertRow().append(crear('th', undefined, `Total · ${plural(t.filas.length, 'CD', 'CD')}`), ...celdas(t.total));
+  const desliza = crear('div', 'bq-motivos-scroll');
   desliza.append(tabla);
   caja.replaceChildren(desliza);
 }

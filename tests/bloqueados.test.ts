@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { ALMACEN_POR_DEFECTO, CAUSAS_BLOQUEO, DIAS_SEGUIMIENTO, SIN_MOTIVO, calcularBloqueos, causasBloqueo, nombreTipoAlmacen, tipoAlmacen, conMotivo, filasBloqueos, leerMotivos, motivosUsados, opcionesBloqueos, resumenBloqueos, tablasVsAnterior } from '../src/shared/bloqueados.ts';
+import { ALMACEN_POR_DEFECTO, CAUSAS_BLOQUEO, DIAS_SEGUIMIENTO, SIN_MOTIVO, calcularBloqueos, causaDeLista, causasBloqueo, tablaMotivos, nombreTipoAlmacen, tipoAlmacen, conMotivo, filasBloqueos, leerMotivos, motivosUsados, opcionesBloqueos, resumenBloqueos, tablasVsAnterior } from '../src/shared/bloqueados.ts';
 import type { FilaBloqueo } from '../src/shared/bloqueados.ts';
 import type { ColumnasInventario, FilaInventario } from '../src/shared/inventario.ts';
 import { diaDeIso } from '../src/shared/t1.ts';
@@ -137,7 +137,7 @@ test('tipo de almacén: solo 01 es Producto; 22 Envase, 23 Multiempaque, 99 PFN;
   assert.equal(ALMACEN_POR_DEFECTO, '01');
 });
 
-test('causas de bloqueo: HL bloqueados por motivo (sin importar tildes ni mayúsculas) y por CD; sin motivo al final', () => {
+test('causas de bloqueo: HL bloqueados por causa de la lista (otro texto cuenta en Otros) y por CD; sin motivo al final', () => {
   const det = (cd: string, codigo: string, bloqueado: number, calidad = 0) => ({ clave: `${cd}|${codigo}`, cd, codigo, descripcion: `Producto ${codigo}`, almacenes: ['1001'], calidad, bloqueado });
   const detalle = [det('Galapa', 'A', 50), det('Galapa', 'B', 5), det('Cúcuta', 'A', 20), det('Cúcuta', 'C', 30), det('Galapa', 'D', 0, 9), det('Turbaco', 'E', 100)];
   const motivos = { motivos: {
@@ -151,8 +151,8 @@ test('causas de bloqueo: HL bloqueados por motivo (sin importar tildes ni mayús
   assert.equal(r.total, 205);
   assert.equal(r.skus, 5);
   assert.deepEqual(r.causas.map(c => [c.causa, c.sinMotivo, c.hl, c.skus, c.porCd.map(x => `${x.cd}:${x.hl}:${x.skus}`)]), [
-    ['Avería', false, 70, 2, ['Galapa:50:1', 'Cúcuta:20:1']],
-    ['Vencido', false, 30, 1, ['Cúcuta:30:1']],
+    ['Averías', false, 70, 2, ['Galapa:50:1', 'Cúcuta:20:1']],
+    ['Otros', false, 30, 1, ['Cúcuta:30:1']],
     [SIN_MOTIVO, true, 105, 2, ['Turbaco:100:1', 'Galapa:5:1']],
   ]);
   assert.deepEqual(causasBloqueo([], motivos), { causas: [], total: 0, skus: 0 });
@@ -163,4 +163,24 @@ test('causas de bloqueo: un motivo escrito antes como «averias» sale con el no
   const r = causasBloqueo([det], { motivos: { 'Galapa|A': { bloqueo: 'averias', calidad: '', usuario: 'x', actualizado: '' } } });
   assert.deepEqual(r.causas.map(c => [c.causa, c.hl]), [['Averías', 7]]);
   assert.deepEqual(CAUSAS_BLOQUEO, ['Averías', 'Rentas', 'Nativa', 'Calidad', 'Otros', 'Obsolescencia']);
+});
+
+test('causa de la lista: sin importar tildes, mayúsculas ni una o dos letras («Obsolesencia»); otro texto no es de la lista', () => {
+  assert.deepEqual(['Averias', ' AVERÍAS ', 'Obsolesencia', 'obsolescencia', 'Renta', 'otro', 'nativa', 'Producto vencido', '', 'Calidá'].map(causaDeLista),
+    ['Averías', 'Averías', 'Obsolescencia', 'Obsolescencia', 'Rentas', 'Otros', 'Nativa', null, null, 'Calidad']);
+});
+
+test('tabla de motivos: por CD, calidad, bloqueado, total y los bloqueados de cada causa (como la del Excel)', () => {
+  const det = (cd: string, codigo: string, calidad: number, bloqueado: number) => ({ clave: `${cd}|${codigo}`, cd, codigo, descripcion: '', almacenes: ['4101'], calidad, bloqueado });
+  const m = (bloqueo: string) => ({ bloqueo, calidad: '', usuario: 'x', actualizado: '' });
+  const t = tablaMotivos(
+    [det('Apartadó', 'A', 200, 100), det('Apartadó', 'B', 0, 70), det('Apartadó', 'C', 0, 30), det('Apartadó', 'D', 0, 5), det('Galapa', 'A', 10, 0), det('Galapa', 'E', 0, 0)],
+    { motivos: { 'Apartadó|A': m('Averias'), 'Apartadó|B': m('Obsolesencia'), 'Apartadó|C': m('Producto vencido'), 'Galapa|A': m('Rentas') } },
+  );
+  // Columnas: Averías, Rentas, Nativa, Calidad, Otros, Obsolescencia.
+  assert.deepEqual(t.filas.map(f => [f.cd, f.calidad, f.bloqueado, f.total, f.porCausa, f.sinMotivo]), [
+    ['Apartadó', 200, 205, 405, [100, 0, 0, 0, 30, 70], 5],
+    ['Galapa', 10, 0, 10, [0, 0, 0, 0, 0, 0], 0],
+  ]);
+  assert.deepEqual([t.total.calidad, t.total.bloqueado, t.total.total, t.total.porCausa, t.total.sinMotivo], [210, 205, 415, [100, 0, 0, 0, 30, 70], 5]);
 });
