@@ -44,11 +44,11 @@ const PLANTAS = new Set(CDS_PLANTA);
 // ---------- Almacén virtual: por cómo termina el almacén ----------
 
 /**
- * Los tipos de almacén virtual, por sus dos últimos dígitos: 01 producto, 22 envase, 23 multiempaque y 99 PFN. Los que
- * terminan en 28 (los de producto de las plantas) van con Producto. Producto es lo que lleva la hoja ZEXI del Excel.
+ * Los tipos de almacén virtual, por sus dos últimos dígitos: 01 producto, 22 envase, 23 multiempaque y 99 PFN. Otro
+ * final (como los 28 de las plantas) sale aparte como «Otros (terminan en 28)».
  */
 export const TIPOS_ALMACEN: readonly { tipo: string; nombre: string; terminan: readonly string[] }[] = [
-  { tipo: '01', nombre: 'Producto', terminan: ['01', '28'] },
+  { tipo: '01', nombre: 'Producto', terminan: ['01'] },
   { tipo: '22', nombre: 'Envase', terminan: ['22'] },
   { tipo: '23', nombre: 'Multiempaque', terminan: ['23'] },
   { tipo: '99', nombre: 'PFN', terminan: ['99'] },
@@ -62,7 +62,7 @@ export function tipoAlmacen(alm: string): string {
   return TIPOS_ALMACEN.find(t => t.terminan.includes(fin))?.tipo ?? fin;
 }
 export const nombreTipoAlmacen = (tipo: string) => TIPOS_ALMACEN.find(t => t.tipo === tipo)?.nombre ?? `Otros (terminan en ${tipo})`;
-/** «terminan en 01 o 28». */
+/** «terminan en 01». */
 export const finesTipoAlmacen = (tipo: string) => `terminan en ${(TIPOS_ALMACEN.find(t => t.tipo === tipo)?.terminan ?? [tipo]).join(' o ')}`;
 
 export interface OpcionesBloqueos { dias: number[]; cds: string[]; plantas: string[]; almacenes: string[] }

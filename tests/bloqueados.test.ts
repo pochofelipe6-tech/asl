@@ -131,8 +131,8 @@ test('las tablas por CD y por SKU: calidad, bloqueado, total y el cambio frente 
   assert.deepEqual(o.porCd.map(x => [x.cd, x.total, x.antes, x.cambio]), [['Galapa', 4, 8, -0.5]]);
 });
 
-test('tipo de almacén: 01 y 28 Producto, 22 Envase, 23 Multiempaque, 99 PFN; sin almacén, Producto', () => {
-  assert.deepEqual(['4101', 'AG28', '4122', '4123', '4199', '', '1005'].map(tipoAlmacen), ['01', '01', '22', '23', '99', '01', '05']);
+test('tipo de almacén: solo 01 es Producto; 22 Envase, 23 Multiempaque, 99 PFN; 28 aparte; sin almacén, Producto', () => {
+  assert.deepEqual(['4101', 'AG28', '4122', '4123', '4199', '', '1005'].map(tipoAlmacen), ['01', '28', '22', '23', '99', '01', '05']);
   assert.deepEqual(['01', '22', '23', '99', '05'].map(nombreTipoAlmacen), ['Producto', 'Envase', 'Multiempaque', 'PFN', 'Otros (terminan en 05)']);
   assert.equal(ALMACEN_POR_DEFECTO, '01');
 });
