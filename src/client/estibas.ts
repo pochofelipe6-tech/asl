@@ -471,7 +471,7 @@ function cargar(): Promise<void> {
         campo.min = opciones.desde === null ? '' : isoDeDia(opciones.desde);
         campo.max = opciones.hasta === null ? '' : isoDeDia(opciones.hasta);
       }
-      // Lo que pidió WALL-E al abrir («abre estibas de Barranquilla a Tibasosa en noviembre»).
+      // Lo que pidió Walle al abrir («abre estibas de Barranquilla a Tibasosa en noviembre»).
       const pedido = tomarPedidoSora();
       if (pedido) {
         const opcion = (campo: HTMLSelectElement, pedidos: string[] | undefined) => elegirPedidos(pedidos, [...campo.options].filter(o => o.value), o => [o.value, o.text])[0]?.value ?? '';

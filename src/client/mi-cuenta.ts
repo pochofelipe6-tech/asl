@@ -140,6 +140,6 @@ export function activarMiCuenta(yo: { id?: string; usuario?: string; nombre: str
   const perfil = () => void abrirPerfil(() => abrir(yo, false), problema => { caja.title = problema; abrir(yo, false); });
   caja.addEventListener('click', perfil);
   caja.addEventListener('keydown', e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); perfil(); } });
-  // (No en el chat pequeño de WALL-E, que carga su propia página dentro de esta.)
+  // (No en el chat pequeño de Walle, que carga su propia página dentro de esta.)
   if (window.top === window && recordar()) { olvidar(); abrir(yo, true); }
 }

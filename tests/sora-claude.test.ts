@@ -48,7 +48,7 @@ const VISTAS: VistaCualquiera[] = [vistaInventario(INVENTARIO), vistaEstibas([do
 const memoria = (): Memoria => ({ ensenanzas: [], pendientes: [] });
 const ctx = (): Contexto => ({ vistas: VISTAS, glosario: GLOSARIO, memoria: memoria(), hoy: HOY, previa: null, paginas: PAGINAS, aqui: '/modulos' });
 
-test('WALL-E le pasa a Claude solo lo que el motor no supo y las preguntas abiertas; nunca las acciones', () => {
+test('Walle le pasa a Claude solo lo que el motor no supo y las preguntas abiertas; nunca las acciones', () => {
   const c = ctx();
   const pide = (p: string) => pideClaude(p, responder(p, c));
   for (const p of ['abre inventario', 'sube el ZEXI', 'aprende que AV03 es Montería', 'dame un resumen', '¿cuánto inventario hay en Corozal?', 'hola']) assert.equal(pide(p), false, p);
@@ -141,7 +141,7 @@ async function servidor(opciones: { conClave?: boolean; plazoMs?: number } = {})
 }
 const PEDIDO = { pregunta: '¿Por qué subió el inventario de Corozal?', hoy: 'jueves 18/12/2026', aqui: 'Inventario Regional Norte', contexto: 'MÓDULO Inventario\n- Corozal: 45 HL', local: { texto: 'Inventario Corozal 45 HL', entendida: true } };
 
-test('sin ANTHROPIC_API_KEY WALL-E responde como siempre: no llama a la API', async () => {
+test('sin ANTHROPIC_API_KEY Walle responde como siempre: no llama a la API', async () => {
   const antes = process.env.ANTHROPIC_API_KEY;
   delete process.env.ANTHROPIC_API_KEY;
   const s = await servidor();
@@ -222,7 +222,7 @@ test('cada persona tiene un tope de preguntas (cuida el gasto)', async () => {
   } finally { s.cerrar(); if (antes === undefined) delete process.env.ANTHROPIC_API_KEY; else process.env.ANTHROPIC_API_KEY = antes; }
 });
 
-test('el resumen general trae el detalle para la pantalla completa y WALL-E lo explica por su cuenta', async () => {
+test('el resumen general trae el detalle para la pantalla completa y Walle lo explica por su cuenta', async () => {
   const { explicarResumenLocal, textoResumen, estadoModulo, recomendaciones, preguntaExplicarResumen, tipoParrafo, lugares, TITULO_ANALISIS } = await import('../src/shared/sora-explicacion.ts');
   const r = responder('dame un resumen', { ...ctx(), resumenes: [{ modulo: 'Seguimiento T1', ruta: '/t1', claves: ['t1'], lineas: [] }] });
   assert.ok(r.resumen && r.detalleResumen, 'el resumen trae su detalle');
@@ -302,7 +302,7 @@ test('el resumen general trae el detalle para la pantalla completa y WALL-E lo e
 test('nunca sale quién enseñó: ni en el borrador del motor ni en la conversación', async () => {
   const { sinAutoria } = await import('../src/shared/sora-claude.ts');
   assert.equal(sinAutoria('AV03 es Montería. Me lo enseñó Ana M. Gómez el 01/12/2026.'), 'AV03 es Montería.');
-  assert.equal(sinAutoria('Quiebre: sin inventario. (Me lo enseñó WALL-E (aprendió por su cuenta) el 3/12/2026.)'), 'Quiebre: sin inventario.');
+  assert.equal(sinAutoria('Quiebre: sin inventario. (Me lo enseñó Walle (aprendió por su cuenta) el 3/12/2026.)'), 'Quiebre: sin inventario.');
   const m: Memoria = { pendientes: [], ensenanzas: [{ id: '1', tipo: 'dato', tema: 'quiebre', texto: 'Quiebre es cuando el SKU queda sin inventario en piso', usuario: 'Ana María Gómez', fecha: '2026-12-01T10:00:00.000Z' }] };
   const r = responder('explícame el quiebre', { ...ctx(), memoria: m });
   assert.ok(r.texto.join(' ').includes('Ana María Gómez'), 'la página sí lo muestra');

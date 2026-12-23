@@ -1,10 +1,12 @@
-// WALL-E: el asistente de la operación. Hecha desde cero, sin servicios de afuera: entiende preguntas en español sobre los
+// Walle: el asistente de la operación. Hecha desde cero, sin servicios de afuera: entiende preguntas en español sobre los
 // datos de la app (Inventario, Estibas, Bajas, WIP, OFE…), las calcula con las mismas fórmulas de cada módulo y responde
 // con la cifra exacta, la fecha y de dónde sale. Aprende por su cuenta el vocabulario de los datos (CD, SKU, categorías, plantas,
 // motivos…) y lo que le enseñan los usuarios (datos, sinónimos y respuestas), que se guarda en el servidor.
 // Cada módulo se describe como una «vista» (src/shared/sora-modulos.ts); aquí está el motor, que no depende del navegador.
 import { MESES, diaDeIso, fechaDeDia, isoDeDia } from './t1.ts';
 import { semanaDeDia } from './inventario.ts';
+import type { FilaInventario } from './inventario.ts';
+import { resumenBloqueos } from './bloqueados.ts';
 import { tiposNombrados } from './sora-archivos.ts';
 import { NOMBRE_GRUPO, grupoDeRuta, grupoPedido, ordenDeRuta } from './sora-explicacion.ts';
 import type { DetalleResumen, GrupoModulo } from './sora-explicacion.ts';
@@ -17,7 +19,7 @@ export function normalizar(texto: string): string {
     .replace(/\bd\s*\+\s*1\b/g, 'd1')
     .replace(/(\d)\s*[-.]\s*(\d)/g, '$1/$2')
     .replace(/%/g, ' porciento ')
-    // Su nombre, escrito o dictado: «WALL-E», «wall e», «Wally», «Guali»…
+    // Su nombre, escrito o dictado: «Walle», «wall e», «Wally», «Guali»…
     .replace(/\b(?:wall[^a-z0-9]*e|wally|wallie|wali|guali|uoli)\b/g, 'walle')
     .replace(/[^a-z0-9/ñ]+/g, ' ')
     .replace(/\s+/g, ' ')
@@ -214,7 +216,7 @@ export interface Dimension<T> {
 /** Una línea del seguimiento. «principal»: va también en el resumen general (además de las alertas). */
 export interface Linea { texto: string; nivel?: 'alerta' | 'bien' | 'info'; principal?: boolean }
 /**
- * Lo que se sabe de un módulo cuyos datos WALL-E no estudia completos (T1, IF, Forecast, Preventas…): sus líneas para el
+ * Lo que se sabe de un módulo cuyos datos Walle no estudia completos (T1, IF, Forecast, Preventas…): sus líneas para el
  * resumen general, armadas en el navegador con lo liviano de cada módulo. Sin líneas: el módulo aún no tiene datos.
  */
 export interface ResumenModulo { modulo: string; ruta: string; claves: string[]; lineas: Linea[] }
@@ -240,15 +242,15 @@ export interface Vista<T> {
   estados?: EstadoVista[];
   materialesEnEstado?: (filasDelDia: readonly T[], dia: number, filtraCd: boolean) => MaterialEstado[];
   columnasEstado?: { titulo: string; formato: Formato }[];
-  /** Lo que WALL-E ve por su cuenta en el seguimiento diario. */
+  /** Lo que Walle ve por su cuenta en el seguimiento diario. */
   seguimiento?: () => Linea[];
-  /** Medidas que WALL-E estudia por su cuenta día a día (por CD y en total) para aprender qué es lo normal. */
+  /** Medidas que Walle estudia por su cuenta día a día (por CD y en total) para aprender qué es lo normal. */
   vigilar?: string[];
 }
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 export type VistaCualquiera = Vista<any>;
 
-// ---------- Lo que WALL-E aprende por su cuenta (lo calcula src/shared/sora-autoestudio.ts) ----------
+// ---------- Lo que Walle aprende por su cuenta (lo calcula src/shared/sora-autoestudio.ts) ----------
 
 /** Lo normal de una medida en un CD (o en total), aprendido de su serie diaria. */
 export interface Patron {
@@ -790,7 +792,7 @@ export interface Respuesta {
   tabla?: Tabla;
   enlace?: { texto: string; ruta: string };
   sugerencias?: string[];
-  /** Lo que la página debe guardar en la memoria de WALL-E. */
+  /** Lo que la página debe guardar en la memoria de Walle. */
   ensenanza?: Omit<Ensenanza, 'id' | 'usuario' | 'fecha'>;
   /** Ir a otra página de la app («abre inventario»). */
   ir?: { ruta: string; nombre: string; esperar?: boolean };
@@ -837,7 +839,7 @@ function redactarDato(c: Consulta, r: Resultado, estudio?: Aprendizaje | null): 
   const ctx = contexto(c);
   const titulo = [m.nombre, ...ctx, textoPeriodo(r)].filter(Boolean).join(' · ');
   const texto: string[] = [...r.notas];
-  // Lo normal de esa cifra (de un día), según lo que WALL-E aprendió por su cuenta.
+  // Lo normal de esa cifra (de un día), según lo que Walle aprendió por su cuenta.
   const unDia = r.desde !== null && r.desde === r.hasta;
   const ambito = ambitoDe(c);
   const patron = unDia && ambito !== undefined && !r.grupos && r.valor !== null ? patronDe(estudio, v.id, m.clave, ambito) : null;
@@ -860,7 +862,7 @@ function redactarDato(c: Consulta, r: Resultado, estudio?: Aprendizaje | null): 
     return { titulo: `${titulo} · por ${enMinuscula(nombreDim)}`, valor: `${g[0].etiqueta}: ${corto(g[0].valor, m.formato)}`, texto, enlace: { texto: `Abrir ${v.nombre}`, ruta: v.ruta }, consulta: c, desconocidas };
   }
   const conDia = g.some(x => x.dia !== undefined && x.dia !== r.hasta);
-  // Por CD en un día: al lado de cada uno, si está dentro de lo normal que WALL-E aprendió.
+  // Por CD en un día: al lado de cada uno, si está dentro de lo normal que Walle aprendió.
   const normales = unDia && c.agrupar === 'cd' && !c.filtros.some(f => f.dim !== 'cd')
     ? g.map(x => { const p = patronDe(estudio, v.id, m.clave, x.etiqueta); return p && p.dias >= 10 && x.valor !== null ? COMO[comparar(p, x.valor)] : ''; })
     : null;
@@ -986,7 +988,7 @@ export interface Contexto {
   memoria: Memoria;
   hoy: number;
   previa: Consulta | null;
-  /** Lo que WALL-E aprendió por su cuenta de los datos (src/shared/sora-autoestudio.ts). */
+  /** Lo que Walle aprendió por su cuenta de los datos (src/shared/sora-autoestudio.ts). */
   estudio?: Aprendizaje | null;
   /** Las páginas de la app a las que puede llevar, si el usuario es administrador y en qué página está. */
   paginas?: readonly Pagina[];
@@ -995,10 +997,10 @@ export interface Contexto {
   /** Los demás módulos de la app, para el resumen general (ResumenModulo). */
   resumenes?: readonly ResumenModulo[];
 }
-/** Una página de la app a la que WALL-E puede llevar («abre inventario», «llévame a bajas»). */
+/** Una página de la app a la que Walle puede llevar («abre inventario», «llévame a bajas»). */
 export interface Pagina {
   nombre: string; ruta: string; claves: string[]; soloAdmin?: boolean;
-  /** Pestañas que WALL-E puede abrir adentro («abre la pestaña Seg Día»). */
+  /** Pestañas que Walle puede abrir adentro («abre la pestaña Seg Día»). */
   pestanas?: string[];
   /** Filtros que la página pone al abrir (dimensiones de su vista: cd, gerencia, motivo…) y si se le puede pedir fechas. */
   filtros?: string[];
@@ -1282,7 +1284,7 @@ function seguimiento(ctx: Contexto, soloVista: VistaCualquiera | null): Respuest
 const estadoLineas = (l: readonly Linea[]) => (l.some(x => x.nivel === 'alerta') ? 'Revisar' : l.some(x => x.nivel === 'bien') ? 'Bien' : '');
 const sinPunto = (t: string) => t.replace(/[.\s]+$/, '');
 
-/** El seguimiento de un módulo que WALL-E no estudia completo (ResumenModulo), con todas sus líneas. */
+/** El seguimiento de un módulo que Walle no estudia completo (ResumenModulo), con todas sus líneas. */
 function resumenDeModulo(r: ResumenModulo): Respuesta {
   if (!r.lineas.length) return { titulo: r.modulo, texto: [`${r.modulo} todavía no tiene datos cargados.`], enlace: { texto: `Abrir ${r.modulo}`, ruta: r.ruta } };
   return {
@@ -1293,7 +1295,7 @@ function resumenDeModulo(r: ResumenModulo): Respuesta {
 
 /**
  * Resumen general de toda la app: una fila por módulo con lo principal de sus últimos datos y lo que hay que revisar
- * (las alertas del seguimiento de cada módulo y lo que WALL-E notó fuera de lo normal), y primero lo más urgente.
+ * (las alertas del seguimiento de cada módulo y lo que Walle notó fuera de lo normal), y primero lo más urgente.
  */
 /**
  * grande: trae además el detalle para abrir el resumen en grande (src/client/walle-resumen.ts). grupo: solo los módulos de
@@ -1310,6 +1312,13 @@ function resumenGeneral(ctx: Contexto, grande = true, grupo: GrupoModulo | null 
     // Lo que notó sola fuera de lo normal en ese módulo (lo más importante).
     const raro = (ctx.estudio?.hallazgos ?? []).find(h => h.vista === v.id && h.nivel === 'alerta' && h.tipo !== 'tendencia');
     modulos.push({ modulo: v.nombre, ruta: v.ruta, lineas: raro ? [...lineas, { texto: raro.texto, nivel: 'alerta' }] : lineas });
+  }
+  // Productos bloqueados (Warehouse) sale del mismo inventario que ya estudia Walle.
+  const inventario = ctx.vistas.find(v => v.id === 'inventario');
+  if (inventario && delGrupo('/bloqueados')) {
+    let lineas: Linea[] = [];
+    try { lineas = resumenBloqueos(inventario.filas as readonly FilaInventario[]); } catch { /* Igual que los demás módulos. */ }
+    if (lineas.length) modulos.push({ modulo: 'Productos bloqueados', ruta: '/bloqueados', lineas });
   }
   const sinDatos: string[] = [], rutasSinDatos: string[] = [];
   for (const r of ctx.resumenes ?? []) {
@@ -1342,7 +1351,7 @@ function resumenGeneral(ctx: Contexto, grande = true, grupo: GrupoModulo | null 
 }
 
 const ESTADO_HALLAZGO = { alerta: 'Revisar', bien: 'Bien', info: '' } as const;
-/** Lo que WALL-E aprendió por su cuenta estudiando los datos (soloRaro: solo lo que está fuera de lo normal). */
+/** Lo que Walle aprendió por su cuenta estudiando los datos (soloRaro: solo lo que está fuera de lo normal). */
 function aprendido(ctx: Contexto, soloVista: VistaCualquiera | null, soloRaro: boolean): Respuesta {
   const a = ctx.estudio;
   if (!a) return { titulo: 'Sigo estudiando', texto: ['Todavía no termino de estudiar los datos. Pregúntame en un momento.'] };
@@ -1360,7 +1369,7 @@ function aprendido(ctx: Contexto, soloVista: VistaCualquiera | null, soloRaro: b
   };
 }
 
-/** «¿Es normal?»: la cifra frente a lo que WALL-E aprendió que es normal. */
+/** «¿Es normal?»: la cifra frente a lo que Walle aprendió que es normal. */
 function esNormal(c: Consulta, ctx: Contexto): Respuesta {
   const v = c.vista, m = c.medida;
   if (!ctx.estudio) return { titulo: 'Sigo estudiando', texto: ['Todavía no termino de estudiar los datos. Pregúntame en un momento.'], consulta: c };
@@ -1435,9 +1444,9 @@ function tendencia(c: Consulta, ctx: Contexto): Respuesta {
 function quienSoy(ctx: Contexto): Respuesta {
   const modulos = ctx.vistas.map(v => v.nombre).join(', ');
   return {
-    titulo: 'Hola, soy WALL-E',
+    titulo: 'Hola, soy Walle',
     texto: [
-      'Hola, soy WALL-E, tu asistente más insano.',
+      'Hola, soy Walle, tu asistente más insano.',
       `Me sé la operación de memoria: estudio por mi cuenta los datos de la app${modulos ? ` (${modulos})` : ''} día por día y CD por CD, sé qué es lo normal y te aviso lo que se sale. Pregúntame lo que quieras, escribiendo o por voz.`,
     ],
     sugerencias: ['¿Cómo vamos?', '¿Algo raro?', '¿Qué aprendiste?'],
@@ -1447,7 +1456,7 @@ function quienSoy(ctx: Contexto): Respuesta {
 function ayuda(ctx: Contexto): Respuesta {
   const modulos = ctx.vistas.map(v => v.nombre).join(', ');
   return {
-    titulo: 'Soy WALL-E',
+    titulo: 'Soy Walle',
     texto: [
       `Respondo con los datos que ya están en la app (${modulos || 'aún los estoy estudiando'}), con las mismas fórmulas de cada módulo. Siempre te digo el día y de dónde sale la cifra.`,
       'Pregúntame por un dato (inventario, piso, tránsitos, FRC, TMS, DC, ocupación, SKU en quiebre, estibas, bajas, usabilidad WIP, OFE…) de un CD, SKU, categoría o planta, de un día, una semana o un mes. También «por CD», «por día», «top 5» o «el más bajo».',
@@ -1486,7 +1495,7 @@ function buscarConocimiento(pregunta: string, ctx: Contexto, tema: string | null
   return { titulo: glosario[0]?.terminos[0] ?? tema.charAt(0).toUpperCase() + tema.slice(1), texto, enlace: ruta ? { texto: 'Ver en la app', ruta } : undefined };
 }
 
-/** La respuesta de WALL-E a un mensaje. */
+/** La respuesta de Walle a un mensaje. */
 export function responder(mensaje: string, ctx: Contexto): Respuesta {
   const original = mensaje.trim();
   if (!original) return { texto: ['Escríbeme una pregunta.'] };
@@ -1502,7 +1511,7 @@ export function responder(mensaje: string, ctx: Contexto): Respuesta {
   }
   const n = aplicarSinonimos(normalizar(original), ctx.memoria.ensenanzas);
   const corta = palabras(n).length <= 6;
-  if (/^(hola|buenas|buenos dias|buenas tardes|buenas noches|hey|ola|hi|que mas|quiubo)( walle| sora)?$/.test(n)) return { titulo: 'Hola', texto: ['Hola, soy WALL-E, tu asistente más insano. Pregúntame lo que quieras de la operación, escribiendo o por voz.'], sugerencias: EJEMPLOS.slice(0, 4) };
+  if (/^(hola|buenas|buenos dias|buenas tardes|buenas noches|hey|ola|hi|que mas|quiubo)( walle| sora)?$/.test(n)) return { titulo: 'Hola', texto: ['Hola, soy Walle, tu asistente más insano. Pregúntame lo que quieras de la operación, escribiendo o por voz.'], sugerencias: EJEMPLOS.slice(0, 4) };
   // Subir archivos de Descargas.
   const sube = subirDeDescargas(n, ctx);
   if (sube) return sube;
@@ -1585,7 +1594,7 @@ export function aprenderDeReformulacion(antes: { pregunta: string; desconocidas:
   const tema = desc.join(' '), texto = nuevas.map(({ x }) => x).join(' ');
   if (tema === texto) return null;
   // Prueba: con el sinónimo nuevo, ¿la pregunta de antes queda entendida?
-  const prueba: Ensenanza = { id: 'prueba', tipo: 'sinonimo', tema, texto, usuario: 'WALL-E', fecha: '' };
+  const prueba: Ensenanza = { id: 'prueba', tipo: 'sinonimo', tema, texto, usuario: 'Walle', fecha: '' };
   const otra = responder(antes.pregunta, { ...ctx, previa: null, memoria: { ...ctx.memoria, ensenanzas: [prueba, ...ctx.memoria.ensenanzas] } });
   return otra.noEntendida || otra.desconocidas?.length || !otra.consulta ? null : { tema, texto };
 }

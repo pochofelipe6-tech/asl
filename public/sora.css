@@ -1,4 +1,4 @@
-/* WALL-E (/wall-e): la conversación y el panel de lo que sabe. Usa las piezas de Seguimiento T1 (t1.css: encabezado,
+/* Walle (/wall-e): la conversación y el panel de lo que sabe. Usa las piezas de Seguimiento T1 (t1.css: encabezado,
    tarjetas, tablas, botones y el tema claro/oscuro con las variables --t1-*). */
 .so-app .pv-hero p{max-width:680px;margin-top:8px}
 .so-cuerpo{display:grid;grid-template-columns:minmax(0,1fr) 340px;gap:16px;align-items:start}
@@ -11,9 +11,9 @@
 .so-msg{display:flex;gap:10px;align-items:flex-start;max-width:100%;animation:so-entra .28s ease both}
 .so-yo{justify-content:flex-end}
 .so-yo .so-burbuja{max-width:min(78%,560px);background:var(--cc-amarillo);color:#111;border-color:transparent;border-bottom-right-radius:6px;font-weight:600}
-.so-avatar{display:grid;place-items:center;flex:none;width:34px;height:34px;border-radius:50%;overflow:hidden;background:radial-gradient(circle at 50% 30%,#7a5410,#1b1408 70%);box-shadow:0 0 0 3px #ffb02026}
+.so-avatar{display:grid;place-items:center;flex:none;width:34px;height:34px;border-radius:50%;overflow:hidden;background:radial-gradient(circle at 50% 30%,#343947,#0f1117 70%);box-shadow:0 0 0 3px #ffb02026}
 .so-avatar img{width:100%;height:100%;object-fit:cover}
-.so-cara-grande{display:grid;place-items:center;flex:none;width:44px;height:44px;border-radius:50%;overflow:hidden;background:radial-gradient(circle at 50% 30%,#7a5410,#1b1408 70%);box-shadow:0 0 0 4px #ffb0201f,0 8px 18px -8px #ffb020aa}
+.so-cara-grande{display:grid;place-items:center;flex:none;width:44px;height:44px;border-radius:50%;overflow:hidden;background:radial-gradient(circle at 50% 30%,#343947,#0f1117 70%);box-shadow:0 0 0 4px #ffb0201f,0 8px 18px -8px #ffb020aa}
 .so-cara-grande img{width:100%;height:100%;object-fit:cover}
 .so-burbuja{min-width:0;max-width:calc(100% - 44px);padding:12px 14px;border:1px solid var(--t1-borde);border-radius:16px;border-top-left-radius:6px;background:var(--t1-card-2);color:var(--t1-texto);font-size:14px;line-height:1.5}
 .so-burbuja p{margin:0}

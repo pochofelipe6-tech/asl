@@ -90,10 +90,10 @@ async function mostrarPanelUsuarios() {
 }
 void cargarUsuario();
 
-/** WALL-E en toda la app: un botón flotante abre el asistente (menos en su propia página). */
+/** Walle en toda la app: un botón flotante abre el asistente (menos en su propia página). */
 function ponerSora() {
   if (location.pathname === '/wall-e' || document.querySelector('.sora-lanzador')) return;
-  // El personaje de WALL-E (sin fondo) flota en la esquina. Al tocarlo abre la conversación en un chat pequeño, en la misma
+  // El personaje de Walle (sin fondo) flota en la esquina. Al tocarlo abre la conversación en un chat pequeño, en la misma
   // página (la página /wall-e en modo burbuja, dentro de un marco); se carga la primera vez que se abre.
   const estilo = document.createElement('style');
   estilo.textContent = `.sora-lanzador{position:fixed;right:14px;bottom:10px;z-index:60;display:block;line-height:0;text-decoration:none;filter:drop-shadow(0 8px 14px #000a) drop-shadow(0 0 10px #ffb02059);transition:transform .18s ease,filter .18s ease}
@@ -117,7 +117,7 @@ function ponerSora() {
 .sora-panel-boton svg{width:18px;height:18px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
 .sora-panel iframe{flex:1;width:100%;min-height:0;border:0;background:#111214}
 .sora-lanzador.sin-imagen img{display:none}
-.sora-lanzador.sin-imagen::after{content:"WALL·E";display:grid;place-items:center;width:64px;height:64px;border-radius:50%;background:radial-gradient(circle at 50% 30%,#7a5410,#1b1408 70%);color:#fff;font:800 15px/1 system-ui,sans-serif;box-shadow:0 0 0 3px #ffb02059}
+.sora-lanzador.sin-imagen::after{content:"Walle";display:grid;place-items:center;width:64px;height:64px;border-radius:50%;background:radial-gradient(circle at 50% 30%,#343947,#0f1117 70%);color:#fff;font:800 15px/1 system-ui,sans-serif;box-shadow:0 0 0 3px #ffb02059}
 @keyframes sora-flota{0%,100%{transform:translateY(0)}50%{transform:translateY(-4px)}}
 @media print{.sora-lanzador,.sora-panel{display:none}}
 @media (max-width:560px){.sora-lanzador img{height:74px}.sora-globo{display:none}.sora-panel{right:8px;bottom:92px;width:calc(100vw - 16px);height:calc(100vh - 104px)}}
@@ -125,8 +125,8 @@ function ponerSora() {
   const enlace = document.createElement('a');
   enlace.className = 'sora-lanzador';
   enlace.href = '/wall-e';
-  enlace.title = 'Pregúntale a WALL-E, el asistente de la operación';
-  enlace.setAttribute('aria-label', 'Abrir el chat con WALL-E, el asistente de la operación');
+  enlace.title = 'Pregúntale a Walle, el asistente de la operación';
+  enlace.setAttribute('aria-label', 'Abrir el chat con Walle, el asistente de la operación');
   enlace.setAttribute('aria-expanded', 'false');
   enlace.setAttribute('aria-controls', 'soraPanel');
   const imagen = document.createElement('img');
@@ -136,7 +136,7 @@ function ponerSora() {
   imagen.addEventListener('error', () => enlace.classList.add('sin-imagen'));
   const globo = document.createElement('span');
   globo.className = 'sora-globo';
-  globo.textContent = 'Pregúntale a WALL-E';
+  globo.textContent = 'Pregúntale a Walle';
   enlace.append(globo, imagen);
 
   const panel = document.createElement('section');
@@ -144,18 +144,18 @@ function ponerSora() {
   panel.id = 'soraPanel';
   panel.hidden = true;
   panel.setAttribute('role', 'dialog');
-  panel.setAttribute('aria-label', 'Chat con WALL-E');
-  panel.innerHTML = '<header class="sora-panel-cabeza"><img src="/img/wall-e/cara.png" alt=""><span><strong>WALL-E</strong><small>Asistente de la operación</small></span>'
-    + '<a class="sora-panel-boton" href="/wall-e" title="Abrir en pantalla completa" aria-label="Abrir WALL-E en pantalla completa"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M14 4h6v6M10 20H4v-6M20 4l-7 7M4 20l7-7"/></svg></a>'
-    + '<button class="sora-panel-boton" type="button" title="Cerrar" aria-label="Cerrar el chat con WALL-E"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"/></svg></button></header>';
+  panel.setAttribute('aria-label', 'Chat con Walle');
+  panel.innerHTML = '<header class="sora-panel-cabeza"><img src="/img/wall-e/cara.png" alt=""><span><strong>Walle</strong><small>Asistente de la operación</small></span>'
+    + '<a class="sora-panel-boton" href="/wall-e" title="Abrir en pantalla completa" aria-label="Abrir Walle en pantalla completa"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M14 4h6v6M10 20H4v-6M20 4l-7 7M4 20l7-7"/></svg></a>'
+    + '<button class="sora-panel-boton" type="button" title="Cerrar" aria-label="Cerrar el chat con Walle"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"/></svg></button></header>';
   let marco: HTMLIFrameElement | null = null;
-  // Si WALL-E trajo al usuario a esta página (o dejó el chat abierto), el chat sigue abierto aquí.
+  // Si Walle trajo al usuario a esta página (o dejó el chat abierto), el chat sigue abierto aquí.
   const recordar = (estado: string) => { try { sessionStorage.setItem('sora-chat', estado); } catch { /* Sin almacenamiento. */ } };
   const abrir = () => {
     if (!marco) {
       marco = document.createElement('iframe');
       marco.src = '/wall-e?burbuja=1';
-      marco.title = 'Conversación con WALL-E';
+      marco.title = 'Conversación con Walle';
       // Para hablarle por voz desde el chat.
       marco.allow = 'microphone';
       panel.append(marco);

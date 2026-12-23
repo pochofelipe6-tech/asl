@@ -1,8 +1,8 @@
-// El resumen en grande: lo abre WALL-E (src/client/sora.ts) cuando le piden el resumen de la operación, de Warehouse o de
-// Service Level. Es una ventana centrada sobre la página (si WALL-E está en el chat flotante, va en la página de afuera,
+// El resumen en grande: lo abre Walle (src/client/sora.ts) cuando le piden el resumen de la operación, de Warehouse o de
+// Service Level. Es una ventana centrada sobre la página (si Walle está en el chat flotante, va en la página de afuera,
 // mismo origen), oscura y con el amarillo de la app. Arriba van las cifras de cómo va todo; después, grupo por grupo
-// (primero Warehouse y después Service Level, como el menú), los indicadores clave de cada módulo y lo que WALL-E
-// recomienda; al final, la explicación completa de WALL-E, una tarjeta por módulo con todo lo que muestra, qué significa y sus
+// (primero Warehouse y después Service Level, como el menú), los indicadores clave de cada módulo y lo que Walle
+// recomienda; al final, la explicación completa de Walle, una tarjeta por módulo con todo lo que muestra, qué significa y sus
 // consejos (y el análisis de Claude cuando hay clave de la API). Todo el texto se pinta con textContent; los íconos son
 // trazos fijos de este archivo.
 import {
@@ -188,6 +188,8 @@ const ICONO_GRUPO: Record<GrupoModulo, string> = {
 const MODULO: Record<string, { trazo: string; color: string }> = {
   '/inventario': { trazo: '<path d="M12 21s-7-6.2-7-11.5a7 7 0 0 1 14 0C19 14.8 12 21 12 21z"/><circle cx="12" cy="9.5" r="2.6"/>', color: '#ffd100' },
   '/estibas': { trazo: '<rect x="3" y="13" width="8" height="7" rx="1"/><rect x="13" y="13" width="8" height="7" rx="1"/><rect x="8" y="4" width="8" height="7" rx="1"/>', color: '#f3f4f6' },
+  '/estibas-certificadas': { trazo: '<path d="M3 16h18M3 20h18M5 16v4M12 16v4M19 16v4"/><rect x="6" y="5" width="12" height="8" rx="1.5"/><path d="m9.5 9 1.8 1.8L15 7.2"/>', color: '#22c55e' },
+  '/bloqueados': { trazo: '<rect x="5" y="10.5" width="14" height="10" rx="2"/><path d="M8.5 10.5V7.5a3.5 3.5 0 0 1 7 0v3"/>', color: '#ef4444' },
   '/bajas': { trazo: '<circle cx="12" cy="12" r="9"/><path d="M12 7v10M7.5 12.5 12 17l4.5-4.5"/>', color: '#ff9f1a' },
   '/wip': { trazo: '<rect x="5" y="4" width="14" height="17" rx="2"/><path d="M9 4V2.8h6V4M9 13l2 2 4-4"/>', color: '#b06bff' },
   '/ofe': { trazo: '<path d="M4 17a8 8 0 1 1 16 0"/><path d="m12 17 4-5"/><circle cx="12" cy="17" r="1.3"/>', color: '#22d3ee' },
@@ -205,7 +207,7 @@ const deModulo = (ruta: string) => MODULO[ruta.split(/[?#]/)[0]] ?? MODULO_OTRO;
 /** El adorno del fondo de cada tarjeta: barras y una línea que sube. */
 const DECO = '<g fill="currentColor"><rect x="20" y="70" width="16" height="50" rx="3"/><rect x="46" y="58" width="16" height="62" rx="3"/><rect x="72" y="76" width="16" height="44" rx="3"/><rect x="98" y="44" width="16" height="76" rx="3"/><rect x="124" y="30" width="16" height="90" rx="3"/><rect x="150" y="14" width="16" height="106" rx="3"/></g><path d="M10 62 54 40l26 14 48-30 40-14" fill="none" stroke="currentColor" stroke-width="4" stroke-linecap="round" stroke-linejoin="round"/>';
 
-/** Abre la ventana del resumen en "doc" (la página de afuera si WALL-E está en el chat flotante). Solo hay una a la vez. */
+/** Abre la ventana del resumen en "doc" (la página de afuera si Walle está en el chat flotante). Solo hay una a la vez. */
 export function abrirResumen(doc: Document, datos: DatosResumen, al: { escuchar: (texto: string) => void; callar: () => void }): VentanaResumen {
   const estilo = doc.getElementById('wrEstilo') ?? doc.head.appendChild(Object.assign(doc.createElement('style'), { id: 'wrEstilo' }));
   estilo.textContent = ESTILO;
@@ -265,7 +267,7 @@ export function abrirResumen(doc: Document, datos: DatosResumen, al: { escuchar:
   const grupos = gruposDe(d);
   const cuantos = (n: number, uno: string, varios: string) => (n === 1 ? uno : varios.replace('#', String(n)));
 
-  // Encabezado: WALL-E, el título, la fecha, la foto del camión y los botones (queda fijo arriba).
+  // Encabezado: Walle, el título, la fecha, la foto del camión y los botones (queda fijo arriba).
   const cabeza = el('header', 'wr-cabeza');
   const foto = el('div', 'wr-foto');
   const cara = el('img', 'wr-cara');
@@ -277,7 +279,7 @@ export function abrirResumen(doc: Document, datos: DatosResumen, al: { escuchar:
   h2.append(d.grupo ? 'Resumen de ' : 'Resumen de la ', el('span', 'wr-acento', d.grupo ? NOMBRE_GRUPO[d.grupo] : 'operación'));
   const fecha = el('p', 'wr-fecha');
   fecha.append(svg(I.calendario), `${datos.fecha} · con los últimos datos de ${cuantos(modulos.length, '1 módulo', '# módulos')}${d.grupo ? ` de ${NOMBRE_GRUPO[d.grupo]}` : ''}`);
-  titulos.append(el('p', 'wr-antes', 'WALL-E te explica'), h2, fecha);
+  titulos.append(el('p', 'wr-antes', 'Walle te explica'), h2, fecha);
   const escuchar = el('button', 'wr-boton');
   escuchar.type = 'button';
   escuchar.setAttribute('aria-label', 'Escuchar la explicación');
@@ -332,7 +334,7 @@ export function abrirResumen(doc: Document, datos: DatosResumen, al: { escuchar:
   });
   cuerpo.append(cifras);
 
-  // Grupo por grupo (primero Warehouse): sus indicadores clave y lo que WALL-E recomienda.
+  // Grupo por grupo (primero Warehouse): sus indicadores clave y lo que Walle recomienda.
   let k = 4;
   for (const g of grupos) {
     const revisar = g.modulos.filter(m => estadoModulo(m) === 'revisar').length;
@@ -392,11 +394,11 @@ export function abrirResumen(doc: Document, datos: DatosResumen, al: { escuchar:
     }
     cuerpo.append(indicadores);
 
-    // Lo que WALL-E recomienda en este grupo: en cada módulo con algo para revisar, qué hacer con cada alerta y por qué.
+    // Lo que Walle recomienda en este grupo: en cada módulo con algo para revisar, qué hacer con cada alerta y por qué.
     const recos = el('section', 'wr-recos');
     recos.style.setProperty('--i', String(k++));
     const h = el('h4');
-    h.append(svg(I.idea), `WALL-E recomienda en ${g.nombre}`);
+    h.append(svg(I.idea), `Walle recomienda en ${g.nombre}`);
     recos.append(h);
     const lista = recomendaciones(g.modulos);
     if (!lista.length) {
@@ -427,7 +429,7 @@ export function abrirResumen(doc: Document, datos: DatosResumen, al: { escuchar:
     cuerpo.append(recos);
   }
 
-  // La explicación de WALL-E, a lo ancho: grupo por grupo, una tarjeta por módulo con todo lo que muestra, qué significa
+  // La explicación de Walle, a lo ancho: grupo por grupo, una tarjeta por módulo con todo lo que muestra, qué significa
   // cada dato y sus consejos; al final, por dónde empezar (y el análisis de Claude cuando llega).
   const explica = el('section', 'wr-explica');
   explica.setAttribute('aria-live', 'polite');

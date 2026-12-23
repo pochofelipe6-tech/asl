@@ -13,6 +13,8 @@ import { ESQUEMA_BAJAS, validarColumnasBajas } from '../shared/bajas.ts';
 import type { ColumnasBajas } from '../shared/bajas.ts';
 import { ESQUEMA_ESTIBAS, validarColumnasEstibas } from '../shared/estibas.ts';
 import type { ColumnasEstibas } from '../shared/estibas.ts';
+import { ESQUEMA_CERTIFICADAS, validarColumnasCertificadas } from '../shared/certificadas.ts';
+import type { ColumnasCertificadas } from '../shared/certificadas.ts';
 import { ESQUEMA_IF, validarColumnasIf } from '../shared/if-cd.ts';
 import type { ColumnasIf } from '../shared/if-cd.ts';
 import { diasForecast, validarColumnasForecast } from '../shared/forecast.ts';
@@ -87,6 +89,18 @@ export const rutasBajas = (pool: pg.Pool | null, sesion: Sesion) => rutasCargas(
 export const rutasEstibas = (pool: pg.Pool | null, sesion: Sesion) => rutasCargas(pool, sesion, 'Control de estibas', {
   estibas: { validar: validarColumnasEstibas, dias: (d: ColumnasEstibas) => d.fecha, esquema: ESQUEMA_ESTIBAS },
 });
+
+/**
+ * Envío de estibas certificadas: el Excel de respuestas del Forms «ENVIO SIDER CERTIFICADOS / REGIONAL NORTE». Trae
+ * todas las respuestas, así que cada archivo reemplaza lo guardado. Las metas son una hoja manual (/api/certificadas/hojas).
+ */
+export const rutasCertificadas = (pool: pg.Pool | null, sesion: Sesion) => {
+  const router = rutasCargas(pool, sesion, 'Estibas certificadas', {
+    certificadas: { validar: validarColumnasCertificadas, dias: (d: ColumnasCertificadas) => d.fecha, esquema: ESQUEMA_CERTIFICADAS, reemplazo: 'todo' },
+  });
+  router.use('/hojas', rutasHojasManuales(pool, sesion));
+  return router;
+};
 
 /**
  * Inventario Regional Norte (Service level) y sus tránsitos: se suben desde "Carga de datos" (el Excel del ZEXI, leído en el navegador)

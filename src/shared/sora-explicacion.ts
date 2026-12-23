@@ -1,4 +1,4 @@
-// El resumen de la operación en pantalla completa (src/client/walle-resumen.ts): lo que WALL-E explica por su cuenta, sin
+// El resumen de la operación en pantalla completa (src/client/walle-resumen.ts): lo que Walle explica por su cuenta, sin
 // Claude, y el resumen completo en texto, que se le pasa a Claude para que lo explique mejor cuando hay clave de la API.
 // Va por grupos, como el menú principal: primero Warehouse con todos sus módulos y recomendaciones, y después Service Level.
 import type { Linea } from './sora.ts';
@@ -28,7 +28,7 @@ const lista = (l: readonly string[]) => (l.length < 2 ? l.join('') : `${l.slice(
 export type GrupoModulo = 'warehouse' | 'service-level';
 /** Los grupos y sus páginas, en el orden del menú. */
 export const GRUPOS: readonly { id: GrupoModulo; nombre: string; rutas: readonly string[] }[] = [
-  { id: 'warehouse', nombre: 'Warehouse', rutas: ['/t1', '/wip', '/activos', '/formularios', '/ofe', '/bajas', '/estibas', '/solicitudes'] },
+  { id: 'warehouse', nombre: 'Warehouse', rutas: ['/t1', '/wip', '/activos', '/formularios', '/ofe', '/bajas', '/estibas', '/estibas-certificadas', '/bloqueados', '/solicitudes'] },
   { id: 'service-level', nombre: 'Service Level', rutas: ['/panel', '/preventas', '/inventario', '/carga-datos', '/if', '/forecast'] },
 ];
 export const NOMBRE_GRUPO: Record<GrupoModulo, string> = { warehouse: 'Warehouse', 'service-level': 'Service Level' };
@@ -60,10 +60,12 @@ export function gruposDe(d: DetalleResumen): { id: GrupoModulo; nombre: string; 
 // ---------- Qué mide cada módulo, qué significa cada línea y qué hacer ----------
 
 const CONTEOS = 'los conteos que registran los CD: estibas, estibas plásticas, isotanques y el producto por verter.';
-/** Qué mide cada módulo, en palabras sencillas (lo primero que WALL-E explica de cada uno). */
+/** Qué mide cada módulo, en palabras sencillas (lo primero que Walle explica de cada uno). */
 const QUE_MIDE: Record<string, string> = {
   '/inventario': 'cuánto inventario hay en los CD de la regional (sin plantas), qué tan llenos están frente a su capacidad (ocupación), para cuántos días alcanza (DC) y cuántos SKU están en quiebre o fuera de rango.',
   '/estibas': 'las estibas que se facturan en el mes (Z45 de SAP) y las estibas vacías, que son madera facturada de más frente a la carga.',
+  '/estibas-certificadas': 'las estibas que los CD envían certificadas a las plantas (Palmar y Barranquilla) frente a la meta del mes, con el Forms de envío de estibas certificadas.',
+  '/bloqueados': 'el inventario por condición de SAP, en HL: disponible para venta, en calidad (revisión de calidad, reempaque, rentas o averías) y bloqueado, que no saldrá al mercado y queda pendiente de baja.',
   '/bajas': 'el valor neto en pesos de las bajas de producto del mes en SAP, por CD y por motivo (las anulaciones restan).',
   '/wip': 'qué tanto usan el WIP los CD: el promedio de armado, verificación y montacargas sobre los DT del día. La meta es 99 %.',
   '/ofe': 'cuánto trabajan los montacargas: las horas de movimiento y de carga sobre 24 h. El ralentí son las horas encendidos sin trabajar.',
@@ -88,6 +90,9 @@ const SIGNIFICA: { si: RegExp; es: string }[] = [
   { si: /^Tránsitos:/i, es: 'Tránsitos es el producto que va en camino a los CD, FRC es el pronóstico de venta del día y TMS es el plan de transporte.' },
   { si: /estibas facturadas/i, es: 'Es lo que va del mes hasta esa fecha.' },
   { si: /^Estibas vacías/i, es: 'Son estibas de madera facturadas de más frente a la carga (madera adicional).' },
+  { si: /^Bloqueado del/i, es: 'Es el producto que no saldrá al mercado: queda pendiente de baja.' },
+  { si: /^En calidad:/i, es: 'Es lo que está en revisión: novedad de calidad, reempaque, rentas o averías.' },
+  { si: /^Más bloqueado en/i, es: 'Es el CD con más producto bloqueado y el producto que más pesa en toda la regional.' },
   { si: /netos en .*movimientos/i, es: 'Es el valor de las bajas que va del mes; las anulaciones ya están restadas.' },
   { si: /^CD con más bajas/i, es: 'Es el CD con más valor dado de baja en el mes; el motivo principal es el que más pesa en toda la regional.' },
   { si: /^Usabilidad WIP/i, es: 'Es el promedio de todos los CD ese día; la meta es 99 %.' },
@@ -153,6 +158,7 @@ const REGLAS: { rutas?: readonly string[]; si?: RegExp; hacer: (donde: string, t
   { rutas: ['/inventario'], hacer: () => 'Revisa la ocupación y la cobertura por CD antes de programar los despachos.' },
   { rutas: ['/estibas'], si: /vac[ií]a/i, hacer: d => `Valida con ${d || 'los CD'} la madera adicional facturada (estibas vacías) y corrige la facturación donde no corresponda.` },
   { rutas: ['/estibas'], hacer: () => 'Revisa la facturación de estibas de los CD que se salen de lo normal.' },
+  { rutas: ['/bloqueados'], hacer: () => 'Gestiona la baja de lo bloqueado con los CD y deja escrito su motivo en Productos bloqueados.' },
   { rutas: ['/bajas'], hacer: d => `Revisa con ${d || 'los CD'} los motivos que más pesan en las bajas y confirma que las bajas excepcionales tengan su soporte.` },
   { rutas: ['/wip'], si: /\bDT\b.*debajo/, hacer: d => `Revisa con ${d || 'el CD'} por qué bajaron los DT finalizados frente a lo normal.` },
   { rutas: ['/wip'], si: /\bDT\b/, hacer: d => `Revisa con ${d || 'el CD'} por qué los DT finalizados se salen de lo normal.` },
@@ -176,7 +182,7 @@ export function consejo(m: { modulo: string; ruta: string }, texto: string): str
 
 export interface Accion { hacer: string; porque: string }
 export interface Recomendacion { modulo: string; ruta: string; acciones: Accion[] }
-/** Lo que WALL-E recomienda en cada módulo con algo para revisar: qué hacer con cada alerta y por qué (las que piden lo mismo, juntas). */
+/** Lo que Walle recomienda en cada módulo con algo para revisar: qué hacer con cada alerta y por qué (las que piden lo mismo, juntas). */
 export function recomendaciones(modulos: readonly ModuloResumen[]): Recomendacion[] {
   return modulos.filter(m => estadoModulo(m) === 'revisar').map(m => {
     const acciones: Accion[] = [];
@@ -235,7 +241,7 @@ export function partirCifras(texto: string): { texto: string; cifra: boolean }[]
   return partes;
 }
 
-// ---------- La explicación de WALL-E ----------
+// ---------- La explicación de Walle ----------
 
 const ORDEN_ESTADO: Record<EstadoModulo, number> = { revisar: 0, bien: 1, normal: 2 };
 /** Los módulos como van en la ventana: primero los que tienen algo para revisar, después los que van bien y al final el resto. */
@@ -263,7 +269,7 @@ export function explicarModulo(m: ModuloResumen): string[] {
 }
 
 /**
- * La explicación de WALL-E por su cuenta, grupo por grupo (primero Warehouse): cada módulo con todo lo que muestra, qué
+ * La explicación de Walle por su cuenta, grupo por grupo (primero Warehouse): cada módulo con todo lo que muestra, qué
  * significa y un consejo por cada alerta; al final, por dónde empezar.
  */
 export function explicarResumenLocal(d: DetalleResumen): string[] {
@@ -292,9 +298,9 @@ export function explicarResumenLocal(d: DetalleResumen): string[] {
   return p;
 }
 
-/** Cómo se pinta cada párrafo de la explicación (la de WALL-E y la de Claude). */
+/** Cómo se pinta cada párrafo de la explicación (la de Walle y la de Claude). */
 export type TipoParrafo = 'grupo' | 'modulo' | 'vineta' | 'consejo' | 'mide' | 'texto';
-/** El título que separa el análisis de Claude de la explicación de WALL-E. */
+/** El título que separa el análisis de Claude de la explicación de Walle. */
 export const TITULO_ANALISIS = 'Mi análisis con más detalle:';
 const TITULOS_GRUPO = new Set([...GRUPOS.map(g => `${g.nombre}:`), TITULO_ANALISIS].map(t => t.toLowerCase()));
 export function tipoParrafo(t: string): TipoParrafo {
@@ -319,7 +325,7 @@ export function textoResumen(d: DetalleResumen, max = 6_000): string {
 }
 
 /**
- * Lo que se le pide a Claude: WALL-E ya explicó todo módulo por módulo, así que Claude agrega un análisis corto de lo más
+ * Lo que se le pide a Claude: Walle ya explicó todo módulo por módulo, así que Claude agrega un análisis corto de lo más
  * urgente y de cómo se relacionan los módulos (de toda la operación, primero Warehouse, o de un solo grupo).
  */
 export function preguntaExplicarResumen(d: DetalleResumen): string {

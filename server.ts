@@ -13,7 +13,7 @@ import { rutasPreventas } from './src/server/preventas.ts';
 import { rutasFormularios } from './src/server/formularios.ts';
 import { rutasSolicitudes } from './src/server/solicitudes.ts';
 import { rutasSora } from './src/server/sora.ts';
-import { rutasBajas, rutasEstibas, rutasForecast, rutasIf, rutasInventario, rutasOfe, rutasT1, rutasWip } from './src/server/t1.ts';
+import { rutasBajas, rutasCertificadas, rutasEstibas, rutasForecast, rutasIf, rutasInventario, rutasOfe, rutasT1, rutasWip } from './src/server/t1.ts';
 import { crearPerfil } from './src/server/perfil.ts';
 import { crearAcceso, crearCofre, type SesionUsuario } from './src/server/usuarios.ts';
 import { crearActividad } from './src/server/actividad.ts';
@@ -45,7 +45,7 @@ app.use('/api/formularios/respuestas/reemplazar', express.json({ limit: '5mb' })
 app.use('/api/inventario/hojas', express.json({ limit: '40mb' }));
 // La foto de perfil llega ya recortada (unas decenas de KB).
 app.use('/api/perfil/foto', express.json({ limit: '600kb' }));
-// La pregunta a WALL-E con Claude lleva el resumen de los datos de la app (hasta unos 40.000 caracteres).
+// La pregunta a Walle con Claude lleva el resumen de los datos de la app (hasta unos 40.000 caracteres).
 app.use('/api/sora/claude', express.json({ limit: '200kb' }));
 app.use(express.json());
 app.use(cookieParser());
@@ -143,7 +143,7 @@ app.post('/api/logout', async (req, res) => {
   res.status(204).end();
 });
 
-// WALL-E: cualquier usuario con sesión le pregunta y le enseña (src/server/sora.ts), por eso va antes del permiso de abajo.
+// Walle: cualquier usuario con sesión le pregunta y le enseña (src/server/sora.ts), por eso va antes del permiso de abajo.
 app.use('/api/sora', rutasSora(dbFrescura, sesionVigente));
 
 // Solo los administradores cargan o cambian datos; los demás usuarios solo ven y consultan (src/server/permisos.ts).
@@ -182,6 +182,7 @@ app.use('/api/wip', rutasWip(dbFrescura, leerSesion));
 app.use('/api/ofe', rutasOfe(dbFrescura, leerSesion));
 app.use('/api/bajas', rutasBajas(dbFrescura, leerSesion));
 app.use('/api/estibas', rutasEstibas(dbFrescura, leerSesion));
+app.use('/api/certificadas', rutasCertificadas(dbFrescura, leerSesion));
 app.use('/api/if', rutasIf(dbFrescura, leerSesion));
 app.use('/api/forecast', rutasForecast(dbFrescura, leerSesion));
 app.use('/api/inventario', rutasInventario(dbFrescura, leerSesion));
@@ -329,7 +330,7 @@ const paginaProtegida = (archivo: string, soloAdmin = false): RequestHandler => 
     res.redirect('/modulos');
     return;
   }
-  // Se anota en el historial del usuario (WALL-E dentro del chat flotante de otra página no cuenta como módulo).
+  // Se anota en el historial del usuario (Walle dentro del chat flotante de otra página no cuenta como módulo).
   const modulo = MODULO_DE_PAGINA[req.path];
   if (modulo && !('burbuja' in req.query)) await actividad.anotar(sesion.sub, 'modulo', modulo);
   res.sendFile(path.join(import.meta.dirname, 'views', archivo));
@@ -348,6 +349,8 @@ app.get('/wip', paginaProtegida('wip.html'));
 app.get('/ofe', paginaProtegida('ofe.html'));
 app.get('/bajas', paginaProtegida('bajas.html'));
 app.get('/estibas', paginaProtegida('estibas.html'));
+app.get('/bloqueados', paginaProtegida('bloqueados.html'));
+app.get('/estibas-certificadas', paginaProtegida('certificadas.html'));
 app.get('/if', paginaProtegida('if.html'));
 app.get('/forecast', paginaProtegida('forecast.html'));
 app.get('/inventario', paginaProtegida('inventario.html'));

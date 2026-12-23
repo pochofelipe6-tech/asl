@@ -1,4 +1,4 @@
-// Lo que WALL-E pide al abrir un módulo («abre inventario de Corozal», «abre bajas de noviembre en la pestaña…»): llega en
+// Lo que Walle pide al abrir un módulo («abre inventario de Corozal», «abre bajas de noviembre en la pestaña…»): llega en
 // la dirección (?walle=1&cd=Corozal&desde=2026-11-01&hasta=2026-11-30&pestana=Seg Día) y la página lo aplica una sola vez,
 // cuando ya tiene sus listas. Enseguida se quita de la dirección: al recargar o cambiar un filtro ya no se vuelve a poner.
 import { diaDeIso } from '../shared/t1';
@@ -24,7 +24,7 @@ function leer(): PedidoSora | null {
 }
 let pendiente = leer();
 
-/** Lo que pidió WALL-E (solo la primera vez: después da null). */
+/** Lo que pidió Walle (solo la primera vez: después da null). */
 export function tomarPedidoSora(): PedidoSora | null {
   const p = pendiente;
   pendiente = null;

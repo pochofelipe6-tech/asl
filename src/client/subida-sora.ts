@@ -1,4 +1,4 @@
-// Subir archivos de la carpeta Descargas cuando se lo piden a WALL-E («sube los archivos del ZEXI»). WALL-E (sora.ts) los
+// Subir archivos de la carpeta Descargas cuando se lo piden a Walle («sube los archivos del ZEXI»). Walle (sora.ts) los
 // busca en Descargas por medio del servidor (solo con la app en el computador: src/server/sora-descargas.ts), los trae
 // y los deja en este navegador (IndexedDB); Carga de datos los toma al abrir y los sube con el botón de su tarjeta, con
 // la revisión de siempre.
@@ -36,7 +36,7 @@ async function usar<T>(modo: IDBTransactionMode, hacer: (s: IDBObjectStore) => I
 
 export const guardarSubida = (grupos: GrupoSubida[]) => usar('readwrite', s => s.put({ creado: Date.now(), grupos } satisfies Guardado, CLAVE));
 
-/** Lo que dejó WALL-E para subir (una sola vez: se borra al tomarlo). */
+/** Lo que dejó Walle para subir (una sola vez: se borra al tomarlo). */
 export async function tomarSubida(): Promise<GrupoSubida[] | null> {
   try {
     const g = await usar<Guardado | undefined>('readonly', s => s.get(CLAVE));
