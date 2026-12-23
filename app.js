@@ -2885,7 +2885,10 @@ var rutasInventario = (pool, sesion) => {
     // Los viajes de cada Tran (uno por fila, como la hoja DATA del «4. Tránsitos») y, en el día 0, los que la jefa
     // mantiene a mano; y el VTTP de cada día (entrega → transporte). src/shared/viajes.ts.
     viajes: { validar: validarColumnasViajes, dias: (d) => d.fecha, esquema: ESQUEMA_VIAJES },
-    vttp: { validar: validarColumnasVttp, dias: (d) => d.fecha, esquema: ESQUEMA_VTTP }
+    vttp: { validar: validarColumnasVttp, dias: (d) => d.fecha, esquema: ESQUEMA_VTTP },
+    // El ZEXI de SAP que se sube en Productos bloqueados («Cargar ZEXI»): mismas columnas que el inventario, pero solo lo
+    // lee ese módulo (sus días van encima de los del inventario general, solo allí).
+    bloqueados: { validar: validarColumnasInventario, dias: (d) => d.fecha, esquema: ESQUEMA_INVENTARIO }
   });
   router.use("/hojas", rutasHojasManuales(pool, sesion));
   router.get("/historial", async (_req, res) => {

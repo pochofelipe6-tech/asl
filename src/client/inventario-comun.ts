@@ -46,6 +46,8 @@ export interface EstadosInventario {
   complementos: Record<TipoFoto, CargaInventario | null>;
   /** Los viajes de cada Tran y los que mantiene la jefa (día 0), y el VTTP de cada día (viajes.ts). */
   viajes: CargaInventario | null; vttp: CargaInventario | null;
+  /** El ZEXI que se sube en Productos bloqueados («Cargar ZEXI»): solo lo usa ese módulo. */
+  bloqueados: CargaInventario | null;
 }
 export async function consultarEstados(): Promise<EstadosInventario> {
   const respuesta = await fetch('/api/inventario/estado');
@@ -55,7 +57,7 @@ export async function consultarEstados(): Promise<EstadosInventario> {
   return {
     inventario: cuerpo.inventario ?? null, transitos: cuerpo.transitos ?? null, tablas: cuerpo.transitos_tablas ?? null, plantas: cuerpo.plantas ?? null, baseDatos: cuerpo.base_datos ?? null,
     complementos: Object.fromEntries(TIPOS_FOTO.map(t => [t, cuerpo[t] ?? null])) as Record<TipoFoto, CargaInventario | null>,
-    viajes: cuerpo.viajes ?? null, vttp: cuerpo.vttp ?? null,
+    viajes: cuerpo.viajes ?? null, vttp: cuerpo.vttp ?? null, bloqueados: cuerpo.bloqueados ?? null,
   };
 }
 export async function consultarEstado(): Promise<CargaInventario | null> {
@@ -76,6 +78,7 @@ export const pedirComplemento = (tipo: TipoFoto, carga: CargaInventario) => pedi
 export const pedirBaseDatos = (carga: CargaInventario) => pedirColumnas<ColumnasBaseDatos>('base_datos', carga);
 export const pedirViajes = (carga: CargaInventario) => pedirColumnas<ColumnasViajes>('viajes', carga);
 export const pedirVttp = (carga: CargaInventario) => pedirColumnas<ColumnasVttp>('vttp', carga);
+export const pedirBloqueados = (carga: CargaInventario) => pedirColumnas<ColumnasInventario>('bloqueados', carga);
 /** Los archivos guardados como foto y las tablas de la jefa (los que fallan quedan sin datos: la página funciona con lo demás). */
 export async function pedirComplementos(estados: EstadosInventario, tipos: readonly TipoFoto[] = TIPOS_FOTO): Promise<ComplementosGuardados> {
   const lista = await Promise.all(tipos.map(async t => {
@@ -84,7 +87,7 @@ export async function pedirComplementos(estados: EstadosInventario, tipos: reado
   }));
   return Object.fromEntries(lista);
 }
-async function pedirColumnas<T>(tipo: 'inventario' | 'plantas' | 'transitos' | 'transitos_tablas' | 'base_datos' | 'viajes' | 'vttp' | TipoFoto, carga: CargaInventario): Promise<T> {
+async function pedirColumnas<T>(tipo: 'inventario' | 'bloqueados' | 'plantas' | 'transitos' | 'transitos_tablas' | 'base_datos' | 'viajes' | 'vttp' | TipoFoto, carga: CargaInventario): Promise<T> {
   const ruta = `/api/inventario/datos/${tipo}`;
   const url = `${ruta}?v=${encodeURIComponent(carga.creado_en)}`;
   const almacen = 'caches' in window ? await caches.open(ALMACEN).catch(() => null) : null;

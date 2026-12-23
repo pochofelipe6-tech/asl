@@ -125,6 +125,9 @@ export const rutasInventario = (pool: pg.Pool | null, sesion: Sesion) => {
     // mantiene a mano; y el VTTP de cada día (entrega → transporte). src/shared/viajes.ts.
     viajes: { validar: validarColumnasViajes, dias: (d: ColumnasViajes) => d.fecha, esquema: ESQUEMA_VIAJES },
     vttp: { validar: validarColumnasVttp, dias: (d: ColumnasVttp) => d.fecha, esquema: ESQUEMA_VTTP },
+    // El ZEXI de SAP que se sube en Productos bloqueados («Cargar ZEXI»): mismas columnas que el inventario, pero solo lo
+    // lee ese módulo (sus días van encima de los del inventario general, solo allí).
+    bloqueados: { validar: validarColumnasInventario, dias: (d: ColumnasInventario) => d.fecha, esquema: ESQUEMA_INVENTARIO },
   });
   // Las hojas del «4. Tránsitos» que se editan a mano (src/server/hojas-manuales.ts).
   router.use('/hojas', rutasHojasManuales(pool, sesion));
