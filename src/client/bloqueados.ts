@@ -1,12 +1,14 @@
 // Productos bloqueados (Warehouse → /bloqueados): el seguimiento del inventario por condición de SAP, en HL, con el
-// inventario del ZEXI que ya guarda Service Level (Inventario Regional Norte); aquí no se sube nada. Filtros de fecha de
+// inventario del ZEXI que ya guarda Service Level (Inventario Regional Norte) y, encima, el ZEXI que se sube aquí con
+// «Cargar ZEXI» (solo para este módulo: bloqueados-zexi.ts; sus días reemplazan los del general). Filtros de fecha de
 // corte, CD, almacén virtual y condición (sin el material); primero las tablas de calidad y bloqueado por CD y por SKU
 // frente al día anterior (como las del Excel); tarjetas; inventario por CD; distribución (solo fecha y CD);
 // seguimiento diario; todos los productos con su cantidad; por almacén; y el detalle con los motivos de bloqueo y de
 // calidad, que escriben los administradores (hoja manual «bloqueados:motivos»). Los cálculos: src/shared/bloqueados.ts.
 // Misma familia visual que Bajas (t1.css y bajas.css); tema, usuario y salida: modulos.ts.
 import { porId } from './dom';
-import { SIN_CONEXION, consultarEstados, crear, fecha, fechaLarga, formatoMomento, pedirDatos, plural, porTexto } from './inventario-comun';
+import { SIN_CONEXION, consultarEstados, crear, fecha, fechaLarga, formatoMomento, pedirBloqueados, pedirDatos, plural, porTexto } from './inventario-comun';
+import { cargarZexi } from './bloqueados-zexi';
 import type { CargaInventario } from './inventario-comun';
 import {
   CONDICIONES, CONDICION_SAP, DIAS_SEGUIMIENTO, ID_MOTIVOS, MAX_MOTIVO, NOMBRE_CONDICION,
@@ -53,6 +55,8 @@ interface Filtro { dia: number; cds: string[]; almacenes: string[]; condicion: C
 let filas: FilaBloqueo[] | null = null;
 let opciones: OpcionesBloqueos | null = null;
 let carga: CargaInventario | null = null;
+/** El ZEXI subido en este módulo («Cargar ZEXI»). */
+let cargaPropia: CargaInventario | null = null;
 let resultado: ResultadoBloqueos | null = null;
 const filtro: Filtro = { dia: 0, cds: [], almacenes: [], condicion: null };
 let diaPorDefecto = true;
@@ -862,11 +866,14 @@ porId('bqLimpiar').addEventListener('click', () => {
 
 /** «el 22/12/2026, 8:30 a. m.» si la fecha se puede leer. */
 const momentoValido = (texto: string) => { const m = new Date(texto); return Number.isNaN(m.getTime()) ? '' : ` el ${formatoMomento.format(m)}`; };
+const rango = (c: CargaInventario) => c.desde === c.hasta ? `del ${fecha(diaDeIso(c.desde))}` : `del ${fecha(diaDeIso(c.desde))} al ${fecha(diaDeIso(c.hasta))}`;
+const ultima = (c: CargaInventario) => `${c.archivo}, subido por ${c.usuario_nombre || 'sin nombre'}${momentoValido(c.creado_en)}`;
 function pintarCarga() {
-  const c = carga;
-  porId('bqHeroDatos').textContent = c
-    ? `Inventario del ZEXI guardado en Service Level: del ${fecha(diaDeIso(c.desde))} al ${fecha(diaDeIso(c.hasta))} · última carga: ${c.archivo}, subida por ${c.usuario_nombre || 'sin nombre'}${momentoValido(c.creado_en)}`
-    : 'Sin inventario guardado';
+  const c = carga, p = cargaPropia;
+  porId('bqHeroDatos').textContent = [
+    p ? `ZEXI de este módulo: ${rango(p)} · último: ${ultima(p)}` : '',
+    c ? `Inventario de Service Level: ${rango(c)}${p ? '' : ` · última carga: ${ultima(c)}`}` : '',
+  ].filter(Boolean).join(' · ') || 'Sin inventario guardado: usa «Cargar ZEXI».';
 }
 
 function mostrarVacio(sinDatos: boolean) {
@@ -883,16 +890,21 @@ function cargar(): Promise<void> {
     try {
       const estados = await consultarEstados();
       carga = estados.inventario;
+      cargaPropia = estados.bloqueados;
       pintarCarga();
-      if (!carga) {
+      if (!carga && !cargaPropia) {
         filas = null;
         mostrarVacio(true);
         resumenTexto.dataset.tipo = '';
-        resumenTexto.textContent = 'Aún no hay inventario: súbelo en Service Level → Carga de datos.';
+        resumenTexto.textContent = 'Aún no hay inventario: súbelo con «Cargar ZEXI».';
         return;
       }
-      resumenTexto.textContent = `Cargando ${plural(carga.filas, 'registro', 'registros')} del inventario…`;
-      filas = filasBloqueos(await pedirDatos(carga));
+      resumenTexto.textContent = `Cargando ${plural((carga?.filas ?? 0) + (cargaPropia?.filas ?? 0), 'registro', 'registros')} del inventario…`;
+      const [general, propio] = await Promise.all([carga ? pedirDatos(carga) : null, cargaPropia ? pedirBloqueados(cargaPropia) : null]);
+      // Los días del ZEXI subido aquí reemplazan los del inventario general (solo en este módulo).
+      const diasPropios = new Set(propio?.fecha ?? []);
+      filas = [...(general ? filasBloqueos(general).filter(f => !diasPropios.has(f.fecha)) : []), ...(propio ? filasBloqueos(propio) : [])]
+        .sort((a, b) => a.fecha - b.fecha);
       opciones = opcionesBloqueos(filas);
       if (!opciones.dias.length) { mostrarVacio(true); return; }
       filtro.cds = filtro.cds.filter(v => opciones!.cds.includes(v) || opciones!.plantas.includes(v));
@@ -917,12 +929,49 @@ async function revisarCambios() {
   if (cargando || document.hidden) return;
   try {
     const estados = await consultarEstados();
-    if ((estados.inventario?.creado_en ?? null) !== (carga?.creado_en ?? null) && !cargando) await cargar();
+    const cambio = (estados.inventario?.creado_en ?? null) !== (carga?.creado_en ?? null) || (estados.bloqueados?.creado_en ?? null) !== (cargaPropia?.creado_en ?? null);
+    if (cambio && !cargando) await cargar();
     if (!document.querySelector('.bq-motivo-campo:focus, .bq-guardando')) await cargarMotivos();
   } catch { /* Sin conexión: se intenta en la próxima revisión. */ }
 }
 setInterval(() => void revisarCambios(), 120_000);
 document.addEventListener('visibilitychange', () => { if (!document.hidden) void revisarCambios(); });
+
+// ---------- Cargar ZEXI (solo para este módulo) ----------
+
+const botonZexi = porId<HTMLButtonElement>('bqCargarZexi');
+const archivoZexi = porId<HTMLInputElement>('bqArchivoZexi');
+let subiendoZexi = false;
+let ocultarAviso = 0;
+botonZexi.addEventListener('click', () => { if (!subiendoZexi) archivoZexi.click(); });
+archivoZexi.addEventListener('change', async () => {
+  const file = archivoZexi.files?.[0];
+  archivoZexi.value = '';
+  if (!file || subiendoZexi) return;
+  subiendoZexi = true;
+  botonZexi.disabled = true;
+  porId('bqCargarZexiTexto').textContent = 'Cargando…';
+  // El avance y el resultado van bajo el botón (el resumen de los filtros se vuelve a pintar con los datos nuevos).
+  const aviso = porId('bqZexiAviso');
+  clearTimeout(ocultarAviso);
+  const avisar = (texto: string, tipo = '') => { aviso.hidden = false; aviso.dataset.tipo = tipo; aviso.textContent = texto; };
+  let fin: { texto: string; tipo: string } | null = null;
+  try {
+    fin = await cargarZexi(file, texto => avisar(texto));
+  } catch (error) {
+    fin = { texto: `No se cargó ${file.name}: ${error instanceof TypeError ? SIN_CONEXION : (error as Error).message}`, tipo: 'error' };
+  } finally {
+    subiendoZexi = false;
+    botonZexi.disabled = false;
+    porId('bqCargarZexiTexto').textContent = 'Cargar ZEXI';
+  }
+  if (!fin) return;
+  // Con un ZEXI nuevo se muestra su día (el más reciente).
+  if (fin.tipo === 'ok') diaPorDefecto = true;
+  avisar(fin.texto, fin.tipo);
+  await cargar();
+  if (fin.tipo !== 'error') ocultarAviso = window.setTimeout(() => { aviso.hidden = true; }, 20_000);
+});
 
 pintarNotaDetalle();
 void cargar().then(() => cargarMotivos());
