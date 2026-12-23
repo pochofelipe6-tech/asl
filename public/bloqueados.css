@@ -68,14 +68,14 @@ html:not([data-tema="claro"]) .bq-detalle .bq-bloqueado{color:#f87171}
 .bq-t-cambio{display:flex;align-items:center;gap:7px;margin:0;color:#4b5563;font-size:13px;white-space:nowrap}
 .bq-t-cambio b{font-size:15px;font-weight:900}
 .bq-t-cambio .bq-flecha{flex:none;width:20px;height:20px}
-.bq-t-cambio.bq-sube b{color:#16a34a}
-.bq-t-cambio.bq-baja b{color:#dc2626}
+.bq-t-cambio.bq-bien b{color:#16a34a}
+.bq-t-cambio.bq-mal b{color:#dc2626}
 html:not([data-tema="claro"]) .bq-tarjeta{--f1:color-mix(in srgb,var(--c) 18%,#14161d);--f2:#111319;border-color:color-mix(in srgb,var(--c) 38%,#2a2d38)}
 html:not([data-tema="claro"]) .bq-t-valor{color:#fff}
 html:not([data-tema="claro"]) .bq-t-etiqueta{color:#e5e7eb;border-color:color-mix(in srgb,var(--c) 30%,#2a2d38)}
 html:not([data-tema="claro"]) .bq-t-cambio{color:#a6abb8}
-html:not([data-tema="claro"]) .bq-t-cambio.bq-sube b{color:#4ade80}
-html:not([data-tema="claro"]) .bq-t-cambio.bq-baja b{color:#f87171}
+html:not([data-tema="claro"]) .bq-t-cambio.bq-bien b{color:#4ade80}
+html:not([data-tema="claro"]) .bq-t-cambio.bq-mal b{color:#f87171}
 
 /* Los títulos de las tarjetas de gráficos: ícono en un cuadro azul oscuro. */
 .bq-app .t1-circulo{border-radius:12px;background:linear-gradient(145deg,#2347b8,#14256b);box-shadow:0 8px 16px -8px #1e3a8acc;color:#fff}
