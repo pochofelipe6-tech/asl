@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { DIAS_SEGUIMIENTO, SIN_MOTIVO, almacenZexi, calcularBloqueos, causasBloqueo, conMotivo, filasBloqueos, leerMotivos, motivosUsados, opcionesBloqueos, resumenBloqueos, tablasVsAnterior } from '../src/shared/bloqueados.ts';
+import { ALMACEN_POR_DEFECTO, CAUSAS_BLOQUEO, DIAS_SEGUIMIENTO, SIN_MOTIVO, calcularBloqueos, causasBloqueo, nombreTipoAlmacen, tipoAlmacen, conMotivo, filasBloqueos, leerMotivos, motivosUsados, opcionesBloqueos, resumenBloqueos, tablasVsAnterior } from '../src/shared/bloqueados.ts';
 import type { FilaBloqueo } from '../src/shared/bloqueados.ts';
 import type { ColumnasInventario, FilaInventario } from '../src/shared/inventario.ts';
 import { diaDeIso } from '../src/shared/t1.ts';
@@ -11,7 +11,7 @@ const fila = (fecha: number, cd: string, alm: string, codigo: string, disponible
   ({ fecha, cd, centro: cd.slice(0, 4).toUpperCase(), alm, codigo, descripcion: `Producto ${codigo}`, disponible, calidad, bloqueado });
 const FILAS: FilaBloqueo[] = [
   fila(HOY, 'Riohacha', '3001', 'A', 100, 0, 30),
-  fila(HOY, 'Riohacha', '3002', 'A', 0, 5, 10),
+  fila(HOY, 'Riohacha', '3099', 'A', 0, 5, 10),
   fila(HOY, 'Turbaco', '1001', 'B', 200, 20, 0),
   fila(HOY, 'Turbaco', '1001', 'A', 50, 0, 5),
   fila(HOY, 'Barranquilla', 'AG01', 'A', 1000, 100, 100),
@@ -32,11 +32,12 @@ test('lee las columnas guardadas del inventario y deja fuera las filas en cero',
   assert.deepEqual(filasBloqueos(sinAlm).map(f => f.alm), ['', '', '']);
 });
 
-test('las opciones separan las plantas y traen días y almacenes', () => {
+test('las opciones separan las plantas y traen días y los tipos de almacén (los cuatro siempre)', () => {
   const o = opcionesBloqueos(FILAS);
   assert.deepEqual(o.cds, ['Riohacha', 'Turbaco']);
   assert.deepEqual(o.plantas, ['Barranquilla']);
-  assert.deepEqual(o.almacenes, ['1001', '3001', '3002', 'AG01']);
+  assert.deepEqual(o.almacenes, ['01', '22', '23', '99']);
+  assert.deepEqual(opcionesBloqueos([...FILAS, fila(HOY, 'Turbaco', '1005', 'A', 1, 0, 0)]).almacenes, ['01', '22', '23', '99', '05']);
   assert.equal(o.dias.at(-1), HOY);
 });
 
@@ -47,11 +48,12 @@ test('tarjetas, CD, productos, distribución, almacenes, seguimiento diario y de
   assert.deepEqual(r.porCd.map(c => [c.cd, c.total]), [['Turbaco', 275], ['Riohacha', 145]]);
   // Sin condición, los productos son los bloqueados (todos, de mayor a menor).
   assert.deepEqual(r.productos.map(p => [p.codigo, p.valor, p.porCd]), [['A', 45, [{ cd: 'Riohacha', valor: 40 }, { cd: 'Turbaco', valor: 5 }]]]);
-  assert.deepEqual(r.porAlmacen.map(a => [a.alm, a.valor]), [['3001', 30], ['1001', 25], ['3002', 15]]);
+  // Por tipo de almacén (01 Producto, 99 PFN), con sus almacenes.
+  assert.deepEqual(r.porAlmacen.map(a => [a.tipo, a.valor, a.almacenes.map(x => `${x.alm}:${x.valor}`)]), [['01', 55, ['3001:30', '1001:25']], ['99', 15, ['3099:15']]]);
   // El seguimiento diario: los últimos 31 días (el día de hace 31 días ya no entra).
   assert.deepEqual(r.diario.map(x => [x.fecha, x.bloqueado]), [[AYER, 20], [HOY, 45]]);
   assert.deepEqual(r.detalle.map(x => [x.clave, x.calidad, x.bloqueado, x.almacenes]), [
-    ['Riohacha|A', 5, 40, ['3001', '3002']], ['Turbaco|A', 0, 5, ['1001']], ['Turbaco|B', 20, 0, ['1001']],
+    ['Riohacha|A', 5, 40, ['3001', '3099']], ['Turbaco|A', 0, 5, ['1001']], ['Turbaco|B', 20, 0, ['1001']],
   ]);
 
   // Con la condición «Bloqueado»: CD, productos y detalle solo con lo bloqueado; las tarjetas y la dona no cambian.
@@ -61,8 +63,8 @@ test('tarjetas, CD, productos, distribución, almacenes, seguimiento diario y de
   assert.deepEqual(b.detalle.map(x => [x.clave, x.calidad]), [['Riohacha|A', 0], ['Turbaco|A', 0]]);
   assert.deepEqual(b.distribucion, r.distribucion);
 
-  // Con un almacén: la distribución sigue con solo fecha y CD; el seguimiento diario sí lo usa.
-  const a = calcularBloqueos(FILAS, { dia: HOY, cds: ['Riohacha'], almacenes: ['3002'], condicion: 'calidad' });
+  // Con un tipo de almacén (PFN): la distribución sigue con solo fecha y CD; el seguimiento diario sí lo usa.
+  const a = calcularBloqueos(FILAS, { dia: HOY, cds: ['Riohacha'], almacenes: ['99'], condicion: 'calidad' });
   assert.deepEqual(a.tarjetas, { disponible: 0, calidad: 5, bloqueado: 10, total: 15, materiales: 1 });
   assert.deepEqual(a.distribucion, { disponible: 100, calidad: 5, bloqueado: 40, total: 145 });
   assert.deepEqual(a.diario.map(x => x.fecha), [HOY]);
@@ -116,7 +118,8 @@ test('las tablas por CD y por SKU: calidad, bloqueado, total y el cambio frente 
   ]);
   assert.deepEqual(t.total, { calidad: 25, bloqueado: 45, total: 70, antes: 30, cambio: 40 / 30 });
   // Los almacenes y los CD de los filtros también cuentan; sin día anterior no hay cambio.
-  assert.deepEqual(tablasVsAnterior(FILAS, { dia: HOY, cds: [], almacenes: ['3001'] }, AYER).porCd, [{ cd: 'Riohacha', calidad: 0, bloqueado: 30, total: 30, antes: 20, cambio: 0.5 }]);
+  assert.deepEqual(tablasVsAnterior(FILAS, { dia: HOY, cds: [], almacenes: ['99'] }, AYER).porCd, [{ cd: 'Riohacha', calidad: 5, bloqueado: 10, total: 15, antes: 0, cambio: null }]);
+  assert.deepEqual(tablasVsAnterior(FILAS, { dia: HOY, cds: ['Riohacha'], almacenes: ['01'] }, AYER).porCd, [{ cd: 'Riohacha', calidad: 0, bloqueado: 30, total: 30, antes: 20, cambio: 0.5 }]);
   assert.deepEqual(tablasVsAnterior(FILAS, { dia: HOY, cds: ['Barranquilla'], almacenes: [] }, null).porCd, [{ cd: 'Barranquilla', calidad: 100, bloqueado: 100, total: 200, antes: null, cambio: null }]);
   // Lo nuevo (ayer en 0) no tiene porcentaje; lo que ayer tenía y hoy no, baja 100 %.
   const otro = [
@@ -128,8 +131,10 @@ test('las tablas por CD y por SKU: calidad, bloqueado, total y el cambio frente 
   assert.deepEqual(o.porCd.map(x => [x.cd, x.total, x.antes, x.cambio]), [['Galapa', 4, 8, -0.5]]);
 });
 
-test('Cargar ZEXI: solo van los almacenes de la hoja ZEXI (terminan en 01 o 28), no 4199 ni 4122', () => {
-  assert.deepEqual(['4101', '4199', '4122', 'AG28', 'AG01', 'ST01', '1099', ' 2001 '].filter(almacenZexi), ['4101', 'AG28', 'AG01', 'ST01', ' 2001 ']);
+test('tipo de almacén: 01 y 28 Producto, 22 Envase, 23 Multiempaque, 99 PFN; sin almacén, Producto', () => {
+  assert.deepEqual(['4101', 'AG28', '4122', '4123', '4199', '', '1005'].map(tipoAlmacen), ['01', '01', '22', '23', '99', '01', '05']);
+  assert.deepEqual(['01', '22', '23', '99', '05'].map(nombreTipoAlmacen), ['Producto', 'Envase', 'Multiempaque', 'PFN', 'Otros (terminan en 05)']);
+  assert.equal(ALMACEN_POR_DEFECTO, '01');
 });
 
 test('causas de bloqueo: HL bloqueados por motivo (sin importar tildes ni mayúsculas) y por CD; sin motivo al final', () => {
@@ -137,7 +142,7 @@ test('causas de bloqueo: HL bloqueados por motivo (sin importar tildes ni mayús
   const detalle = [det('Galapa', 'A', 50), det('Galapa', 'B', 5), det('Cúcuta', 'A', 20), det('Cúcuta', 'C', 30), det('Galapa', 'D', 0, 9), det('Turbaco', 'E', 100)];
   const motivos = { motivos: {
     'Galapa|A': { bloqueo: 'Avería', calidad: '', usuario: 'x', actualizado: '' },
-    'Cúcuta|A': { bloqueo: '  averia ', calidad: '', usuario: 'x', actualizado: '' },
+    'Cúcuta|A': { bloqueo: '  avería ', calidad: '', usuario: 'x', actualizado: '' },
     'Cúcuta|C': { bloqueo: 'Vencido', calidad: '', usuario: 'x', actualizado: '' },
     'Galapa|D': { bloqueo: 'No cuenta: no tiene bloqueado', calidad: '', usuario: 'x', actualizado: '' },
     'Turbaco|E': { bloqueo: '', calidad: 'Reempaque', usuario: 'x', actualizado: '' },
@@ -151,4 +156,11 @@ test('causas de bloqueo: HL bloqueados por motivo (sin importar tildes ni mayús
     [SIN_MOTIVO, true, 105, 2, ['Turbaco:100:1', 'Galapa:5:1']],
   ]);
   assert.deepEqual(causasBloqueo([], motivos), { causas: [], total: 0, skus: 0 });
+});
+
+test('causas de bloqueo: un motivo escrito antes como «averias» sale con el nombre de la lista («Averías»)', () => {
+  const det = { clave: 'Galapa|A', cd: 'Galapa', codigo: 'A', descripcion: 'Producto A', almacenes: ['1001'], calidad: 0, bloqueado: 7 };
+  const r = causasBloqueo([det], { motivos: { 'Galapa|A': { bloqueo: 'averias', calidad: '', usuario: 'x', actualizado: '' } } });
+  assert.deepEqual(r.causas.map(c => [c.causa, c.hl]), [['Averías', 7]]);
+  assert.deepEqual(CAUSAS_BLOQUEO, ['Averías', 'Rentas', 'Nativa', 'Calidad', 'Otros', 'Obsolescencia']);
 });

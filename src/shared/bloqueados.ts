@@ -41,20 +41,45 @@ export function filasBloqueos(c: ColumnasInventario): FilaBloqueo[] {
 const porTexto = new Intl.Collator('es', { numeric: true }).compare;
 const PLANTAS = new Set(CDS_PLANTA);
 
+// ---------- Almacén virtual: por cómo termina el almacén ----------
+
+/**
+ * Los tipos de almacén virtual, por sus dos últimos dígitos: 01 producto, 22 envase, 23 multiempaque y 99 PFN. Los que
+ * terminan en 28 (los de producto de las plantas) van con Producto. Producto es lo que lleva la hoja ZEXI del Excel.
+ */
+export const TIPOS_ALMACEN: readonly { tipo: string; nombre: string; terminan: readonly string[] }[] = [
+  { tipo: '01', nombre: 'Producto', terminan: ['01', '28'] },
+  { tipo: '22', nombre: 'Envase', terminan: ['22'] },
+  { tipo: '23', nombre: 'Multiempaque', terminan: ['23'] },
+  { tipo: '99', nombre: 'PFN', terminan: ['99'] },
+];
+/** El filtro con que abre la página: solo Producto (lo que cuenta el Excel). */
+export const ALMACEN_POR_DEFECTO = '01';
+/** El tipo de un almacén («4101» → «01», «4199» → «99»; sin almacén, Producto, como la hoja ZEXI). */
+export function tipoAlmacen(alm: string): string {
+  const fin = alm.trim().slice(-2);
+  if (!fin) return ALMACEN_POR_DEFECTO;
+  return TIPOS_ALMACEN.find(t => t.terminan.includes(fin))?.tipo ?? fin;
+}
+export const nombreTipoAlmacen = (tipo: string) => TIPOS_ALMACEN.find(t => t.tipo === tipo)?.nombre ?? `Otros (terminan en ${tipo})`;
+/** «terminan en 01 o 28». */
+export const finesTipoAlmacen = (tipo: string) => `terminan en ${(TIPOS_ALMACEN.find(t => t.tipo === tipo)?.terminan ?? [tipo]).join(' o ')}`;
+
 export interface OpcionesBloqueos { dias: number[]; cds: string[]; plantas: string[]; almacenes: string[] }
-/** Días con datos, CD (las plantas aparte, como en Inventario) y almacenes. */
+/** Días con datos, CD (las plantas aparte, como en Inventario) y tipos de almacén (los cuatro siempre; otros si salen). */
 export function opcionesBloqueos(filas: readonly FilaBloqueo[]): OpcionesBloqueos {
-  const dias = new Set<number>(), cds = new Set<string>(), almacenes = new Set<string>();
-  for (const f of filas) { dias.add(f.fecha); cds.add(f.cd); if (f.alm) almacenes.add(f.alm); }
+  const dias = new Set<number>(), cds = new Set<string>(), tipos = new Set<string>(TIPOS_ALMACEN.map(t => t.tipo));
+  const conocidos = tipos.size;
+  for (const f of filas) { dias.add(f.fecha); cds.add(f.cd); tipos.add(tipoAlmacen(f.alm)); }
   const lista = [...cds].sort(porTexto);
   return {
     dias: [...dias].sort((a, b) => a - b),
     cds: lista.filter(c => !PLANTAS.has(c)), plantas: lista.filter(c => PLANTAS.has(c)),
-    almacenes: [...almacenes].sort(porTexto),
+    almacenes: [...[...tipos].slice(0, conocidos), ...[...tipos].slice(conocidos).sort(porTexto)],
   };
 }
 
-/** Los filtros de la página. CD y almacén vacíos: todos (los CD sin las plantas, como en Inventario). */
+/** Los filtros de la página. CD y almacén vacíos: todos (los CD sin las plantas, como en Inventario); almacén = tipos. */
 export interface FiltrosBloqueos { dia: number; cds: readonly string[]; almacenes: readonly string[]; condicion: Condicion | null }
 
 export interface Cantidades { disponible: number; calidad: number; bloqueado: number; total: number }
@@ -71,8 +96,8 @@ export interface ResultadoBloqueos {
   productos: ProductoBloqueo[];
   /** La distribución: solo día y CD (no se mueve con el almacén ni la condición). */
   distribucion: Cantidades;
-  /** Por almacén virtual: la condición elegida o, sin condición, calidad + bloqueado. */
-  porAlmacen: { alm: string; valor: number; calidad: number; bloqueado: number }[];
+  /** Por tipo de almacén virtual: la condición elegida o, sin condición, calidad + bloqueado; con sus almacenes. */
+  porAlmacen: { tipo: string; valor: number; calidad: number; bloqueado: number; almacenes: { alm: string; valor: number }[] }[];
   /** Día por día hasta el día elegido (los últimos DIAS_SEGUIMIENTO días de calendario): CD y almacén. */
   diario: ({ fecha: number } & Cantidades)[];
   /** Lo que está en calidad o bloqueado (con una condición de calidad o bloqueo, solo esa). De más a menos bloqueado. */
@@ -82,11 +107,6 @@ export interface ResultadoBloqueos {
 /** Cuántos días de calendario muestra el seguimiento diario. */
 export const DIAS_SEGUIMIENTO = 31;
 export const claveDetalle = (cd: string, codigo: string) => `${cd}|${codigo}`;
-/**
- * Los almacenes que van en la hoja ZEXI del Excel (y en el inventario de Service Level): los que terminan en 01 o 28.
- * El ZEXI completo de SAP trae también los de averías y otros (4199, 4122…), que no se cuentan.
- */
-export const almacenZexi = (alm: string) => /(?:01|28)$/.test(alm.trim());
 const cero = (): Cantidades => ({ disponible: 0, calidad: 0, bloqueado: 0, total: 0 });
 function sumar(a: Cantidades, f: Pick<FilaBloqueo, 'disponible' | 'calidad' | 'bloqueado'>) {
   a.disponible += f.disponible; a.calidad += f.calidad; a.bloqueado += f.bloqueado; a.total += f.disponible + f.calidad + f.bloqueado;
@@ -102,7 +122,7 @@ export function calcularBloqueos(filas: readonly FilaBloqueo[], filtro: FiltrosB
   const cds = filtro.cds.length ? new Set(filtro.cds) : null;
   const almacenes = filtro.almacenes.length ? new Set(filtro.almacenes) : null;
   const cdOk = (cd: string) => (cds ? cds.has(cd) : !PLANTAS.has(cd));
-  const almOk = (alm: string) => !almacenes || almacenes.has(alm);
+  const almOk = (alm: string) => !almacenes || almacenes.has(tipoAlmacen(alm));
   const { condicion, dia } = filtro;
   const desde = dia - DIAS_SEGUIMIENTO + 1;
 
@@ -110,7 +130,7 @@ export function calcularBloqueos(filas: readonly FilaBloqueo[], filtro: FiltrosB
   const materiales = new Set<string>();
   const porCd = new Map<string, Cantidades>();
   const productos = new Map<string, ProductoBloqueo & { cds: Map<string, number> }>();
-  const porAlmacen = new Map<string, { valor: number; calidad: number; bloqueado: number }>();
+  const porAlmacen = new Map<string, { valor: number; calidad: number; bloqueado: number; almacenes: Map<string, number> }>();
   const diario = new Map<number, Cantidades>();
   const detalle = new Map<string, DetalleBloqueo>();
 
@@ -140,15 +160,15 @@ export function calcularBloqueos(filas: readonly FilaBloqueo[], filtro: FiltrosB
       p.cds.set(f.cd, (p.cds.get(f.cd) ?? 0) + valor);
     }
 
-    if (f.alm) {
-      const enAlm = condicion ? f[condicion] : f.calidad + f.bloqueado;
-      if (enAlm > 0) {
-        const a = porAlmacen.get(f.alm) ?? { valor: 0, calidad: 0, bloqueado: 0 };
-        a.valor += enAlm;
-        if (!condicion || condicion === 'calidad') a.calidad += f.calidad;
-        if (!condicion || condicion === 'bloqueado') a.bloqueado += f.bloqueado;
-        porAlmacen.set(f.alm, a);
-      }
+    const enAlm = condicion ? f[condicion] : f.calidad + f.bloqueado;
+    if (enAlm > 0) {
+      const tipo = tipoAlmacen(f.alm);
+      const a = porAlmacen.get(tipo) ?? { valor: 0, calidad: 0, bloqueado: 0, almacenes: new Map() };
+      a.valor += enAlm;
+      if (!condicion || condicion === 'calidad') a.calidad += f.calidad;
+      if (!condicion || condicion === 'bloqueado') a.bloqueado += f.bloqueado;
+      if (f.alm) a.almacenes.set(f.alm, (a.almacenes.get(f.alm) ?? 0) + enAlm);
+      porAlmacen.set(tipo, a);
     }
 
     const calidad = condicion === 'bloqueado' ? 0 : f.calidad, bloqueado = condicion === 'calidad' ? 0 : f.bloqueado;
@@ -171,7 +191,9 @@ export function calcularBloqueos(filas: readonly FilaBloqueo[], filtro: FiltrosB
       .map(({ cds: m, ...p }) => ({ ...p, porCd: [...m].map(([cd, valor]) => ({ cd, valor })).sort((a, b) => deMayor(a.valor, b.valor)) }))
       .sort((a, b) => deMayor(a.valor, b.valor) || porTexto(a.codigo, b.codigo)),
     distribucion,
-    porAlmacen: [...porAlmacen].map(([alm, a]) => ({ alm, ...a })).sort((a, b) => deMayor(a.valor, b.valor) || porTexto(a.alm, b.alm)),
+    porAlmacen: [...porAlmacen]
+      .map(([tipo, a]) => ({ tipo, ...a, almacenes: [...a.almacenes].map(([alm, valor]) => ({ alm, valor })).sort((x, y) => deMayor(x.valor, y.valor) || porTexto(x.alm, y.alm)) }))
+      .sort((a, b) => deMayor(a.valor, b.valor) || porTexto(a.tipo, b.tipo)),
     diario: [...diario].map(([fecha, c]) => ({ fecha, ...c })).sort((a, b) => a.fecha - b.fecha),
     detalle: [...detalle.values()]
       .map(x => ({ ...x, almacenes: x.almacenes.sort(porTexto) }))
@@ -215,7 +237,7 @@ export function tablasVsAnterior(filas: readonly FilaBloqueo[], filtro: Pick<Fil
     if (!f.calidad && !f.bloqueado) continue;
     if (f.fecha !== filtro.dia && f.fecha !== diaAntes) continue;
     if (cds ? !cds.has(f.cd) : PLANTAS.has(f.cd)) continue;
-    if (almacenes && !almacenes.has(f.alm)) continue;
+    if (almacenes && !almacenes.has(tipoAlmacen(f.alm))) continue;
     if (f.fecha === filtro.dia) {
       const c = hoyCd.get(f.cd) ?? { calidad: 0, bloqueado: 0 };
       c.calidad += f.calidad; c.bloqueado += f.bloqueado;
@@ -288,15 +310,18 @@ export function motivosUsados(l: ListaMotivos, cual: 'bloqueo' | 'calidad'): str
 // ---------- Causas de bloqueo (los motivos de bloqueo escritos en el detalle) ----------
 
 export const SIN_MOTIVO = 'Sin motivo';
+/** Las causas de bloqueo que se eligen en el detalle. */
+export const CAUSAS_BLOQUEO: readonly string[] = ['Averías', 'Rentas', 'Nativa', 'Calidad', 'Otros', 'Obsolescencia'];
 export interface CausaCd { cd: string; hl: number; skus: number }
 export interface CausaBloqueo { causa: string; sinMotivo: boolean; hl: number; skus: number; porCd: CausaCd[] }
 export interface CausasBloqueo { causas: CausaBloqueo[]; total: number; skus: number }
 /** El motivo para agrupar: sin importar mayúsculas, tildes ni espacios de más. */
-const llaveMotivo = (t: string) => t.normalize('NFD').replace(/\p{M}/gu, '').replace(/\s+/g, ' ').trim().toLocaleLowerCase('es');
+export const llaveMotivo = (t: string) => t.normalize('NFD').replace(/\p{M}/gu, '').replace(/\s+/g, ' ').trim().toLocaleLowerCase('es');
 
 /**
  * Los HL bloqueados del detalle (con sus filtros) agrupados por su motivo de bloqueo y, en cada motivo, por CD. El
- * nombre de cada causa es como más HL se escribió. De más a menos HL; lo que aún no tiene motivo va al final.
+ * nombre de cada causa es el de la lista (CAUSAS_BLOQUEO) o, si es otro texto, como más HL se escribió. De más a menos
+ * HL; lo que aún no tiene motivo va al final.
  */
 export function causasBloqueo(detalle: readonly DetalleBloqueo[], l: ListaMotivos): CausasBloqueo {
   const grupos = new Map<string, { nombres: Map<string, number>; hl: number; skus: number; cds: Map<string, CausaCd> }>();
@@ -318,7 +343,7 @@ export function causasBloqueo(detalle: readonly DetalleBloqueo[], l: ListaMotivo
     skus++;
   }
   const causas = [...grupos].map(([k, g]) => ({
-    causa: k ? [...g.nombres].sort((a, b) => b[1] - a[1] || porTexto(a[0], b[0]))[0][0] : SIN_MOTIVO,
+    causa: !k ? SIN_MOTIVO : CAUSAS_BLOQUEO.find(c => llaveMotivo(c) === k) ?? [...g.nombres].sort((a, b) => b[1] - a[1] || porTexto(a[0], b[0]))[0][0],
     sinMotivo: !k, hl: g.hl, skus: g.skus,
     porCd: [...g.cds.values()].sort((a, b) => b.hl - a.hl || porTexto(a.cd, b.cd)),
   })).sort((a, b) => Number(a.sinMotivo) - Number(b.sinMotivo) || b.hl - a.hl || porTexto(a.causa, b.causa));

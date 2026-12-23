@@ -1,18 +1,21 @@
 // Productos bloqueados (Warehouse → /bloqueados): el seguimiento del inventario por condición de SAP, en HL, con el
 // inventario del ZEXI que ya guarda Service Level (Inventario Regional Norte) y, encima, el ZEXI que se sube aquí con
 // «Cargar ZEXI» (solo para este módulo: bloqueados-zexi.ts; sus días reemplazan los del general). Filtros de fecha de
-// corte, CD, almacén virtual y condición (sin el material); primero las tablas de calidad y bloqueado por CD y por SKU
-// frente al día anterior (como las del Excel); tarjetas; inventario por CD; distribución (solo fecha y CD);
-// seguimiento diario; todos los productos con su cantidad; por almacén; las causas de bloqueo (los HL bloqueados por
-// motivo y por CD); y el detalle con los motivos de bloqueo y de calidad, que escriben los administradores (hoja manual «bloqueados:motivos»). Los cálculos: src/shared/bloqueados.ts.
+// corte, CD, almacén virtual (por tipo: Producto, Envase, Multiempaque y PFN; abre en Producto, lo que cuenta el
+// Excel) y condición (sin el material); primero las tablas de calidad y bloqueado por CD y por SKU frente al día
+// anterior (como las del Excel); tarjetas; inventario por CD; distribución (solo fecha y CD); seguimiento diario; todos
+// los productos con su cantidad; por tipo de almacén; las causas de bloqueo (los HL bloqueados por motivo y por CD); y
+// el detalle con los motivos de bloqueo (de una lista) y de calidad, que escriben los administradores (hoja manual
+// «bloqueados:motivos»). Los cálculos: src/shared/bloqueados.ts.
 // Misma familia visual que Bajas (t1.css y bajas.css); tema, usuario y salida: modulos.ts.
 import { porId } from './dom';
 import { SIN_CONEXION, consultarEstados, crear, fecha, fechaLarga, formatoMomento, pedirBloqueados, pedirDatos, plural, porTexto } from './inventario-comun';
 import { cargarZexi } from './bloqueados-zexi';
 import type { CargaInventario } from './inventario-comun';
 import {
-  CONDICIONES, CONDICION_SAP, DIAS_SEGUIMIENTO, ID_MOTIVOS, MAX_MOTIVO, NOMBRE_CONDICION, SIN_MOTIVO,
-  calcularBloqueos, causasBloqueo, conMotivo, deCondicion, filasBloqueos, leerMotivos, motivosUsados, opcionesBloqueos, tablasVsAnterior,
+  ALMACEN_POR_DEFECTO, CAUSAS_BLOQUEO, CONDICIONES, CONDICION_SAP, DIAS_SEGUIMIENTO, ID_MOTIVOS, MAX_MOTIVO, NOMBRE_CONDICION, SIN_MOTIVO,
+  calcularBloqueos, causasBloqueo, conMotivo, deCondicion, filasBloqueos, finesTipoAlmacen, leerMotivos, llaveMotivo, motivosUsados,
+  nombreTipoAlmacen, opcionesBloqueos, tablasVsAnterior,
 } from '../shared/bloqueados';
 import type {
   Cantidades, Condicion, DetalleBloqueo, FilaBloqueo, FilaVsAnterior, ListaMotivos, OpcionesBloqueos, ResultadoBloqueos, TablasVsAnterior,
@@ -58,7 +61,7 @@ let carga: CargaInventario | null = null;
 /** El ZEXI subido en este módulo («Cargar ZEXI»). */
 let cargaPropia: CargaInventario | null = null;
 let resultado: ResultadoBloqueos | null = null;
-const filtro: Filtro = { dia: 0, cds: [], almacenes: [], condicion: null };
+const filtro: Filtro = { dia: 0, cds: [], almacenes: [ALMACEN_POR_DEFECTO], condicion: null };
 let diaPorDefecto = true;
 let cargando: Promise<void> | null = null;
 
@@ -376,19 +379,23 @@ function pintarGraficos(r: ResultadoBloqueos) {
     filas: [...p.porCd.slice(0, 8).map(x => ({ nombre: x.cd, valor: conHl(x.valor) })), ...(p.porCd.length > 8 ? [{ nombre: `y ${p.porCd.length - 8} CD más`, valor: '' }] : []), { nombre: 'Total', valor: conHl(p.valor), fuerte: true }],
   })), undefined, `Ningún producto ${tituloCondicion(vista)} con estos filtros.`));
 
-  // Por almacén virtual: la condición elegida o, sin condición, calidad + bloqueado.
-  porId('bqGAlmS').textContent = `${plural(r.porAlmacen.length, 'almacén', 'almacenes')} · ${c ? `solo ${CONDICION_SAP[c]}` : 'en calidad + bloqueado'}`;
+  // Por tipo de almacén virtual: la condición elegida o, sin condición, calidad + bloqueado.
+  porId('bqGAlmS').textContent = `${plural(r.porAlmacen.length, 'tipo de almacén', 'tipos de almacén')} · ${c ? `solo ${CONDICION_SAP[c]}` : 'en calidad + bloqueado'}`;
   ponerDibujo('bqGAlm', () => {
     const caja = porId('bqGAlm');
     const dibujo = crear('div');
     const partes: Condicion[] = c ? [c] : ['calidad', 'bloqueado'];
     caja.replaceChildren(leyenda(partes.map(k => ({ nombre: NOMBRE_CONDICION[k], color: COLOR[k] }))), dibujo);
     dibujarBarras(dibujo, r.porAlmacen.map(a => ({
-      clave: a.alm, etiqueta: `Alm. ${a.alm}`, titulo: `Almacén ${a.alm}`, total: a.valor,
+      clave: a.tipo, etiqueta: nombreTipoAlmacen(a.tipo), titulo: `${nombreTipoAlmacen(a.tipo)} (${finesTipoAlmacen(a.tipo)})`, total: a.valor,
       partes: c ? [{ valor: a.valor, color: COLOR[c] }] : [{ valor: a.calidad, color: COLOR.calidad }, { valor: a.bloqueado, color: COLOR.bloqueado }],
-      filas: c ? [{ nombre: NOMBRE_CONDICION[c], valor: conHl(a.valor), color: COLOR[c], fuerte: true }]
-        : [{ nombre: 'En calidad', valor: conHl(a.calidad), color: COLOR.calidad }, { nombre: 'Bloqueado', valor: conHl(a.bloqueado), color: COLOR.bloqueado }, { nombre: 'Total', valor: conHl(a.valor), fuerte: true }],
-      elegida: filtro.almacenes.includes(a.alm),
+      filas: [
+        ...(c ? [{ nombre: NOMBRE_CONDICION[c], valor: conHl(a.valor), color: COLOR[c], fuerte: true }]
+          : [{ nombre: 'En calidad', valor: conHl(a.calidad), color: COLOR.calidad }, { nombre: 'Bloqueado', valor: conHl(a.bloqueado), color: COLOR.bloqueado }, { nombre: 'Total', valor: conHl(a.valor), fuerte: true }]),
+        ...a.almacenes.slice(0, 6).map(x => ({ nombre: `Alm. ${x.alm}`, valor: conHl(x.valor) })),
+        ...(a.almacenes.length > 6 ? [{ nombre: `y ${a.almacenes.length - 6} almacenes más`, valor: '' }] : []),
+      ],
+      elegida: filtro.almacenes.includes(a.tipo),
     })), b => alternar('almacenes', b.clave), 'Ningún almacén con estos filtros.');
   });
 }
@@ -406,16 +413,13 @@ const notaDetalle = porId('bqDetNota');
 let puedeEscribir = document.documentElement.dataset.rol === 'administrador';
 document.addEventListener('solo-lectura', e => { puedeEscribir = !(e as CustomEvent<boolean>).detail; pintarDetalle(); });
 
-const listaBloqueo = crear('datalist');
-listaBloqueo.id = 'bqListaBloqueo';
 const listaCalidad = crear('datalist');
 listaCalidad.id = 'bqListaCalidad';
-document.body.append(listaBloqueo, listaCalidad);
+document.body.append(listaCalidad);
 
 let motivos: ListaMotivos = { motivos: {} };
 let motivosListos = false;
 function pintarSugerencias() {
-  listaBloqueo.replaceChildren(...motivosUsados(motivos, 'bloqueo').slice(0, 40).map(t => new Option(t)));
   listaCalidad.replaceChildren(...motivosUsados(motivos, 'calidad').slice(0, 40).map(t => new Option(t)));
 }
 
@@ -427,13 +431,24 @@ function celdaMotivo(x: DetalleBloqueo, cual: 'bloqueo' | 'calidad'): HTMLTableC
   if (m && texto) td.title = `Lo escribió ${m.usuario || 'alguien'}${momentoValido(m.actualizado)}`;
   if (!cantidad && !texto) { td.append(crear('span', 'bq-sin', '—')); return td; }
   if (!puedeEscribir || !motivosListos) { td.append(crear('span', texto ? 'bq-motivo-texto' : 'bq-sin', texto || 'Sin motivo')); return td; }
+  if (cual === 'bloqueo') {
+    // El motivo de bloqueo se elige de la lista (un texto de antes que no esté en ella se conserva como otra opción).
+    const lista = crear('select', 'bq-motivo-campo bq-motivo-lista');
+    const deLista = CAUSAS_BLOQUEO.find(c => llaveMotivo(c) === llaveMotivo(texto));
+    lista.append(new Option('Elige el motivo', ''), ...CAUSAS_BLOQUEO.map(c => new Option(c)), ...(texto && !deLista ? [new Option(texto)] : []));
+    lista.value = texto ? deLista ?? texto : '';
+    lista.setAttribute('aria-label', `Motivo de bloqueo de ${x.descripcion} en ${x.cd}`);
+    lista.addEventListener('change', () => void guardarMotivo(x, cual, lista));
+    td.append(lista);
+    return td;
+  }
   const campo = crear('input', 'bq-motivo-campo');
   campo.type = 'text';
   campo.maxLength = MAX_MOTIVO;
   campo.value = texto;
-  campo.placeholder = cual === 'bloqueo' ? 'Motivo de bloqueo' : 'Motivo de calidad';
-  campo.setAttribute('list', cual === 'bloqueo' ? listaBloqueo.id : listaCalidad.id);
-  campo.setAttribute('aria-label', `Motivo de ${cual === 'bloqueo' ? 'bloqueo' : 'calidad'} de ${x.descripcion} en ${x.cd}`);
+  campo.placeholder = 'Motivo de calidad';
+  campo.setAttribute('list', listaCalidad.id);
+  campo.setAttribute('aria-label', `Motivo de calidad de ${x.descripcion} en ${x.cd}`);
   campo.addEventListener('change', () => void guardarMotivo(x, cual, campo));
   campo.addEventListener('keydown', e => { if (e.key === 'Enter') campo.blur(); if (e.key === 'Escape') { campo.value = motivos.motivos[x.clave]?.[cual] ?? ''; campo.blur(); } });
   td.append(campo);
@@ -497,7 +512,7 @@ buscar.addEventListener('input', () => { paginaDetalle = 0; pintarDetalle(); });
 function pintarNotaDetalle(error = '') {
   notaDetalle.dataset.tipo = error ? 'error' : '';
   notaDetalle.textContent = error || (!motivosListos ? 'Cargando los motivos…'
-    : puedeEscribir ? 'Escribe el motivo en su casilla: se guarda al salir de ella (o con Enter) y lo ve todo el equipo.'
+    : puedeEscribir ? 'Elige el motivo de bloqueo y escribe el de calidad: se guarda al cambiarlo (o con Enter) y lo ve todo el equipo.'
       : 'Los motivos los escriben los administradores.');
 }
 
@@ -530,7 +545,7 @@ async function cargarMotivos() {
 
 /** Los guardados, uno detrás de otro (dos casillas seguidas no se pisan). */
 let cola: Promise<unknown> = Promise.resolve();
-function guardarMotivo(x: DetalleBloqueo, cual: 'bloqueo' | 'calidad', campo: HTMLInputElement) {
+function guardarMotivo(x: DetalleBloqueo, cual: 'bloqueo' | 'calidad', campo: HTMLInputElement | HTMLSelectElement) {
   const texto = campo.value;
   const usuario = porId('userName').textContent?.trim() || 'Sin nombre';
   campo.classList.remove('bq-guardado', 'bq-con-error');
@@ -739,7 +754,7 @@ function textoCds() {
 }
 function pintarResumen(r: ResultadoBloqueos) {
   const partes = [fechaLarga(filtro.dia), textoCds()];
-  if (filtro.almacenes.length) partes.push(filtro.almacenes.length === 1 ? `almacén ${filtro.almacenes[0]}` : `${filtro.almacenes.length} almacenes`);
+  if (filtro.almacenes.length) partes.push(filtro.almacenes.length === 1 ? `almacén ${nombreTipoAlmacen(filtro.almacenes[0])}` : `${filtro.almacenes.length} tipos de almacén`);
   partes.push(r.tarjetas.total ? `bloqueado ${conHl(r.tarjetas.bloqueado)} (${porcentaje(r.tarjetas.bloqueado, r.tarjetas.total)}) · en calidad ${conHl(r.tarjetas.calidad)}` : 'sin inventario');
   if (filtro.condicion) partes.push(`condición: ${CONDICION_SAP[filtro.condicion]}`);
   resumenTexto.dataset.tipo = '';
@@ -838,10 +853,10 @@ function llenarMultis() {
     ...opciones.plantas.map(cd => casilla(cd, cd, filtro.cds.includes(cd), 'planta')),
   );
   multiAlms.lista.classList.toggle('t1-multi-lista-2', opciones.almacenes.length > 8);
-  multiAlms.lista.replaceChildren(...opciones.almacenes.map(a => casilla(a, a, filtro.almacenes.includes(a))));
-  const texto = (elegidos: string[], todos: string) => (!elegidos.length ? todos : elegidos.length === 1 ? elegidos[0] : `${elegidos.length} elegidos`);
+  multiAlms.lista.replaceChildren(...opciones.almacenes.map(t => casilla(t, nombreTipoAlmacen(t), filtro.almacenes.includes(t), finesTipoAlmacen(t))));
+  const texto = (elegidos: string[], todos: string, nombre = (v: string) => v) => (!elegidos.length ? todos : elegidos.length === 1 ? nombre(elegidos[0]) : `${elegidos.length} elegidos`);
   multiCds.valor.textContent = texto(filtro.cds, 'Todos los CD');
-  multiAlms.valor.textContent = texto(filtro.almacenes, 'Todos');
+  multiAlms.valor.textContent = texto(filtro.almacenes, 'Todos', nombreTipoAlmacen);
   multiCds.boton.classList.toggle('t1-con-valor', filtro.cds.length > 0);
   multiAlms.boton.classList.toggle('t1-con-valor', filtro.almacenes.length > 0);
 }
@@ -852,7 +867,7 @@ function alternar(cual: Lista, valor: string) {
   const i = elegidos.indexOf(valor);
   if (i >= 0) elegidos.splice(i, 1); else elegidos.push(valor);
   elegidos.sort(porTexto);
-  const nombre = cual === 'cds' ? `CD ${valor}` : `almacén ${valor}`;
+  const nombre = cual === 'cds' ? `CD ${valor}` : `almacén ${nombreTipoAlmacen(valor)}`;
   anuncio.textContent = i >= 0 ? `Se quitó el filtro ${nombre}.` : `Filtro aplicado: ${nombre}.`;
   pintarFiltros();
   recalcular();
@@ -883,7 +898,7 @@ function pintarFiltros() {
   const lista = porId('bqActivos');
   const activos: [() => void, string][] = [
     ...filtro.cds.map(v => [() => alternar('cds', v), `CD: ${v}`] as [() => void, string]),
-    ...filtro.almacenes.map(v => [() => alternar('almacenes', v), `Almacén: ${v}`] as [() => void, string]),
+    ...filtro.almacenes.map(v => [() => alternar('almacenes', v), `Almacén: ${nombreTipoAlmacen(v)}`] as [() => void, string]),
     ...(filtro.condicion ? [[() => ponerCondicion(null), `Condición: ${CONDICION_SAP[filtro.condicion]}`] as [() => void, string]] : []),
   ];
   lista.hidden = !activos.length;
@@ -922,11 +937,11 @@ for (const tarjeta of tarjetas) {
 }
 porId('bqLimpiar').addEventListener('click', () => {
   filtro.cds = [];
-  filtro.almacenes = [];
+  filtro.almacenes = [ALMACEN_POR_DEFECTO];
   filtro.condicion = null;
   if (opciones?.dias.length) filtro.dia = opciones.dias[opciones.dias.length - 1];
   diaPorDefecto = true;
-  anuncio.textContent = 'Se quitaron los filtros.';
+  anuncio.textContent = 'Se quitaron los filtros (el almacén vuelve a Producto).';
   pintarFiltros();
   recalcular();
 });
