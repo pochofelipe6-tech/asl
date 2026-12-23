@@ -307,32 +307,60 @@ export function motivosUsados(l: ListaMotivos, cual: 'bloqueo' | 'calidad'): str
   return [...cuenta].sort((a, b) => b[1] - a[1] || porTexto(a[0], b[0])).map(([t]) => t);
 }
 
-// ---------- Causas de bloqueo (los motivos de bloqueo escritos en el detalle) ----------
+// ---------- Causas de bloqueo (los motivos de bloqueo del detalle) ----------
 
 export const SIN_MOTIVO = 'Sin motivo';
-/** Las causas de bloqueo que se eligen en el detalle. */
+/** Las causas de bloqueo que se eligen en el detalle (las columnas de la tabla de motivos, en este orden). */
 export const CAUSAS_BLOQUEO: readonly string[] = ['Averías', 'Rentas', 'Nativa', 'Calidad', 'Otros', 'Obsolescencia'];
+const OTROS = 'Otros';
 export interface CausaCd { cd: string; hl: number; skus: number }
 export interface CausaBloqueo { causa: string; sinMotivo: boolean; hl: number; skus: number; porCd: CausaCd[] }
 export interface CausasBloqueo { causas: CausaBloqueo[]; total: number; skus: number }
-/** El motivo para agrupar: sin importar mayúsculas, tildes ni espacios de más. */
+/** El motivo para comparar: sin importar mayúsculas, tildes ni espacios de más. */
 export const llaveMotivo = (t: string) => t.normalize('NFD').replace(/\p{M}/gu, '').replace(/\s+/g, ' ').trim().toLocaleLowerCase('es');
 
+/** Cuántas letras hay que cambiar, quitar o poner para pasar de un texto al otro. */
+function distancia(a: string, b: string): number {
+  let antes = Array.from({ length: b.length + 1 }, (_, j) => j);
+  for (let i = 1; i <= a.length; i++) {
+    const fila = [i];
+    for (let j = 1; j <= b.length; j++) fila[j] = Math.min(antes[j] + 1, fila[j - 1] + 1, antes[j - 1] + (a[i - 1] === b[j - 1] ? 0 : 1));
+    antes = fila;
+  }
+  return antes[b.length];
+}
 /**
- * Los HL bloqueados del detalle (con sus filtros) agrupados por su motivo de bloqueo y, en cada motivo, por CD. El
- * nombre de cada causa es el de la lista (CAUSAS_BLOQUEO) o, si es otro texto, como más HL se escribió. De más a menos
- * HL; lo que aún no tiene motivo va al final.
+ * La causa de la lista que corresponde a un motivo escrito, sin importar mayúsculas, tildes ni una o dos letras de
+ * diferencia (los escritos a mano antes de la lista: «Averias», «Obsolesencia»). null si no se parece a ninguna.
+ */
+export function causaDeLista(texto: string): string | null {
+  const k = llaveMotivo(texto);
+  if (!k) return null;
+  let mejor: string | null = null, menor = Infinity;
+  for (const c of CAUSAS_BLOQUEO) {
+    const d = distancia(k, llaveMotivo(c));
+    if (d < menor) { menor = d; mejor = c; }
+  }
+  return menor <= (k.length >= 6 ? 2 : 1) ? mejor : null;
+}
+/** La causa con que cuenta un motivo guardado: la de la lista, «Otros» si es otro texto, null si no tiene. */
+const causaDe = (l: ListaMotivos, clave: string) => {
+  const texto = l.motivos[clave]?.bloqueo.trim() ?? '';
+  return texto ? causaDeLista(texto) ?? OTROS : null;
+};
+
+/**
+ * Los HL bloqueados del detalle (con sus filtros) por causa de bloqueo y, en cada una, por CD. Un motivo escrito que no
+ * se parece a ninguna causa de la lista cuenta en «Otros». De más a menos HL; lo que aún no tiene motivo va al final.
  */
 export function causasBloqueo(detalle: readonly DetalleBloqueo[], l: ListaMotivos): CausasBloqueo {
-  const grupos = new Map<string, { nombres: Map<string, number>; hl: number; skus: number; cds: Map<string, CausaCd> }>();
+  const grupos = new Map<string, { hl: number; skus: number; cds: Map<string, CausaCd> }>();
   let total = 0, skus = 0;
   for (const x of detalle) {
     if (!(x.bloqueado > 0)) continue;
-    const texto = (l.motivos[x.clave]?.bloqueo ?? '').replace(/\s+/g, ' ').trim();
-    const k = texto ? llaveMotivo(texto) : '';
-    let g = grupos.get(k);
-    if (!g) grupos.set(k, g = { nombres: new Map(), hl: 0, skus: 0, cds: new Map() });
-    g.nombres.set(texto, (g.nombres.get(texto) ?? 0) + x.bloqueado);
+    const causa = causaDe(l, x.clave) ?? SIN_MOTIVO;
+    let g = grupos.get(causa);
+    if (!g) grupos.set(causa, g = { hl: 0, skus: 0, cds: new Map() });
     g.hl += x.bloqueado;
     g.skus++;
     const c = g.cds.get(x.cd) ?? { cd: x.cd, hl: 0, skus: 0 };
@@ -342,12 +370,39 @@ export function causasBloqueo(detalle: readonly DetalleBloqueo[], l: ListaMotivo
     total += x.bloqueado;
     skus++;
   }
-  const causas = [...grupos].map(([k, g]) => ({
-    causa: !k ? SIN_MOTIVO : CAUSAS_BLOQUEO.find(c => llaveMotivo(c) === k) ?? [...g.nombres].sort((a, b) => b[1] - a[1] || porTexto(a[0], b[0]))[0][0],
-    sinMotivo: !k, hl: g.hl, skus: g.skus,
+  const causas = [...grupos].map(([causa, g]) => ({
+    causa, sinMotivo: causa === SIN_MOTIVO, hl: g.hl, skus: g.skus,
     porCd: [...g.cds.values()].sort((a, b) => b.hl - a.hl || porTexto(a.cd, b.cd)),
   })).sort((a, b) => Number(a.sinMotivo) - Number(b.sinMotivo) || b.hl - a.hl || porTexto(a.causa, b.causa));
   return { causas, total, skus };
+}
+
+/** Una fila de la tabla de motivos: HL en calidad, bloqueados y total, y los bloqueados por causa (orden de CAUSAS_BLOQUEO). */
+export interface FilaMotivos { cd: string; calidad: number; bloqueado: number; total: number; porCausa: number[]; sinMotivo: number }
+export interface TablaMotivos { filas: FilaMotivos[]; total: FilaMotivos }
+/**
+ * La tabla de HL bloqueados por motivo y CD (como la del Excel): por CD, los HL en calidad, los bloqueados, el total y
+ * los bloqueados de cada causa de la lista, más los que aún no tienen motivo. Con el detalle de la página (sus
+ * filtros). De más a menos bloqueado.
+ */
+export function tablaMotivos(detalle: readonly DetalleBloqueo[], l: ListaMotivos): TablaMotivos {
+  const nueva = (cd: string): FilaMotivos => ({ cd, calidad: 0, bloqueado: 0, total: 0, porCausa: CAUSAS_BLOQUEO.map(() => 0), sinMotivo: 0 });
+  const porCd = new Map<string, FilaMotivos>();
+  const total = nueva('Total');
+  for (const x of detalle) {
+    if (!(x.calidad > 0) && !(x.bloqueado > 0)) continue;
+    let f = porCd.get(x.cd);
+    if (!f) porCd.set(x.cd, f = nueva(x.cd));
+    const causa = x.bloqueado > 0 ? causaDe(l, x.clave) : null;
+    for (const y of [f, total]) {
+      y.calidad += x.calidad;
+      y.bloqueado += x.bloqueado;
+      y.total += x.calidad + x.bloqueado;
+      if (!(x.bloqueado > 0)) continue;
+      if (causa) y.porCausa[CAUSAS_BLOQUEO.indexOf(causa)] += x.bloqueado; else y.sinMotivo += x.bloqueado;
+    }
+  }
+  return { filas: [...porCd.values()].sort((a, b) => b.bloqueado - a.bloqueado || b.total - a.total || porTexto(a.cd, b.cd)), total };
 }
 
 // ---------- Para el resumen de Walle (Warehouse) ----------
