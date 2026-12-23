@@ -192,6 +192,23 @@ test('capacidades de la hoja «Ocupación»: solo la primera tabla; la segunda (
   assert.deepEqual([...capacidadesDeHoja(hoja, compartidos)], [['cucuta', 38445.259647140949]]);
 });
 
+test('capacidades de la hoja «Ocupación»: con otra tabla arriba a la derecha vale la que busca en Capacidades', () => {
+  const compartidos = textosCompartidos('<sst><si><t>CD</t></si><si><t>Capacidad</t></si><si><t>% Ocupación</t></si><si><t>Cúcuta</t></si><si><t>Turbaco</t></si><si><t>Galapa</t></si><si><t xml:space="preserve"> Regional</t></si></sst>');
+  // Arriba a la derecha: AO tiene otros CD en otro orden; BC–BL es una tabla pegada a mano (Cúcuta con la capacidad vieja).
+  const arriba = `
+    <row r="1"><c r="AO1" t="s"><v>0</v></c><c r="BC1" t="s"><v>0</v></c><c r="BL1" t="s"><v>1</v></c><c r="BM1" t="s"><v>2</v></c></row>
+    <row r="2"><c r="AO2" t="s"><v>5</v></c><c r="BC2" t="s"><v>3</v></c><c r="BL2"><v>38445.26</v></c></row>
+    <row r="3"><c r="AO3" t="s"><v>3</v></c><c r="BC3" t="s"><v>4</v></c><c r="BL3"><v>38541.93</v></c></row>`;
+  const tabla = `
+    <row r="13"><c r="A13" t="s"><v>0</v></c><c r="J13" t="s"><v>1</v></c><c r="K13" t="s"><v>2</v></c></row>
+    <row r="14"><c r="A14" t="s"><v>3</v></c><c r="J14" s="230"><f>VLOOKUP(A14,[2]Capacidades!$C:$F,4,0)</f><v>40000</v></c></row>
+    <row r="15"><c r="A15" t="s"><v>4</v></c><c r="J15"><f>VLOOKUP(A15,[2]Capacidades!$C:$F,4,0)</f><v>38541.93</v></c></row>
+    <row r="16"><c r="A16" t="s"><v>6</v></c><c r="J16"><v>78541.93</v></c></row>`;
+  assert.deepEqual([...capacidadesDeHoja(`<worksheet><sheetData>${arriba}${tabla}</sheetData></worksheet>`, compartidos)], [['cucuta', 40000], ['turbaco', 38541.93]]);
+  // Sin fórmulas, la primera; y cada Capacidad va con el CD de su tabla (BC), no con el primero de la fila (AO).
+  assert.deepEqual([...capacidadesDeHoja(`<worksheet><sheetData>${arriba}</sheetData></worksheet>`, compartidos)], [['cucuta', 38445.26], ['turbaco', 38541.93]]);
+});
+
 test('días armados con SAP: un día con la segunda tabla del 3.1 es del Excel aunque no tenga la marca', async () => {
   const { diasArmadosConSap } = await import('../src/shared/inventario.ts');
   // 1 y 3 sin marca; el 2 trae la segunda tabla de Ocupación (solo la escribe el 3.1): el 3, posterior, es de SAP.

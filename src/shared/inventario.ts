@@ -112,29 +112,36 @@ export class LectorRegistrosCache {
 }
 
 /**
- * Tabla de capacidades de una hoja (la de "Ocupación"): la primera fila de encabezado con CD, Capacidad y % Ocupación,
- * y sus CD hasta «Regional» o la primera fila vacía. En el 3.1 es la primera tabla (busca la capacidad en Capacidades
- * País); la segunda, más abajo, tiene su capacidad pegada a mano y no se mezcla.
+ * Tabla de capacidades de una hoja (la de "Ocupación"): una fila de encabezado con CD, Capacidad y % Ocupación, y sus CD
+ * hasta «Regional» o la primera fila vacía. Cada Capacidad va con el CD más cercano a su izquierda (la hoja tiene varias
+ * tablas lado a lado). En el 3.1 vale la que busca la capacidad en Capacidades País (con fórmula); si ninguna la busca, la
+ * primera. Las otras (arriba a la derecha o más abajo) tienen la capacidad pegada a mano y no se mezclan.
  */
 export function capacidadesDeHoja(hojaXml: string, compartidos: readonly string[]): Map<string, number> {
   const filas = celdasDeHoja(hojaXml, compartidos);
-  const resultado = new Map<string, number>();
-  const orden = [...filas.keys()].sort((a, b) => a - b);
-  for (const f of orden) {
-    const celdas = filas.get(f)!;
-    const buscar = (nombre: string) => [...celdas].find(([, v]) => texto(v) === nombre)?.[0];
-    const colCd = buscar('cd'), colCap = buscar('capacidad');
-    if (!colCd || !colCap || !buscar('% ocupacion')) continue;
-    // Solo filas seguidas: una fila vacía no está en el mapa y termina la tabla.
-    for (let g = f + 1; filas.has(g); g++) {
-      const fila = filas.get(g)!;
-      const cd = fila.get(colCd), cap = fila.get(colCap);
-      if (typeof cd !== 'string' || !cd.trim() || ['regional', 'cd'].includes(texto(cd))) break;
-      if (typeof cap === 'number' && Number.isFinite(cap) && cap > 0) resultado.set(texto(cd), cap);
+  const numeroCol = (col: string) => [...col].reduce((n, l) => n * 26 + l.charCodeAt(0) - 64, 0);
+  const tablas: { fila: number; colCd: string; colCap: string; datos: Map<string, number> }[] = [];
+  for (const f of [...filas.keys()].sort((a, b) => a - b)) {
+    const celdas = [...filas.get(f)!].sort(([a], [b]) => numeroCol(a) - numeroCol(b));
+    const cols = (nombre: string) => celdas.filter(([, v]) => texto(v) === nombre).map(([c]) => c);
+    const ocupacion = cols('% ocupacion');
+    for (const colCap of cols('capacidad')) {
+      const colCd = cols('cd').filter(c => numeroCol(c) < numeroCol(colCap)).at(-1);
+      if (!colCd || !ocupacion.some(c => numeroCol(c) > numeroCol(colCap))) continue;
+      const datos = new Map<string, number>();
+      // Solo filas seguidas: una fila vacía no está en el mapa y termina la tabla.
+      for (let g = f + 1; filas.has(g); g++) {
+        const fila = filas.get(g)!;
+        const cd = fila.get(colCd), cap = fila.get(colCap);
+        if (typeof cd !== 'string' || !cd.trim() || ['regional', 'cd'].includes(texto(cd))) break;
+        if (typeof cap === 'number' && Number.isFinite(cap) && cap > 0) datos.set(texto(cd), cap);
+      }
+      if (datos.size) tablas.push({ fila: f, colCd, colCap, datos });
     }
-    break;
   }
-  return resultado;
+  const buscaCapacidades = (t: (typeof tablas)[number]) =>
+    new RegExp(`<c\\b[^>]*\\br="${t.colCap}${t.fila + 1}"[^>]*>\\s*<f\\b[^>]*>[^<]*Capacidades`, 'i').test(hojaXml);
+  return (tablas.find(buscaCapacidades) ?? tablas[0])?.datos ?? new Map();
 }
 
 /**
