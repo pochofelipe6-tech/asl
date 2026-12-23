@@ -26,9 +26,6 @@ const cifraEntera = (n: number) => cifra(n);
 /** Mediodía UTC del día: así el formato no cambia de día por la zona horaria del equipo. */
 const fechaDe = (dia: string) => new Date(`${dia}T12:00:00Z`);
 const formatoFecha = new Intl.DateTimeFormat('es-CO', { day: '2-digit', month: '2-digit', year: 'numeric', timeZone: 'UTC' });
-const formatoMesCorto = new Intl.DateTimeFormat('es-CO', { month: 'short', timeZone: 'UTC' });
-/** "26 nov", para el eje de los gráficos por día. */
-const diaCorto = (dia: string) => `${Number(dia.slice(8, 10))} ${formatoMesCorto.format(fechaDe(dia)).replace('.', '')}`;
 const formatoSemana = new Intl.DateTimeFormat('es-CO', { weekday: 'long', timeZone: 'UTC' });
 const formatoMes = new Intl.DateTimeFormat('es-CO', { month: 'long', year: 'numeric', timeZone: 'UTC' });
 const mayuscula = (t: string) => t.charAt(0).toUpperCase() + t.slice(1);
@@ -360,7 +357,8 @@ function dibujar(g: Grafico, animar = true) {
     return texto ? { texto, chica: false } : { texto: abreviada(t), chica: true };
   });
 
-  // Etiquetas del eje horizontal: rectas en una o dos líneas si caben; inclinadas si no (CD), o salteadas (días).
+  // Etiquetas del eje horizontal: rectas en una o dos líneas si caben; si no, inclinadas. Los días van todos (solo el
+  // número); solo si ni inclinados caben (un periodo muy largo en una pantalla angosta) se saltan los necesarios.
   let inclinar = false;
   let saltar = 1;
   let lineas: string[][] = [];
@@ -370,7 +368,8 @@ function dibujar(g: Grafico, animar = true) {
     inclinar = masAncha > hueco - 6;
   } else {
     const masAncha = Math.max(...g.columnas.map(c => anchoTexto(c.etiqueta)));
-    saltar = Math.max(1, Math.ceil((masAncha + 10) / hueco));
+    inclinar = masAncha + 6 > hueco;
+    saltar = inclinar ? Math.max(1, Math.ceil(14 / hueco)) : 1;
   }
   const masLarga = Math.max(...g.columnas.map(c => anchoTexto(c.etiqueta)));
   // Texto inclinado 40°: baja sen(40°) ≈ 0,64 de su largo, más el alto de la letra.
@@ -424,8 +423,10 @@ function dibujar(g: Grafico, animar = true) {
         lineas[i].forEach((l, k) => texto.append(nodo('tspan', { x: centro, dy: k ? 14 : 0 }, l)));
         grupo.append(texto);
       }
-    } else if (i % saltar === 0) {
-      grupo.append(nodo('text', { x: centro, y: base + 18, 'text-anchor': 'middle', class: 'aa-eje aa-eje-x' }, c.etiqueta));
+    } else if ((n - 1 - i) % saltar === 0) {
+      grupo.append(inclinar
+        ? nodo('text', { x: centro, y: base + 14, 'text-anchor': 'end', transform: `rotate(-40 ${centro} ${base + 14})`, class: 'aa-eje aa-eje-x' }, c.etiqueta)
+        : nodo('text', { x: centro, y: base + 18, 'text-anchor': 'middle', class: 'aa-eje aa-eje-x' }, c.etiqueta));
     }
     const mostrar = (cx: number, cy: number) => {
       svg.classList.add('aa-enfoque');
@@ -501,7 +502,7 @@ function columnasPorDia(r: ResumenActivos, refs: readonly Referencia[], desde: s
   if (!r.porDia.size) return [];
   return diasEntre(desde, hasta).map(dia => {
     const fila = r.porDia.get(dia);
-    return { etiqueta: diaCorto(dia), titulo: `${nombreDia(dia)}, ${fecha(dia)}${fila ? '' : ' · sin conteos'}`, valores: refs.map(ref => fila?.cantidades[ref.clave] ?? 0) };
+    return { etiqueta: String(Number(dia.slice(8, 10))), titulo: `${nombreDia(dia)}, ${fecha(dia)}${fila ? '' : ' · sin conteos'}`, valores: refs.map(ref => fila?.cantidades[ref.clave] ?? 0) };
   });
 }
 

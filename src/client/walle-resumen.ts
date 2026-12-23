@@ -271,7 +271,7 @@ export function abrirResumen(doc: Document, datos: DatosResumen, al: { escuchar:
   const cabeza = el('header', 'wr-cabeza');
   const foto = el('div', 'wr-foto');
   const cara = el('img', 'wr-cara');
-  cara.src = '/img/wall-e/cara.png';
+  cara.src = '/img/wall-e/cara.png?v=walle2';
   cara.alt = '';
   const titulos = el('div', 'wr-titulos');
   const h2 = el('h2');

@@ -130,7 +130,7 @@ function ponerSora() {
   enlace.setAttribute('aria-expanded', 'false');
   enlace.setAttribute('aria-controls', 'soraPanel');
   const imagen = document.createElement('img');
-  imagen.src = '/img/wall-e/boton.png';
+  imagen.src = '/img/wall-e/boton.png?v=walle2';
   imagen.alt = '';
   imagen.decoding = 'async';
   imagen.addEventListener('error', () => enlace.classList.add('sin-imagen'));
@@ -145,7 +145,7 @@ function ponerSora() {
   panel.hidden = true;
   panel.setAttribute('role', 'dialog');
   panel.setAttribute('aria-label', 'Chat con Walle');
-  panel.innerHTML = '<header class="sora-panel-cabeza"><img src="/img/wall-e/cara.png" alt=""><span><strong>Walle</strong><small>Asistente de la operación</small></span>'
+  panel.innerHTML = '<header class="sora-panel-cabeza"><img src="/img/wall-e/cara.png?v=walle2" alt=""><span><strong>Walle</strong><small>Asistente de la operación</small></span>'
     + '<a class="sora-panel-boton" href="/wall-e" title="Abrir en pantalla completa" aria-label="Abrir Walle en pantalla completa"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M14 4h6v6M10 20H4v-6M20 4l-7 7M4 20l7-7"/></svg></a>'
     + '<button class="sora-panel-boton" type="button" title="Cerrar" aria-label="Cerrar el chat con Walle"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"/></svg></button></header>';
   let marco: HTMLIFrameElement | null = null;
