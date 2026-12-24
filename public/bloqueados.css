@@ -129,15 +129,17 @@ html:not([data-tema="claro"]) .bq-t-cambio.bq-mal b{color:#f87171}
 .bq-vs-tabla thead th{white-space:nowrap}
 /* La última columna, igual de ancha en las dos tablas (así el encabezado queda del mismo alto). */
 .bq-vs-tabla thead th:last-child{width:130px;min-width:130px;text-align:center;white-space:normal}
-/* Como el formato condicional del Excel: baja (menos en calidad y bloqueado) en verde; sube, en rojo. */
+/* Como el formato condicional del Excel: baja (menos en calidad y bloqueado) en verde; sube, en rojo; 0 %, en amarillo. */
 .bq-vs-baja{background:#c6efce;color:#006100}
 .bq-vs-sube{background:#ffc7ce;color:#9c0006}
+.bq-vs-cero{background:#ffeb9c;color:#9c5700}
 .bq-vs-igual{color:var(--t1-suave)}
 html:not([data-tema="claro"]) .bq-vs-tabla .bq-vs-calidad{color:#fbbf24}
 html:not([data-tema="claro"]) .bq-vs-tabla .bq-vs-bloqueado{color:#f87171}
 html:not([data-tema="claro"]) .bq-vs-tabla thead th{background:#1e3a5f}
 html:not([data-tema="claro"]) .bq-vs-baja{background:#14532d;color:#bbf7d0}
 html:not([data-tema="claro"]) .bq-vs-sube{background:#7f1d1d;color:#fecaca}
+html:not([data-tema="claro"]) .bq-vs-cero{background:#713f12;color:#fde68a}
 .bq-vs-pie{margin:8px 2px 0;color:var(--t1-suave);font-size:12px}
 
 /* Causas de bloqueo: la gráfica y la tabla de motivos por CD (a todo lo ancho, con el estilo de las tablas de arriba). */
