@@ -575,15 +575,14 @@ function verCausa(causa: string) {
 }
 function pintarCausas() {
   if (!resultado) return;
-  const grafico = porId('bqGCau'), caja = porId('bqMotivos');
-  const subGrafico = porId('bqGCauS'), subTabla = porId('bqMotS');
+  pintarTablaMotivos();
+  const grafico = porId('bqGCau'), subGrafico = porId('bqGCauS');
   const aviso = filtro.condicion === 'calidad' || filtro.condicion === 'disponible'
     ? `Con la condición ${CONDICION_SAP[filtro.condicion]} no se ve lo bloqueado: elige Bloqueado o todas las condiciones.`
     : !motivosListos ? 'Cargando los motivos…' : '';
   if (aviso) {
-    subGrafico.textContent = subTabla.textContent = '';
+    subGrafico.textContent = '';
     ponerDibujo('bqGCau', () => grafico.replaceChildren(vacio(aviso)));
-    caja.replaceChildren(vacio(aviso));
     return;
   }
   const r = causasBloqueo(resultado.detalle, motivos);
@@ -600,19 +599,43 @@ function pintarCausas() {
     ],
   })), b => verCausa(b.clave), 'Nada bloqueado con estos filtros.', false,
   b => (b.clave === SIN_MOTIVO ? 'Clic para ir al detalle y elegir los motivos' : 'Clic para ver sus materiales en el detalle')));
+}
 
-  // La tabla, como la del Excel: por CD, calidad, bloqueado, total y los bloqueados de cada motivo.
-  const t = tablaMotivos(resultado.detalle, motivos);
+/** Qué motivos muestran las columnas de motivo de la tabla (botón Bloqueo / Calidad); lo demás de la tabla no cambia. */
+let modoMotivos: 'bloqueo' | 'calidad' = 'bloqueo';
+const botonesModo = [...document.querySelectorAll<HTMLButtonElement>('.bq-motivo-modo button')];
+for (const b of botonesModo) {
+  b.addEventListener('click', () => {
+    const modo = b.dataset.modo === 'calidad' ? 'calidad' : 'bloqueo';
+    if (modo === modoMotivos) return;
+    modoMotivos = modo;
+    for (const x of botonesModo) x.setAttribute('aria-pressed', String(x === b));
+    anuncio.textContent = modo === 'calidad' ? 'La tabla muestra los HL en calidad por motivo de calidad.' : 'La tabla muestra los HL bloqueados por motivo de bloqueo.';
+    pintarTablaMotivos();
+  });
+}
+
+/** La tabla, como la del Excel: por CD, calidad, bloqueado, total y los HL de cada motivo (de bloqueo o de calidad). */
+function pintarTablaMotivos() {
+  if (!resultado) return;
+  const caja = porId('bqMotivos'), subTabla = porId('bqMotS');
+  const deCalidad = modoMotivos === 'calidad';
+  porId('bqMotT').textContent = deCalidad ? 'HL en calidad por motivo de calidad y CD' : 'HL bloqueados por motivo de bloqueo y CD';
+  const aviso = filtro.condicion === 'disponible'
+    ? `Con la condición ${CONDICION_SAP.disponible} no se ve lo que está en calidad ni lo bloqueado: elige otra condición.`
+    : !motivosListos ? 'Cargando los motivos…' : '';
+  if (aviso) { subTabla.textContent = ''; caja.replaceChildren(vacio(aviso)); return; }
+  const t = tablaMotivos(resultado.detalle, motivos, modoMotivos);
   if (!t.filas.length) { subTabla.textContent = ''; caja.replaceChildren(vacio('Nada en calidad ni bloqueado con estos filtros.')); return; }
-  subTabla.textContent = `${fecha(resultado.dia)} · ${plural(t.filas.length, 'CD', 'CD')} · ${conHl(t.total.bloqueado)} bloqueados${t.total.sinMotivo > 0 ? ` · ${conHl(t.total.sinMotivo)} aún sin motivo` : ''} · de más a menos bloqueado`;
-  const tabla = crear('table', 'bq-vs-tabla bq-motivos-tabla');
+  subTabla.textContent = `${fecha(resultado.dia)} · ${plural(t.filas.length, 'CD', 'CD')} · ${deCalidad ? `${conHl(t.total.calidad)} en calidad` : `${conHl(t.total.bloqueado)} bloqueados`}${t.total.sinMotivo > 0 ? ` · ${conHl(t.total.sinMotivo)} aún sin motivo` : ''} · de más a menos bloqueado`;
+  const tabla = crear('table', `bq-vs-tabla bq-motivos-tabla${deCalidad ? ' bq-mot-calidad' : ''}`);
   const cabeza = tabla.createTHead();
   const grupos = cabeza.insertRow();
   const cd = crear('th', undefined, 'CD');
   cd.rowSpan = 2;
   const inventario = crear('th', undefined, 'Inventario (HL)');
   inventario.colSpan = 3;
-  const porMotivo = crear('th', 'bq-mot-grupo bq-mot-borde', 'HL bloqueados por motivo de bloqueo');
+  const porMotivo = crear('th', 'bq-mot-grupo bq-mot-borde', deCalidad ? 'HL en calidad por motivo de calidad' : 'HL bloqueados por motivo de bloqueo');
   porMotivo.colSpan = CAUSAS_BLOQUEO.length + 1;
   grupos.append(cd, inventario, porMotivo);
   const columnas = cabeza.insertRow();

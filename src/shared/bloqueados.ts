@@ -343,9 +343,9 @@ export function causaDeLista(texto: string): string | null {
   }
   return menor <= (k.length >= 6 ? 2 : 1) ? mejor : null;
 }
-/** La causa con que cuenta un motivo guardado: la de la lista, «Otros» si es otro texto, null si no tiene. */
-const causaDe = (l: ListaMotivos, clave: string) => {
-  const texto = l.motivos[clave]?.bloqueo.trim() ?? '';
+/** La causa con que cuenta un motivo guardado (de bloqueo o de calidad): la de la lista, «Otros» si es otro texto, null si no tiene. */
+const causaDe = (l: ListaMotivos, clave: string, cual: 'bloqueo' | 'calidad' = 'bloqueo') => {
+  const texto = l.motivos[clave]?.[cual].trim() ?? '';
   return texto ? causaDeLista(texto) ?? OTROS : null;
 };
 
@@ -377,15 +377,15 @@ export function causasBloqueo(detalle: readonly DetalleBloqueo[], l: ListaMotivo
   return { causas, total, skus };
 }
 
-/** Una fila de la tabla de motivos: HL en calidad, bloqueados y total, y los bloqueados por causa (orden de CAUSAS_BLOQUEO). */
+/** Una fila de la tabla de motivos: HL en calidad, bloqueados y total, y los de cada causa (orden de CAUSAS_BLOQUEO). */
 export interface FilaMotivos { cd: string; calidad: number; bloqueado: number; total: number; porCausa: number[]; sinMotivo: number }
 export interface TablaMotivos { filas: FilaMotivos[]; total: FilaMotivos }
 /**
- * La tabla de HL bloqueados por motivo y CD (como la del Excel): por CD, los HL en calidad, los bloqueados, el total y
- * los bloqueados de cada causa de la lista, más los que aún no tienen motivo. Con el detalle de la página (sus
- * filtros). De más a menos bloqueado.
+ * La tabla de HL por motivo y CD (como la del Excel): por CD, los HL en calidad, los bloqueados, el total y, según
+ * «cual», los HL bloqueados de cada motivo de bloqueo o los HL en calidad de cada motivo de calidad, más los que aún no
+ * tienen motivo. Con el detalle de la página (sus filtros). De más a menos bloqueado (el orden no cambia con «cual»).
  */
-export function tablaMotivos(detalle: readonly DetalleBloqueo[], l: ListaMotivos): TablaMotivos {
+export function tablaMotivos(detalle: readonly DetalleBloqueo[], l: ListaMotivos, cual: 'bloqueo' | 'calidad' = 'bloqueo'): TablaMotivos {
   const nueva = (cd: string): FilaMotivos => ({ cd, calidad: 0, bloqueado: 0, total: 0, porCausa: CAUSAS_BLOQUEO.map(() => 0), sinMotivo: 0 });
   const porCd = new Map<string, FilaMotivos>();
   const total = nueva('Total');
@@ -393,13 +393,14 @@ export function tablaMotivos(detalle: readonly DetalleBloqueo[], l: ListaMotivos
     if (!(x.calidad > 0) && !(x.bloqueado > 0)) continue;
     let f = porCd.get(x.cd);
     if (!f) porCd.set(x.cd, f = nueva(x.cd));
-    const causa = x.bloqueado > 0 ? causaDe(l, x.clave) : null;
+    const hl = cual === 'bloqueo' ? x.bloqueado : x.calidad;
+    const causa = hl > 0 ? causaDe(l, x.clave, cual) : null;
     for (const y of [f, total]) {
       y.calidad += x.calidad;
       y.bloqueado += x.bloqueado;
       y.total += x.calidad + x.bloqueado;
-      if (!(x.bloqueado > 0)) continue;
-      if (causa) y.porCausa[CAUSAS_BLOQUEO.indexOf(causa)] += x.bloqueado; else y.sinMotivo += x.bloqueado;
+      if (!(hl > 0)) continue;
+      if (causa) y.porCausa[CAUSAS_BLOQUEO.indexOf(causa)] += hl; else y.sinMotivo += hl;
     }
   }
   return { filas: [...porCd.values()].sort((a, b) => b.bloqueado - a.bloqueado || b.total - a.total || porTexto(a.cd, b.cd)), total };

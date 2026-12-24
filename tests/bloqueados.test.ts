@@ -183,4 +183,15 @@ test('tabla de motivos: por CD, calidad, bloqueado, total y los bloqueados de ca
     ['Galapa', 10, 0, 10, [0, 0, 0, 0, 0, 0], 0],
   ]);
   assert.deepEqual([t.total.calidad, t.total.bloqueado, t.total.total, t.total.porCausa, t.total.sinMotivo], [210, 205, 415, [100, 0, 0, 0, 30, 70], 5]);
+
+  // Con los motivos de calidad: las columnas de motivo son los HL en calidad; lo demás (y el orden) no cambia.
+  const c = tablaMotivos(
+    [det('Apartadó', 'A', 200, 100), det('Apartadó', 'B', 0, 70), det('Galapa', 'A', 10, 0), det('Galapa', 'F', 6, 0)],
+    { motivos: { 'Apartadó|A': { bloqueo: 'Averias', calidad: 'Rentas', usuario: 'x', actualizado: '' }, 'Galapa|A': { bloqueo: '', calidad: 'calidá', usuario: 'x', actualizado: '' } } },
+    'calidad',
+  );
+  assert.deepEqual(c.filas.map(f => [f.cd, f.calidad, f.bloqueado, f.porCausa, f.sinMotivo]), [
+    ['Apartadó', 200, 170, [0, 200, 0, 0, 0, 0], 0],
+    ['Galapa', 16, 0, [0, 0, 0, 10, 0, 0], 6],
+  ]);
 });
