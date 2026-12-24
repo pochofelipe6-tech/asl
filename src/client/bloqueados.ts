@@ -650,7 +650,7 @@ let tablasVs: TablasVsAnterior | null = null;
 const SKU_POR_PAGINA = 15;
 let paginaSku = 0;
 const buscarSku = porId<HTMLInputElement>('bqVsBuscar');
-/** «Vs día anterior (del total de HL)»: verde si baja, rojo si sube (como el formato condicional del Excel). */
+/** «Vs día anterior (del total de HL)»: verde si baja, rojo si sube y amarillo si queda en 0 % (como el formato condicional del Excel). */
 function celdaCambio(x: FilaVsAnterior, diaAntes: number | null): HTMLTableCellElement {
   const td = crear('td', 'bq-vs-cambio');
   if (x.antes === null || diaAntes === null) { td.textContent = '—'; td.classList.add('bq-vs-igual'); td.title = 'Sin día anterior para comparar'; return td; }
@@ -658,7 +658,7 @@ function celdaCambio(x: FilaVsAnterior, diaAntes: number | null): HTMLTableCellE
   if (x.cambio === null) {
     // Ayer no tenía nada en calidad ni bloqueado.
     td.textContent = x.total > 0 ? 'Nuevo' : '0%';
-    td.classList.add(x.total > 0 ? 'bq-vs-sube' : 'bq-vs-igual');
+    td.classList.add(x.total > 0 ? 'bq-vs-sube' : 'bq-vs-cero');
     return td;
   }
   // Entero como en el Excel; con un decimal si el cambio es de menos de 1 %, y 0 % si ni así se nota.
@@ -666,7 +666,7 @@ function celdaCambio(x: FilaVsAnterior, diaAntes: number | null): HTMLTableCellE
   const decimales = Math.abs(exacto) < 1 ? 1 : 0;
   const pct = Math.round(exacto * 10 ** decimales) / 10 ** decimales || 0;
   td.textContent = `${pct.toLocaleString('es-CO', { minimumFractionDigits: pct ? decimales : 0, maximumFractionDigits: decimales })}%`;
-  td.classList.add(pct < 0 ? 'bq-vs-baja' : pct > 0 ? 'bq-vs-sube' : 'bq-vs-igual');
+  td.classList.add(pct < 0 ? 'bq-vs-baja' : pct > 0 ? 'bq-vs-sube' : 'bq-vs-cero');
   return td;
 }
 const celdaHl = (n: number, clase: string) => crear('td', `num ${n > 0 ? clase : 'bq-cero'}`, cantidad(n));
