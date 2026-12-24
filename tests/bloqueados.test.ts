@@ -131,6 +131,22 @@ test('las tablas por CD y por SKU: calidad, bloqueado, total y el cambio frente 
   assert.deepEqual(o.porCd.map(x => [x.cd, x.total, x.antes, x.cambio]), [['Galapa', 4, 8, -0.5]]);
 });
 
+test('filtro de SKU: la lista de SKU con su descripción y, con unos elegidos, toda la página y las tablas solo con ellos', () => {
+  assert.deepEqual(opcionesBloqueos(FILAS).skus, [{ codigo: 'A', descripcion: 'Producto A' }, { codigo: 'B', descripcion: 'Producto B' }]);
+  const r = calcularBloqueos(FILAS, { dia: HOY, cds: [], almacenes: [], condicion: null, skus: ['B'] });
+  assert.deepEqual(r.tarjetas, { disponible: 200, calidad: 20, bloqueado: 0, total: 220, materiales: 1 });
+  assert.deepEqual(r.detalle.map(x => x.clave), ['Turbaco|B']);
+  assert.deepEqual(r.distribucion, { disponible: 200, calidad: 20, bloqueado: 0, total: 220 });
+  // Sin SKU elegidos (o sin dar el filtro): todos.
+  assert.deepEqual(calcularBloqueos(FILAS, { dia: HOY, cds: [], almacenes: [], condicion: null, skus: [] }).tarjetas, calcularBloqueos(FILAS, { dia: HOY, cds: [], almacenes: [], condicion: null }).tarjetas);
+  const t = tablasVsAnterior(FILAS, { dia: HOY, cds: [], almacenes: [], skus: ['A'] }, AYER);
+  assert.deepEqual(t.porCd, [
+    { cd: 'Riohacha', calidad: 5, bloqueado: 40, total: 45, antes: 20, cambio: 1.25 },
+    { cd: 'Turbaco', calidad: 0, bloqueado: 5, total: 5, antes: 0, cambio: null },
+  ]);
+  assert.deepEqual(t.porSku.map(x => x.codigo), ['A']);
+});
+
 test('tipo de almacén: solo 01 es Producto; 22 Envase, 23 Multiempaque, 99 PFN; 28 aparte; sin almacén, Producto', () => {
   assert.deepEqual(['4101', 'AG28', '4122', '4123', '4199', '', '1005'].map(tipoAlmacen), ['01', '28', '22', '23', '99', '01', '05']);
   assert.deepEqual(['01', '22', '23', '99', '05'].map(nombreTipoAlmacen), ['Producto', 'Envase', 'Multiempaque', 'PFN', 'Otros (terminan en 05)']);

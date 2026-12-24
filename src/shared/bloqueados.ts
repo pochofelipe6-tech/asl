@@ -65,22 +65,36 @@ export const nombreTipoAlmacen = (tipo: string) => TIPOS_ALMACEN.find(t => t.tip
 /** «terminan en 01». */
 export const finesTipoAlmacen = (tipo: string) => `terminan en ${(TIPOS_ALMACEN.find(t => t.tipo === tipo)?.terminan ?? [tipo]).join(' o ')}`;
 
-export interface OpcionesBloqueos { dias: number[]; cds: string[]; plantas: string[]; almacenes: string[] }
-/** Días con datos, CD (las plantas aparte, como en Inventario) y tipos de almacén (los cuatro siempre; otros si salen). */
+export interface OpcionesBloqueos { dias: number[]; cds: string[]; plantas: string[]; almacenes: string[]; skus: { codigo: string; descripcion: string }[] }
+/**
+ * Días con datos, CD (las plantas aparte, como en Inventario), tipos de almacén (los cuatro siempre; otros si salen) y
+ * los SKU (por código, con su descripción más reciente).
+ */
 export function opcionesBloqueos(filas: readonly FilaBloqueo[]): OpcionesBloqueos {
   const dias = new Set<number>(), cds = new Set<string>(), tipos = new Set<string>(TIPOS_ALMACEN.map(t => t.tipo));
+  const skus = new Map<string, { fecha: number; descripcion: string }>();
   const conocidos = tipos.size;
-  for (const f of filas) { dias.add(f.fecha); cds.add(f.cd); tipos.add(tipoAlmacen(f.alm)); }
+  for (const f of filas) {
+    dias.add(f.fecha); cds.add(f.cd); tipos.add(tipoAlmacen(f.alm));
+    const s = skus.get(f.codigo);
+    if (!s || (f.fecha >= s.fecha && f.descripcion)) skus.set(f.codigo, { fecha: f.fecha, descripcion: f.descripcion || s?.descripcion || '' });
+  }
   const lista = [...cds].sort(porTexto);
   return {
     dias: [...dias].sort((a, b) => a - b),
     cds: lista.filter(c => !PLANTAS.has(c)), plantas: lista.filter(c => PLANTAS.has(c)),
     almacenes: [...[...tipos].slice(0, conocidos), ...[...tipos].slice(conocidos).sort(porTexto)],
+    skus: [...skus].map(([codigo, s]) => ({ codigo, descripcion: s.descripcion })).sort((a, b) => porTexto(a.codigo, b.codigo)),
   };
 }
 
-/** Los filtros de la página. CD y almacén vacíos: todos (los CD sin las plantas, como en Inventario); almacén = tipos. */
-export interface FiltrosBloqueos { dia: number; cds: readonly string[]; almacenes: readonly string[]; condicion: Condicion | null }
+/**
+ * Los filtros de la página. CD y almacén vacíos: todos (los CD sin las plantas, como en Inventario); almacén = tipos.
+ * SKU vacío o sin dar: todos.
+ */
+export interface FiltrosBloqueos { dia: number; cds: readonly string[]; almacenes: readonly string[]; condicion: Condicion | null; skus?: readonly string[] }
+/** El filtro de SKU como conjunto (null: todos). */
+const conjuntoSkus = (skus: readonly string[] | undefined) => (skus?.length ? new Set(skus) : null);
 
 export interface Cantidades { disponible: number; calidad: number; bloqueado: number; total: number }
 export interface ProductoBloqueo { codigo: string; descripcion: string; valor: number; porCd: { cd: string; valor: number }[] }
@@ -123,6 +137,7 @@ export function calcularBloqueos(filas: readonly FilaBloqueo[], filtro: FiltrosB
   const almacenes = filtro.almacenes.length ? new Set(filtro.almacenes) : null;
   const cdOk = (cd: string) => (cds ? cds.has(cd) : !PLANTAS.has(cd));
   const almOk = (alm: string) => !almacenes || almacenes.has(tipoAlmacen(alm));
+  const skus = conjuntoSkus(filtro.skus);
   const { condicion, dia } = filtro;
   const desde = dia - DIAS_SEGUIMIENTO + 1;
 
@@ -135,7 +150,7 @@ export function calcularBloqueos(filas: readonly FilaBloqueo[], filtro: FiltrosB
   const detalle = new Map<string, DetalleBloqueo>();
 
   for (const f of filas) {
-    if (f.fecha > dia || f.fecha < desde || !cdOk(f.cd)) continue;
+    if (f.fecha > dia || f.fecha < desde || !cdOk(f.cd) || (skus && !skus.has(f.codigo))) continue;
     if (f.fecha === dia) sumar(distribucion, f);
     if (!almOk(f.alm)) continue;
     let d = diario.get(f.fecha);
@@ -224,12 +239,13 @@ const filaVs = (calidad: number, bloqueado: number, antes: number | null): FilaV
 
 /**
  * Las dos tablas del seguimiento: por CD y por SKU, lo que está en calidad y bloqueado el día elegido y cuánto cambió
- * el total frente al día anterior con datos (como «Vs día anterior (del total de HL)» del Excel). Usan la fecha, los CD
- * y los almacenes de los filtros (no la condición). Quedan también las filas que ayer tenían y hoy no (bajan 100 %).
+ * el total frente al día anterior con datos (como «Vs día anterior (del total de HL)» del Excel). Usan la fecha, los CD,
+ * los almacenes y los SKU de los filtros (no la condición). Quedan también las filas que ayer tenían y hoy no (bajan 100 %).
  */
-export function tablasVsAnterior(filas: readonly FilaBloqueo[], filtro: Pick<FiltrosBloqueos, 'dia' | 'cds' | 'almacenes'>, diaAntes: number | null): TablasVsAnterior {
+export function tablasVsAnterior(filas: readonly FilaBloqueo[], filtro: Pick<FiltrosBloqueos, 'dia' | 'cds' | 'almacenes' | 'skus'>, diaAntes: number | null): TablasVsAnterior {
   const cds = filtro.cds.length ? new Set(filtro.cds) : null;
   const almacenes = filtro.almacenes.length ? new Set(filtro.almacenes) : null;
+  const skus = conjuntoSkus(filtro.skus);
   const hoyCd = new Map<string, { calidad: number; bloqueado: number }>(), antesCd = new Map<string, number>();
   const hoySku = new Map<string, { descripcion: string; calidad: number; bloqueado: number }>(), antesSku = new Map<string, number>();
   const descripciones = new Map<string, string>();
@@ -238,6 +254,7 @@ export function tablasVsAnterior(filas: readonly FilaBloqueo[], filtro: Pick<Fil
     if (f.fecha !== filtro.dia && f.fecha !== diaAntes) continue;
     if (cds ? !cds.has(f.cd) : PLANTAS.has(f.cd)) continue;
     if (almacenes && !almacenes.has(tipoAlmacen(f.alm))) continue;
+    if (skus && !skus.has(f.codigo)) continue;
     if (f.fecha === filtro.dia) {
       const c = hoyCd.get(f.cd) ?? { calidad: 0, bloqueado: 0 };
       c.calidad += f.calidad; c.bloqueado += f.bloqueado;

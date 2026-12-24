@@ -54,14 +54,14 @@ const COLOR: Record<Condicion, string> = { disponible: '#3b82f6', calidad: '#f59
 
 // ---------- Estado ----------
 
-interface Filtro { dia: number; cds: string[]; almacenes: string[]; condicion: Condicion | null }
+interface Filtro { dia: number; cds: string[]; almacenes: string[]; skus: string[]; condicion: Condicion | null }
 let filas: FilaBloqueo[] | null = null;
 let opciones: OpcionesBloqueos | null = null;
 let carga: CargaInventario | null = null;
 /** El ZEXI subido en este módulo («Cargar ZEXI»). */
 let cargaPropia: CargaInventario | null = null;
 let resultado: ResultadoBloqueos | null = null;
-const filtro: Filtro = { dia: 0, cds: [], almacenes: [ALMACEN_POR_DEFECTO], condicion: null };
+const filtro: Filtro = { dia: 0, cds: [], almacenes: [ALMACEN_POR_DEFECTO], skus: [], condicion: null };
 let diaPorDefecto = true;
 let cargando: Promise<void> | null = null;
 
@@ -669,13 +669,64 @@ function celdaCambio(x: FilaVsAnterior, diaAntes: number | null): HTMLTableCellE
   td.classList.add(pct < 0 ? 'bq-vs-baja' : pct > 0 ? 'bq-vs-sube' : 'bq-vs-cero');
   return td;
 }
+/** Cómo se ordena cada tabla: por una de sus columnas de números, de mayor a menor o de menor a mayor (null: como el Excel). */
+type ColumnaVs = 'calidad' | 'bloqueado' | 'total' | 'cambio';
+interface OrdenVs { columna: ColumnaVs; mayorPrimero: boolean }
+const COLUMNAS_VS: readonly ColumnaVs[] = ['calidad', 'bloqueado', 'total', 'cambio'];
+const ordenVs: { cd: OrdenVs | null; sku: OrdenVs | null } = { cd: null, sku: null };
+const NOMBRE_COLUMNA_VS: Record<ColumnaVs, string> = { calidad: 'HL en calidad', bloqueado: 'HL bloqueados', total: 'Total HL', cambio: 'Vs día anterior' };
+/**
+ * El valor con que se ordena una fila. «Vs día anterior»: lo nuevo (ayer en 0) cuenta como la subida más grande; sin
+ * día anterior no hay con qué ordenar (NaN: va al final).
+ */
+function valorVs(x: FilaVsAnterior, columna: ColumnaVs): number {
+  if (columna !== 'cambio') return x[columna];
+  if (x.antes === null) return Number.NaN;
+  return x.cambio ?? (x.total > 0 ? Number.POSITIVE_INFINITY : 0);
+}
+/** Las filas en el orden elegido (sin orden, como vienen). Las que no tienen valor, al final; los empates, como vienen. */
+function ordenarVs<T extends FilaVsAnterior>(lista: readonly T[], orden: OrdenVs | null): T[] {
+  if (!orden) return [...lista];
+  const signo = orden.mayorPrimero ? -1 : 1;
+  return [...lista].sort((a, b) => {
+    const x = valorVs(a, orden.columna), y = valorVs(b, orden.columna);
+    if (Number.isNaN(x) || Number.isNaN(y)) return Number(Number.isNaN(x)) - Number(Number.isNaN(y));
+    return x === y ? 0 : x < y ? -signo : signo;
+  });
+}
+/** Primer clic en una columna: de mayor a menor; otro clic en la misma: de menor a mayor, y así. */
+function cambiarOrdenVs(tabla: 'cd' | 'sku', columna: ColumnaVs) {
+  const antes = ordenVs[tabla];
+  const mayorPrimero = antes?.columna === columna ? !antes.mayorPrimero : true;
+  ordenVs[tabla] = { columna, mayorPrimero };
+  anuncio.textContent = `Tabla por ${tabla === 'cd' ? 'CD' : 'SKU'} ordenada por ${NOMBRE_COLUMNA_VS[columna]}, de ${mayorPrimero ? 'mayor a menor' : 'menor a mayor'}.`;
+  if (tabla === 'cd') pintarVsCd(); else { paginaSku = 0; pintarVsSku(); }
+  document.querySelector<HTMLButtonElement>(`#${tabla === 'cd' ? 'bqVsCd' : 'bqVsSku'} button[data-columna="${columna}"]`)?.focus();
+}
 /** Una celda de HL que en 0 va en gris (lo en calidad no la usa: va siempre en amarillo, también en 0). */
 const celdaHl = (n: number, clase: string) => crear('td', `num ${n > 0 ? clase : 'bq-cero'}`, cantidad(n));
-function tablaVs(columnas: readonly string[], filasTabla: readonly { primeras: (string | HTMLTableCellElement)[]; x: FilaVsAnterior }[], pie: { texto: string; x: FilaVsAnterior }, diaAntes: number | null) {
+function tablaVs(cual: 'cd' | 'sku', columnas: readonly string[], filasTabla: readonly { primeras: (string | HTMLTableCellElement)[]; x: FilaVsAnterior }[], pie: { texto: string; x: FilaVsAnterior }, diaAntes: number | null) {
   const tabla = crear('table', 'bq-vs-tabla');
   const cabeza = tabla.createTHead().insertRow();
   const fijas = columnas.length - 4;
-  columnas.forEach((t, i) => cabeza.append(crear('th', i >= fijas && i < columnas.length - 1 ? 'num' : undefined, t)));
+  const orden = ordenVs[cual];
+  columnas.forEach((t, i) => {
+    const th = crear('th', i >= fijas && i < columnas.length - 1 ? 'num' : undefined);
+    th.scope = 'col';
+    cabeza.append(th);
+    if (i < fijas) { th.textContent = t; return; }
+    // Las columnas de números se ordenan con un clic en su encabezado.
+    const columna = COLUMNAS_VS[i - fijas];
+    const activa = orden?.columna === columna;
+    th.setAttribute('aria-sort', activa ? (orden.mayorPrimero ? 'descending' : 'ascending') : 'none');
+    const b = crear('button', `bq-orden${activa ? ' bq-orden-activa' : ''}`);
+    b.type = 'button';
+    b.dataset.columna = columna;
+    b.title = activa && orden.mayorPrimero ? 'Ordenar de menor a mayor' : 'Ordenar de mayor a menor';
+    b.append(crear('span', undefined, t), icono(!activa ? 'm8 9.5 4-4 4 4M8 14.5l4 4 4-4' : orden.mayorPrimero ? 'M12 5v14M6.5 13.5 12 19l5.5-5.5' : 'M12 19V5M6.5 10.5 12 5l5.5 5.5'));
+    b.addEventListener('click', () => cambiarOrdenVs(cual, columna));
+    th.append(b);
+  });
   const cuerpo = tabla.createTBody();
   for (const f of filasTabla) {
     const tr = cuerpo.insertRow();
@@ -698,8 +749,8 @@ function pintarVsCd() {
   const caja = porId('bqVsCd');
   if (!t.porCd.length) { caja.replaceChildren(vacio('Nada en calidad ni bloqueado con estos filtros.')); return; }
   caja.replaceChildren(tablaVs(
-    ['CD', 'HL en calidad', 'HL bloqueados', 'Total HL', 'Vs día anterior (del total de HL)'],
-    t.porCd.map(x => ({ primeras: [crear('td', 'bq-vs-codigo', x.cd)], x })),
+    'cd', ['CD', 'HL en calidad', 'HL bloqueados', 'Total HL', 'Vs día anterior (del total de HL)'],
+    ordenarVs(t.porCd, ordenVs.cd).map(x => ({ primeras: [crear('td', 'bq-vs-codigo', x.cd)], x })),
     { texto: 'Total', x: t.total }, t.diaAntes,
   ));
 }
@@ -707,7 +758,7 @@ function pintarVsSku() {
   const t = tablasVs;
   if (!t) return;
   const texto = buscarSku.value.trim().toLocaleLowerCase('es');
-  const lista = texto ? t.porSku.filter(x => `${x.codigo} ${x.descripcion}`.toLocaleLowerCase('es').includes(texto)) : t.porSku;
+  const lista = ordenarVs(texto ? t.porSku.filter(x => `${x.codigo} ${x.descripcion}`.toLocaleLowerCase('es').includes(texto)) : t.porSku, ordenVs.sku);
   porId('bqVsSkuS').textContent = `${fecha(t.dia)} · ${plural(lista.length, 'SKU', 'SKU')} · ${textoComparacion(t)}`;
   const caja = porId('bqVsSku');
   caja.classList.add('bq-vs-sku');
@@ -721,7 +772,7 @@ function pintarVsSku() {
     ? { calidad, bloqueado, total: calidad + bloqueado, antes, cambio: antes ? (calidad + bloqueado - antes) / antes : null }
     : t.total;
   const tabla = tablaVs(
-    ['SKU', 'Descripción SKU', 'HL en calidad', 'HL bloqueados', 'Total HL', 'Vs día anterior (del total de HL)'],
+    'sku', ['SKU', 'Descripción SKU', 'HL en calidad', 'HL bloqueados', 'Total HL', 'Vs día anterior (del total de HL)'],
     lista.slice(paginaSku * SKU_POR_PAGINA, (paginaSku + 1) * SKU_POR_PAGINA).map(x => ({ primeras: [crear('td', 'bq-vs-codigo', x.codigo), x.descripcion], x })),
     { texto: `Total · ${plural(lista.length, 'SKU', 'SKU')}`, x: totalLista }, t.diaAntes,
   );
@@ -748,6 +799,7 @@ function textoCds() {
 function pintarResumen(r: ResultadoBloqueos) {
   const partes = [fechaLarga(filtro.dia), textoCds()];
   if (filtro.almacenes.length) partes.push(filtro.almacenes.length === 1 ? `almacén ${nombreTipoAlmacen(filtro.almacenes[0])}` : `${filtro.almacenes.length} tipos de almacén`);
+  if (filtro.skus.length) partes.push(filtro.skus.length === 1 ? `SKU ${filtro.skus[0]}` : `${filtro.skus.length} SKU`);
   partes.push(r.tarjetas.total ? `bloqueado ${conHl(r.tarjetas.bloqueado)} (${porcentaje(r.tarjetas.bloqueado, r.tarjetas.total)}) · en calidad ${conHl(r.tarjetas.calidad)}` : 'sin inventario');
   if (filtro.condicion) partes.push(`condición: ${CONDICION_SAP[filtro.condicion]}`);
   resumenTexto.dataset.tipo = '';
@@ -783,9 +835,9 @@ function recalcular(espera = 80) {
 
 // ---------- Filtros ----------
 
-type Lista = 'cds' | 'almacenes';
-/** Lista desplegable con casillas (CD y almacén). */
-function crearMulti(id: string, etiquetaId: string, cual: Lista, todosTexto: string) {
+type Lista = 'cds' | 'almacenes' | 'skus';
+/** Lista desplegable con casillas (CD, almacén y SKU); la de SKU, con un buscador arriba. */
+function crearMulti(id: string, etiquetaId: string, cual: Lista, todosTexto: string, conBuscador = false) {
   const raiz = porId(id);
   const boton = crear('button', 't1-multi-boton');
   boton.type = 'button';
@@ -801,7 +853,16 @@ function crearMulti(id: string, etiquetaId: string, cual: Lista, todosTexto: str
   const todos = crear('button', 't1-multi-todos', todosTexto);
   todos.type = 'button';
   const lista = crear('div', 't1-multi-lista');
-  panel.append(todos, lista);
+  const buscador = crear('input', 't1-multi-buscar');
+  buscador.type = 'search';
+  buscador.placeholder = 'Buscar código o descripción…';
+  buscador.setAttribute('aria-label', 'Buscar un SKU en la lista');
+  const filtrar = () => {
+    const q = buscador.value.trim().toLocaleLowerCase('es');
+    for (const et of lista.children) (et as HTMLElement).hidden = !!q && !(et.textContent ?? '').toLocaleLowerCase('es').includes(q);
+  };
+  buscador.addEventListener('input', filtrar);
+  panel.append(...(conBuscador ? [buscador] : []), todos, lista);
   raiz.append(boton, panel);
   const abrir = (si: boolean) => {
     panel.hidden = !si;
@@ -822,10 +883,13 @@ function crearMulti(id: string, etiquetaId: string, cual: Lista, todosTexto: str
     recalcular();
   });
   document.addEventListener('pointerdown', e => { if (!panel.hidden && !raiz.contains(e.target as Node)) abrir(false); });
-  return { boton, valor, lista };
+  return { boton, valor, lista, filtrar };
 }
 const multiCds = crearMulti('bqMultiCds', 'bqCdsEt', 'cds', 'Todos (sin plantas)');
 const multiAlms = crearMulti('bqMultiAlms', 'bqAlmsEt', 'almacenes', 'Todos los almacenes');
+const multiSkus = crearMulti('bqMultiSkus', 'bqSkusEt', 'skus', 'Todos los SKU', true);
+/** La descripción de un SKU (para la lista y los filtros aplicados). */
+const descripcionSku = (codigo: string) => opciones?.skus.find(s => s.codigo === codigo)?.descripcion ?? '';
 
 function llenarMultis() {
   if (!opciones) return;
@@ -847,20 +911,29 @@ function llenarMultis() {
   );
   multiAlms.lista.classList.toggle('t1-multi-lista-2', opciones.almacenes.length > 8);
   multiAlms.lista.replaceChildren(...opciones.almacenes.map(t => casilla(t, nombreTipoAlmacen(t), filtro.almacenes.includes(t), finesTipoAlmacen(t))));
+  // SKU: los elegidos arriba; al marcar uno, el buscador sigue filtrando y la casilla queda enfocada.
+  const enfocado = multiSkus.lista.contains(document.activeElement) && document.activeElement instanceof HTMLInputElement ? document.activeElement.value : null;
+  const elegidos = new Set(filtro.skus);
+  multiSkus.lista.replaceChildren(...[...opciones.skus.filter(s => elegidos.has(s.codigo)), ...opciones.skus.filter(s => !elegidos.has(s.codigo))]
+    .map(s => casilla(s.codigo, s.codigo, elegidos.has(s.codigo), s.descripcion)));
+  multiSkus.filtrar();
+  if (enfocado !== null) [...multiSkus.lista.querySelectorAll('input')].find(i => i.value === enfocado)?.focus();
   const texto = (elegidos: string[], todos: string, nombre = (v: string) => v) => (!elegidos.length ? todos : elegidos.length === 1 ? nombre(elegidos[0]) : `${elegidos.length} elegidos`);
   multiCds.valor.textContent = texto(filtro.cds, 'Todos los CD');
   multiAlms.valor.textContent = texto(filtro.almacenes, 'Todos', nombreTipoAlmacen);
+  multiSkus.valor.textContent = texto(filtro.skus, 'Todos los SKU');
   multiCds.boton.classList.toggle('t1-con-valor', filtro.cds.length > 0);
   multiAlms.boton.classList.toggle('t1-con-valor', filtro.almacenes.length > 0);
+  multiSkus.boton.classList.toggle('t1-con-valor', filtro.skus.length > 0);
 }
 
-/** Pone o quita un CD o un almacén del filtro (también desde un clic en una barra). */
+/** Pone o quita un CD, un almacén o un SKU del filtro (también desde un clic en una barra). */
 function alternar(cual: Lista, valor: string) {
   const elegidos = filtro[cual];
   const i = elegidos.indexOf(valor);
   if (i >= 0) elegidos.splice(i, 1); else elegidos.push(valor);
   elegidos.sort(porTexto);
-  const nombre = cual === 'cds' ? `CD ${valor}` : `almacén ${nombreTipoAlmacen(valor)}`;
+  const nombre = cual === 'cds' ? `CD ${valor}` : cual === 'skus' ? `SKU ${valor}` : `almacén ${nombreTipoAlmacen(valor)}`;
   anuncio.textContent = i >= 0 ? `Se quitó el filtro ${nombre}.` : `Filtro aplicado: ${nombre}.`;
   pintarFiltros();
   recalcular();
@@ -892,6 +965,7 @@ function pintarFiltros() {
   const activos: [() => void, string][] = [
     ...filtro.cds.map(v => [() => alternar('cds', v), `CD: ${v}`] as [() => void, string]),
     ...filtro.almacenes.map(v => [() => alternar('almacenes', v), `Almacén: ${nombreTipoAlmacen(v)}`] as [() => void, string]),
+    ...filtro.skus.map(v => { const d = descripcionSku(v); return [() => alternar('skus', v), `SKU: ${v}${d ? ` · ${recortar(d, 30)}` : ''}`] as [() => void, string]; }),
     ...(filtro.condicion ? [[() => ponerCondicion(null), `Condición: ${CONDICION_SAP[filtro.condicion]}`] as [() => void, string]] : []),
   ];
   lista.hidden = !activos.length;
@@ -931,6 +1005,7 @@ for (const tarjeta of tarjetas) {
 porId('bqLimpiar').addEventListener('click', () => {
   filtro.cds = [];
   filtro.almacenes = [ALMACEN_POR_DEFECTO];
+  filtro.skus = [];
   filtro.condicion = null;
   if (opciones?.dias.length) filtro.dia = opciones.dias[opciones.dias.length - 1];
   diaPorDefecto = true;
@@ -986,6 +1061,8 @@ function cargar(): Promise<void> {
       if (!opciones.dias.length) { mostrarVacio(true); return; }
       filtro.cds = filtro.cds.filter(v => opciones!.cds.includes(v) || opciones!.plantas.includes(v));
       filtro.almacenes = filtro.almacenes.filter(v => opciones!.almacenes.includes(v));
+      const hay = new Set(opciones.skus.map(s => s.codigo));
+      filtro.skus = filtro.skus.filter(v => hay.has(v));
       filtro.dia = diaPorDefecto || !filtro.dia ? opciones.dias[opciones.dias.length - 1] : diaConDatos(filtro.dia);
       mostrarVacio(false);
       pintarFiltros();
