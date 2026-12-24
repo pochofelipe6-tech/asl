@@ -463,7 +463,7 @@ function pintarDetalle() {
     if (f.almacenes.length) material.title = `Almacén ${f.almacenes.join(', ')}`;
     tr.append(
       material, crear('td', 'bq-descripcion', f.descripcion), crear('td', undefined, f.cd),
-      crear('td', `num ${f.calidad > 0 ? 'bq-calidad' : 'bq-cero'}`, cantidad(f.calidad)),
+      crear('td', 'num bq-calidad', cantidad(f.calidad)),
       crear('td', `num ${f.bloqueado > 0 ? 'bq-bloqueado' : 'bq-cero'}`, cantidad(f.bloqueado)),
       celdaMotivo(f, 'bloqueo'), celdaMotivo(f, 'calidad'),
     );
@@ -628,7 +628,7 @@ function pintarTablaMotivos() {
     ...CAUSAS_BLOQUEO.map((c, i) => crear('th', `num bq-mot-causa${i ? '' : ' bq-mot-borde'}`, c)), crear('th', 'num bq-mot-sin', SIN_MOTIVO),
   );
   const celdas = (f: FilaMotivos) => [
-    crear('td', `num ${f.calidad > 0 ? 'bq-vs-calidad' : 'bq-cero'}`, cantidad(f.calidad)),
+    crear('td', 'num bq-vs-calidad', cantidad(f.calidad)),
     crear('td', `num ${f.bloqueado > 0 ? 'bq-vs-bloqueado' : 'bq-cero'}`, cantidad(f.bloqueado)),
     crear('td', 'num bq-vs-total', cantidad(f.total)),
     ...f.porCausa.map((v, i) => crear('td', `num${v > 0 ? '' : ' bq-cero'}${i ? '' : ' bq-mot-borde'}`, cantidad(v))),
@@ -669,6 +669,7 @@ function celdaCambio(x: FilaVsAnterior, diaAntes: number | null): HTMLTableCellE
   td.classList.add(pct < 0 ? 'bq-vs-baja' : pct > 0 ? 'bq-vs-sube' : 'bq-vs-cero');
   return td;
 }
+/** Una celda de HL que en 0 va en gris (lo en calidad no la usa: va siempre en amarillo, también en 0). */
 const celdaHl = (n: number, clase: string) => crear('td', `num ${n > 0 ? clase : 'bq-cero'}`, cantidad(n));
 function tablaVs(columnas: readonly string[], filasTabla: readonly { primeras: (string | HTMLTableCellElement)[]; x: FilaVsAnterior }[], pie: { texto: string; x: FilaVsAnterior }, diaAntes: number | null) {
   const tabla = crear('table', 'bq-vs-tabla');
@@ -679,7 +680,7 @@ function tablaVs(columnas: readonly string[], filasTabla: readonly { primeras: (
   for (const f of filasTabla) {
     const tr = cuerpo.insertRow();
     for (const p of f.primeras) tr.append(typeof p === 'string' ? crear('td', undefined, p) : p);
-    tr.append(celdaHl(f.x.calidad, 'bq-vs-calidad'), celdaHl(f.x.bloqueado, 'bq-vs-bloqueado'), crear('td', 'num bq-vs-total', cantidad(f.x.total)), celdaCambio(f.x, diaAntes));
+    tr.append(crear('td', 'num bq-vs-calidad', cantidad(f.x.calidad)), celdaHl(f.x.bloqueado, 'bq-vs-bloqueado'), crear('td', 'num bq-vs-total', cantidad(f.x.total)), celdaCambio(f.x, diaAntes));
   }
   const tr = tabla.createTFoot().insertRow();
   const total = crear('th', undefined, pie.texto);
