@@ -5,7 +5,7 @@
 // Excel) y condición (sin el material); primero las tablas de calidad y bloqueado por CD y por SKU frente al día
 // anterior (como las del Excel); tarjetas; inventario por CD; distribución (solo fecha y CD); seguimiento diario; todos
 // los productos con su cantidad; por tipo de almacén; las causas de bloqueo (los HL bloqueados por motivo y por CD); y
-// el detalle con los motivos de bloqueo (de una lista) y de calidad, que escriben los administradores (hoja manual
+// el detalle con los motivos de bloqueo y de calidad (de una lista), que escriben los administradores (hoja manual
 // «bloqueados:motivos»). Los cálculos: src/shared/bloqueados.ts.
 // Misma familia visual que Bajas (t1.css y bajas.css); tema, usuario y salida: modulos.ts.
 import { porId } from './dom';
@@ -13,8 +13,8 @@ import { SIN_CONEXION, consultarEstados, crear, fecha, fechaLarga, formatoMoment
 import { cargarZexi } from './bloqueados-zexi';
 import type { CargaInventario } from './inventario-comun';
 import {
-  ALMACEN_POR_DEFECTO, CAUSAS_BLOQUEO, CONDICIONES, CONDICION_SAP, DIAS_SEGUIMIENTO, ID_MOTIVOS, MAX_MOTIVO, NOMBRE_CONDICION, SIN_MOTIVO,
-  calcularBloqueos, causaDeLista, causasBloqueo, conMotivo, deCondicion, filasBloqueos, finesTipoAlmacen, leerMotivos, motivosUsados,
+  ALMACEN_POR_DEFECTO, CAUSAS_BLOQUEO, CONDICIONES, CONDICION_SAP, DIAS_SEGUIMIENTO, ID_MOTIVOS, NOMBRE_CONDICION, SIN_MOTIVO,
+  calcularBloqueos, causaDeLista, causasBloqueo, conMotivo, deCondicion, filasBloqueos, finesTipoAlmacen, leerMotivos,
   nombreTipoAlmacen, opcionesBloqueos, tablaMotivos, tablasVsAnterior,
 } from '../shared/bloqueados';
 import type {
@@ -413,16 +413,8 @@ const notaDetalle = porId('bqDetNota');
 let puedeEscribir = document.documentElement.dataset.rol === 'administrador';
 document.addEventListener('solo-lectura', e => { puedeEscribir = !(e as CustomEvent<boolean>).detail; pintarDetalle(); });
 
-const listaCalidad = crear('datalist');
-listaCalidad.id = 'bqListaCalidad';
-document.body.append(listaCalidad);
-
 let motivos: ListaMotivos = { motivos: {} };
 let motivosListos = false;
-function pintarSugerencias() {
-  listaCalidad.replaceChildren(...motivosUsados(motivos, 'calidad').slice(0, 40).map(t => new Option(t)));
-}
-
 function celdaMotivo(x: DetalleBloqueo, cual: 'bloqueo' | 'calidad'): HTMLTableCellElement {
   const td = crear('td', 'bq-motivo');
   const cantidad = cual === 'bloqueo' ? x.bloqueado : x.calidad;
@@ -431,27 +423,14 @@ function celdaMotivo(x: DetalleBloqueo, cual: 'bloqueo' | 'calidad'): HTMLTableC
   if (m && texto) td.title = `Lo escribió ${m.usuario || 'alguien'}${momentoValido(m.actualizado)}`;
   if (!cantidad && !texto) { td.append(crear('span', 'bq-sin', '—')); return td; }
   if (!puedeEscribir || !motivosListos) { td.append(crear('span', texto ? 'bq-motivo-texto' : 'bq-sin', texto || 'Sin motivo')); return td; }
-  if (cual === 'bloqueo') {
-    // El motivo de bloqueo se elige de la lista (un texto de antes que no esté en ella se conserva como otra opción).
-    const lista = crear('select', 'bq-motivo-campo bq-motivo-lista');
-    const deLista = causaDeLista(texto);
-    lista.append(new Option('Elige el motivo', ''), ...CAUSAS_BLOQUEO.map(c => new Option(c)), ...(texto && !deLista ? [new Option(texto)] : []));
-    lista.value = texto ? deLista ?? texto : '';
-    lista.setAttribute('aria-label', `Motivo de bloqueo de ${x.descripcion} en ${x.cd}`);
-    lista.addEventListener('change', () => void guardarMotivo(x, cual, lista));
-    td.append(lista);
-    return td;
-  }
-  const campo = crear('input', 'bq-motivo-campo');
-  campo.type = 'text';
-  campo.maxLength = MAX_MOTIVO;
-  campo.value = texto;
-  campo.placeholder = 'Motivo de calidad';
-  campo.setAttribute('list', listaCalidad.id);
-  campo.setAttribute('aria-label', `Motivo de calidad de ${x.descripcion} en ${x.cd}`);
-  campo.addEventListener('change', () => void guardarMotivo(x, cual, campo));
-  campo.addEventListener('keydown', e => { if (e.key === 'Enter') campo.blur(); if (e.key === 'Escape') { campo.value = motivos.motivos[x.clave]?.[cual] ?? ''; campo.blur(); } });
-  td.append(campo);
+  // Los dos motivos (bloqueo y calidad) se eligen de la lista; un texto de antes que no esté en ella se conserva como otra opción.
+  const lista = crear('select', 'bq-motivo-campo bq-motivo-lista');
+  const deLista = causaDeLista(texto);
+  lista.append(new Option('Elige el motivo', ''), ...CAUSAS_BLOQUEO.map(c => new Option(c)), ...(texto && !deLista ? [new Option(texto)] : []));
+  lista.value = texto ? deLista ?? texto : '';
+  lista.setAttribute('aria-label', `Motivo de ${cual === 'bloqueo' ? 'bloqueo' : 'calidad'} de ${x.descripcion} en ${x.cd}`);
+  lista.addEventListener('change', () => void guardarMotivo(x, cual, lista));
+  td.append(lista);
   return td;
 }
 
@@ -514,7 +493,7 @@ buscar.addEventListener('input', () => { paginaDetalle = 0; pintarDetalle(); });
 function pintarNotaDetalle(error = '') {
   notaDetalle.dataset.tipo = error ? 'error' : '';
   notaDetalle.textContent = error || (!motivosListos ? 'Cargando los motivos…'
-    : puedeEscribir ? 'Elige el motivo de bloqueo y escribe el de calidad: se guarda al cambiarlo (o con Enter) y lo ve todo el equipo.'
+    : puedeEscribir ? 'Elige el motivo de bloqueo y el de calidad: se guarda al cambiarlo y lo ve todo el equipo.'
       : 'Los motivos los escriben los administradores.');
 }
 
@@ -536,7 +515,6 @@ async function cargarMotivos() {
   try {
     await traerMotivos();
     motivosListos = true;
-    pintarSugerencias();
     pintarNotaDetalle();
   } catch (error) {
     pintarNotaDetalle(error instanceof TypeError ? SIN_CONEXION : (error as Error).message);
@@ -547,7 +525,7 @@ async function cargarMotivos() {
 
 /** Los guardados, uno detrás de otro (dos casillas seguidas no se pisan). */
 let cola: Promise<unknown> = Promise.resolve();
-function guardarMotivo(x: DetalleBloqueo, cual: 'bloqueo' | 'calidad', campo: HTMLInputElement | HTMLSelectElement) {
+function guardarMotivo(x: DetalleBloqueo, cual: 'bloqueo' | 'calidad', campo: HTMLSelectElement) {
   const texto = campo.value;
   const usuario = porId('userName').textContent?.trim() || 'Sin nombre';
   campo.classList.remove('bq-guardado', 'bq-con-error');
@@ -574,7 +552,6 @@ function guardarMotivo(x: DetalleBloqueo, cual: 'bloqueo' | 'calidad', campo: HT
     campo.classList.add('bq-guardado');
     campo.value = motivos.motivos[x.clave]?.[cual] ?? '';
     anuncio.textContent = `Motivo de ${cual === 'bloqueo' ? 'bloqueo' : 'calidad'} guardado: ${x.descripcion} en ${x.cd}.`;
-    pintarSugerencias();
     pintarNotaDetalle();
     pintarCausas();
     setTimeout(() => campo.classList.remove('bq-guardado'), 1800);
