@@ -170,28 +170,28 @@ test('causa de la lista: sin importar tildes, mayúsculas ni una o dos letras (�
     ['Averías', 'Averías', 'Obsolescencia', 'Obsolescencia', 'Rentas', 'Otros', 'Nativa', null, null, 'Calidad']);
 });
 
-test('tabla de motivos: por CD, calidad, bloqueado, total y los bloqueados de cada causa (como la del Excel)', () => {
+test('tabla de motivos: por CD, calidad, bloqueado, total y, en cada causa, lo bloqueado y lo en calidad de ese motivo', () => {
   const det = (cd: string, codigo: string, calidad: number, bloqueado: number) => ({ clave: `${cd}|${codigo}`, cd, codigo, descripcion: '', almacenes: ['4101'], calidad, bloqueado });
-  const m = (bloqueo: string) => ({ bloqueo, calidad: '', usuario: 'x', actualizado: '' });
+  const m = (bloqueo: string, calidad = '') => ({ bloqueo, calidad, usuario: 'x', actualizado: '' });
   const t = tablaMotivos(
     [det('Apartadó', 'A', 200, 100), det('Apartadó', 'B', 0, 70), det('Apartadó', 'C', 0, 30), det('Apartadó', 'D', 0, 5), det('Galapa', 'A', 10, 0), det('Galapa', 'E', 0, 0)],
     { motivos: { 'Apartadó|A': m('Averias'), 'Apartadó|B': m('Obsolesencia'), 'Apartadó|C': m('Producto vencido'), 'Galapa|A': m('Rentas') } },
   );
-  // Columnas: Averías, Rentas, Nativa, Calidad, Otros, Obsolescencia.
+  // Columnas: Averías, Rentas, Nativa, Calidad, Otros, Obsolescencia. Lo en calidad sin motivo de calidad va a «Sin motivo».
   assert.deepEqual(t.filas.map(f => [f.cd, f.calidad, f.bloqueado, f.total, f.porCausa, f.sinMotivo]), [
-    ['Apartadó', 200, 205, 405, [100, 0, 0, 0, 30, 70], 5],
-    ['Galapa', 10, 0, 10, [0, 0, 0, 0, 0, 0], 0],
+    ['Apartadó', 200, 205, 405, [100, 0, 0, 0, 30, 70], 205],
+    ['Galapa', 10, 0, 10, [0, 0, 0, 0, 0, 0], 10],
   ]);
-  assert.deepEqual([t.total.calidad, t.total.bloqueado, t.total.total, t.total.porCausa, t.total.sinMotivo], [210, 205, 415, [100, 0, 0, 0, 30, 70], 5]);
+  assert.deepEqual([t.total.calidad, t.total.bloqueado, t.total.total, t.total.porCausa, t.total.sinMotivo], [210, 205, 415, [100, 0, 0, 0, 30, 70], 215]);
 
-  // Con los motivos de calidad: las columnas de motivo son los HL en calidad; lo demás (y el orden) no cambia.
+  // Con motivo de calidad: se suma a su causa junto con lo bloqueado; cada fila de motivos suma el total.
   const c = tablaMotivos(
-    [det('Apartadó', 'A', 200, 100), det('Apartadó', 'B', 0, 70), det('Galapa', 'A', 10, 0), det('Galapa', 'F', 6, 0)],
-    { motivos: { 'Apartadó|A': { bloqueo: 'Averias', calidad: 'Rentas', usuario: 'x', actualizado: '' }, 'Galapa|A': { bloqueo: '', calidad: 'calidá', usuario: 'x', actualizado: '' } } },
-    'calidad',
+    [det('Apartadó', 'A', 200, 100), det('Apartadó', 'B', 0, 70), det('Apartadó', 'G', 40, 0), det('Galapa', 'A', 10, 0), det('Galapa', 'F', 6, 0)],
+    { motivos: { 'Apartadó|A': m('Averias', 'Rentas'), 'Apartadó|G': m('', 'averías'), 'Galapa|A': m('', 'calidá') } },
   );
   assert.deepEqual(c.filas.map(f => [f.cd, f.calidad, f.bloqueado, f.porCausa, f.sinMotivo]), [
-    ['Apartadó', 200, 170, [0, 200, 0, 0, 0, 0], 0],
+    ['Apartadó', 240, 170, [140, 200, 0, 0, 0, 0], 70],
     ['Galapa', 16, 0, [0, 0, 0, 10, 0, 0], 6],
   ]);
+  for (const f of [...c.filas, c.total]) assert.equal(f.porCausa.reduce((a, b) => a + b, 0) + f.sinMotivo, f.total);
 });

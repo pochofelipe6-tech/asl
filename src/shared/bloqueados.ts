@@ -381,11 +381,12 @@ export function causasBloqueo(detalle: readonly DetalleBloqueo[], l: ListaMotivo
 export interface FilaMotivos { cd: string; calidad: number; bloqueado: number; total: number; porCausa: number[]; sinMotivo: number }
 export interface TablaMotivos { filas: FilaMotivos[]; total: FilaMotivos }
 /**
- * La tabla de HL por motivo y CD (como la del Excel): por CD, los HL en calidad, los bloqueados, el total y, según
- * «cual», los HL bloqueados de cada motivo de bloqueo o los HL en calidad de cada motivo de calidad, más los que aún no
- * tienen motivo. Con el detalle de la página (sus filtros). De más a menos bloqueado (el orden no cambia con «cual»).
+ * La tabla de HL por motivo y CD (como la del Excel): por CD, los HL en calidad, los bloqueados, el total y los HL de
+ * cada motivo, sumando los bloqueados (por su motivo de bloqueo) y los en calidad (por su motivo de calidad), más los
+ * que aún no tienen motivo; así cada fila de motivos suma el total. Con el detalle de la página (sus filtros).
+ * De más a menos bloqueado.
  */
-export function tablaMotivos(detalle: readonly DetalleBloqueo[], l: ListaMotivos, cual: 'bloqueo' | 'calidad' = 'bloqueo'): TablaMotivos {
+export function tablaMotivos(detalle: readonly DetalleBloqueo[], l: ListaMotivos): TablaMotivos {
   const nueva = (cd: string): FilaMotivos => ({ cd, calidad: 0, bloqueado: 0, total: 0, porCausa: CAUSAS_BLOQUEO.map(() => 0), sinMotivo: 0 });
   const porCd = new Map<string, FilaMotivos>();
   const total = nueva('Total');
@@ -393,14 +394,13 @@ export function tablaMotivos(detalle: readonly DetalleBloqueo[], l: ListaMotivos
     if (!(x.calidad > 0) && !(x.bloqueado > 0)) continue;
     let f = porCd.get(x.cd);
     if (!f) porCd.set(x.cd, f = nueva(x.cd));
-    const hl = cual === 'bloqueo' ? x.bloqueado : x.calidad;
-    const causa = hl > 0 ? causaDe(l, x.clave, cual) : null;
+    const partes = [{ hl: x.bloqueado, cual: 'bloqueo' as const }, { hl: x.calidad, cual: 'calidad' as const }]
+      .filter(p => p.hl > 0).map(p => ({ hl: p.hl, causa: causaDe(l, x.clave, p.cual) }));
     for (const y of [f, total]) {
       y.calidad += x.calidad;
       y.bloqueado += x.bloqueado;
       y.total += x.calidad + x.bloqueado;
-      if (!(hl > 0)) continue;
-      if (causa) y.porCausa[CAUSAS_BLOQUEO.indexOf(causa)] += hl; else y.sinMotivo += hl;
+      for (const p of partes) if (p.causa) y.porCausa[CAUSAS_BLOQUEO.indexOf(p.causa)] += p.hl; else y.sinMotivo += p.hl;
     }
   }
   return { filas: [...porCd.values()].sort((a, b) => b.bloqueado - a.bloqueado || b.total - a.total || porTexto(a.cd, b.cd)), total };
