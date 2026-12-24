@@ -151,6 +151,17 @@ html:not([data-tema="claro"]) .bq-vs-sube{background:#7f1d1d;color:#fecaca}
 .bq-motivos-tabla thead th:last-child{width:auto;min-width:0;text-align:right}
 .bq-motivos-tabla thead tr:last-child th.bq-mot-sin{background:#475569}
 .bq-motivos-tabla td.bq-mot-sin{color:var(--t1-suave)}
+/* Con los motivos de calidad, las columnas de motivo van en ámbar. */
+.bq-motivos-tabla.bq-mot-calidad thead th.bq-mot-grupo{background:#92400e}
+.bq-motivos-tabla.bq-mot-calidad thead tr:last-child th.bq-mot-causa{background:#b45309}
+html:not([data-tema="claro"]) .bq-motivos-tabla.bq-mot-calidad thead th.bq-mot-grupo,html:not([data-tema="claro"]) .bq-motivos-tabla.bq-mot-calidad thead tr:last-child th.bq-mot-causa{background:#78350f}
+/* Botón Bloqueo / Calidad arriba a la derecha de la tabla de motivos (no cambia el alto de la cabecera). */
+.bq-motivo-modo{display:inline-flex;flex:none;margin-left:auto;padding:3px;gap:3px;border:1px solid var(--t1-borde);border-radius:999px;background:var(--t1-card-2)}
+.bq-motivo-modo button{height:30px;padding:0 16px;border:0;border-radius:999px;background:transparent;color:var(--t1-suave);font:inherit;font-size:12.5px;font-weight:800;cursor:pointer;transition:background .2s,color .2s}
+.bq-motivo-modo button:hover{color:var(--t1-texto)}
+.bq-motivo-modo button:focus-visible{outline:2px solid var(--cc-amarillo);outline-offset:2px}
+.bq-motivo-modo button[aria-pressed="true"][data-modo="bloqueo"]{background:#dc2626;color:#fff}
+.bq-motivo-modo button[aria-pressed="true"][data-modo="calidad"]{background:#d97706;color:#fff}
 .bq-motivos-tabla .bq-mot-borde{border-left:2px solid var(--t1-borde)}
 html:not([data-tema="claro"]) .bq-motivos-tabla thead th.bq-mot-grupo,html:not([data-tema="claro"]) .bq-motivos-tabla thead tr:last-child th.bq-mot-causa{background:#5f1616}
 
