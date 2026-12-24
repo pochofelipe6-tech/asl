@@ -129,6 +129,16 @@ html:not([data-tema="claro"]) .bq-t-cambio.bq-mal b{color:#f87171}
 .bq-vs-tabla thead th{white-space:nowrap}
 /* La última columna, igual de ancha en las dos tablas (así el encabezado queda del mismo alto). */
 .bq-vs-tabla thead th:last-child{width:130px;min-width:130px;text-align:center;white-space:normal}
+/* Encabezados que ordenan la tabla (clic: de mayor a menor; otro clic: de menor a mayor). La flecha va en la línea del texto. */
+.bq-vs-tabla thead th[aria-sort]{padding:0}
+.bq-vs-tabla thead th[aria-sort]:hover{box-shadow:inset 0 0 0 999px #ffffff1a}
+.bq-vs-tabla thead th[aria-sort="ascending"],.bq-vs-tabla thead th[aria-sort="descending"]{box-shadow:inset 0 0 0 999px #ffffff29}
+.bq-orden{display:block;width:100%;padding:6px 10px;border:0;background:transparent;color:inherit;font:inherit;line-height:inherit;text-align:right;cursor:pointer}
+.bq-vs-tabla thead th:last-child .bq-orden{text-align:center}
+.bq-orden .t1-ico{display:inline-block;width:11px;height:11px;margin-left:3px;vertical-align:-1px;opacity:.55;transition:opacity .15s}
+.bq-orden:hover .t1-ico,.bq-orden-activa .t1-ico{opacity:1}
+.bq-orden-activa{color:var(--cc-amarillo,#f5c400)}
+.bq-orden:focus-visible{outline:2px solid var(--cc-amarillo,#f5c400);outline-offset:-2px}
 /* Como el formato condicional del Excel: baja (menos en calidad y bloqueado) en verde; sube, en rojo; 0 %, en amarillo. */
 .bq-vs-baja{background:#c6efce;color:#006100}
 .bq-vs-sube{background:#ffc7ce;color:#9c0006}
