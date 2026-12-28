@@ -218,3 +218,75 @@ export function zlticDeViajes(viajes: readonly Viaje[]): { clave: string; valor:
   for (const v of viajes) m.set(llaveViaje(v), (m.get(llaveViaje(v)) ?? 0) + v.hl);
   return [...m].map(([clave, valor]) => ({ clave, valor })).sort((a, b) => b.valor - a.valor);
 }
+
+// ---------- Los viajes mantenidos a mano que el 3.1 ya no cuenta ----------
+
+/** Más HL que esto de diferencia no es redondeo: el 3.1 a veces trae los tránsitos de una llave en HL enteros. */
+const MARGEN_HL = 1;
+
+/**
+ * Las entregas de la lista de viajes mantenidos a mano que el 3.1 ya no cuenta en su último día. Su hoja Llave TSO trae
+ * los tránsitos de cada llave ese día, con los viajes que se mantienen a mano: si un viaje ya no suma ahí, se quitó de la
+ * hoja DATA del «4. Tránsitos» y la lista guardada quedó vieja (el 28/12/2026, el 8922240001 del 20/11 a Montería, 9
+ * productos y 186,6 HL: el 3.1 traía en 0 cinco de esas llaves). Solo se miran los viajes que sumarían ese día (no salen
+ * en el Tran y entran por el filtro Mes) y las llaves que trae el 3.1 (las demás no dicen nada).
+ * - Con el Tran de ese día: se quita el viaje si sin él sus llaves quedan más cerca del 3.1 que con él (por más de 1 HL).
+ * - Sin el Tran: se quita si en alguna de sus llaves el 3.1 trae menos que el viaje solo (con 1 HL de margen). Si no,
+ *   no se puede saber y se deja.
+ */
+export function mantenidosQueNoCuenta(dia: number, mantenidos: readonly Viaje[], llaves: ReadonlyMap<string, number>, tran: readonly Viaje[] | null): Set<string> {
+  const enTran = new Set((tran ?? []).map(v => v.entrega));
+  // Cada viaje que sumaría ese día: llave → HL.
+  const viajes = new Map<string, Map<string, number>>();
+  for (const v of mantenidos) {
+    if (enTran.has(v.entrega) || !entraPorMes(v.salida, dia)) continue;
+    let m = viajes.get(v.entrega);
+    if (!m) viajes.set(v.entrega, m = new Map());
+    m.set(llaveViaje(v), (m.get(llaveViaje(v)) ?? 0) + v.hl);
+  }
+  const fuera = new Set<string>();
+  if (!tran?.length) {
+    for (const [entrega, m] of viajes) if ([...m].some(([k, hl]) => llaves.has(k) && llaves.get(k)! + MARGEN_HL < hl)) fuera.add(entrega);
+    return fuera;
+  }
+  // Lo que suma cada llave con el Tran y todos los viajes que siguen en la lista; se van quitando los que sobran.
+  const suma = new Map<string, number>();
+  const sumar = (k: string, hl: number) => suma.set(k, (suma.get(k) ?? 0) + hl);
+  for (const v of tran) sumar(llaveViaje(v), v.hl);
+  for (const m of viajes.values()) for (const [k, hl] of m) sumar(k, hl);
+  for (const [entrega, m] of viajes) {
+    let con = 0, sin = 0;
+    for (const [k, hl] of m) {
+      if (!llaves.has(k)) continue;
+      const l = llaves.get(k)!, s = suma.get(k) ?? 0;
+      con += Math.abs(l - s); sin += Math.abs(l - (s - hl));
+    }
+    if (con - sin > MARGEN_HL) { fuera.add(entrega); for (const [k, hl] of m) sumar(k, -hl); }
+  }
+  return fuera;
+}
+
+/**
+ * El ZLTIC guardado de un día sin los viajes que se quitan de la lista de mantenidos a mano: a cada llave se le resta lo
+ * que sumaba el viaje. Solo se restan los que ese día sí sumaban (no salen en su Tran, entran por el filtro Mes y sus
+ * llaves traen al menos lo del viaje); si no se resta ninguno, null (ese día queda como está).
+ */
+export function zlticSinViajes(guardado: readonly { clave: string; valor: number }[], dia: number, tran: readonly Viaje[], mantenidos: readonly Viaje[], quitar: ReadonlySet<string>): { clave: string; valor: number }[] | null {
+  const suma = new Map<string, number>();
+  for (const x of guardado) { const k = x.clave.trim().toUpperCase(); suma.set(k, (suma.get(k) ?? 0) + x.valor); }
+  const porEntrega = new Map<string, Map<string, number>>();
+  for (const v of transitosDelDia(dia, tran, mantenidos).viajes) {
+    if (v.estado !== 'mantenido' || !quitar.has(v.entrega)) continue;
+    let m = porEntrega.get(v.entrega);
+    if (!m) porEntrega.set(v.entrega, m = new Map());
+    m.set(llaveViaje(v), (m.get(llaveViaje(v)) ?? 0) + v.hl);
+  }
+  let restados = 0;
+  for (const m of porEntrega.values()) {
+    if (![...m].every(([k, hl]) => (suma.get(k) ?? 0) >= hl - 0.01)) continue;
+    for (const [k, hl] of m) suma.set(k, (suma.get(k) ?? 0) - hl);
+    restados++;
+  }
+  if (!restados) return null;
+  return [...suma].filter(([, valor]) => valor > 1e-6).map(([clave, valor]) => ({ clave, valor })).sort((a, b) => b.valor - a.valor);
+}

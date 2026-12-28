@@ -42,7 +42,7 @@ import { borradorFuente, camposFuente, datosDeBorrador } from './formulario-fuen
 import type { BorradorFuente } from './formulario-fuente';
 import { dejarParaDespues, marcaPendiente, pedirPendientes, pendienteDe, pendientesConocidos, quitarDePendientes } from './sku-pendientes';
 import type { MensajeWorkerInventario, PedidoWorkerInventario } from './inventario-worker';
-import { columnasViajes, columnasVttp, llaveViaje, mantenidosDeData, transitosDelDia, viajesPorDia } from '../shared/viajes';
+import { columnasViajes, columnasVttp, llaveViaje, mantenidosDeData, mantenidosQueNoCuenta, transitosDelDia, viajesPorDia, zlticSinViajes } from '../shared/viajes';
 import type { ColumnasViajes, ColumnasVttp, FilaVttp, Viaje, ViajeDelDia } from '../shared/viajes';
 import {
   SIN_CONEXION, cifra, consultarEstados, crear, fecha, fechaLarga, formatoMomento, hl, mesDeDia, nombreMes, pct, pedirBaseDatos, pedirComplementos, pedirDatos, pedirPlantas, pedirTablas, pedirTransitos,
@@ -429,6 +429,8 @@ interface Eleccion {
   viajes?: { dia: number; filas: Viaje[] }[];
   /** El VTTP de un día (entrega → transporte). */
   vttp?: { dia: number; filas: FilaVttp[] };
+  /** Los Tránsitos (ZLTIC) de días ya guardados, armados otra vez sin los viajes mantenidos que el 3.1 ya no cuenta. */
+  zlticRearmados?: { dia: number; valores: { clave: string; valor: number }[] }[];
   /** El mensaje de confirmación al terminar de guardar (qué se montó y de qué día) y el día que se muestra después. */
   confirmacion?: string; verDia?: number;
 }
@@ -514,7 +516,50 @@ function tablaOcupacion(filas: readonly FilaInventario[], dia: number, cds: read
   return caja;
 }
 
-function revisar(nombre: string, lectura: LecturaExcelInventario, guardadosTodos: Guardados, aviso: string): Promise<Eleccion | null> {
+/** Lo que cambia en los viajes mantenidos a mano al subir un 3.1: los que ya no cuenta, la lista sin ellos y los Tránsitos que se rearman. */
+interface AjusteMantenidos { dia: number; quitados: Viaje[]; lista: Viaje[]; zltic: { dia: number; valores: { clave: string; valor: number }[] }[] }
+/**
+ * Del 3.1 (su hoja Llave TSO, los tránsitos de cada llave en su último día): los viajes de la lista de mantenidos a mano
+ * que ya no cuenta salen de la lista, y los Tránsitos ya guardados desde ese día que los sumaban se arman sin ellos (el
+ * 28/12/2026, Montería quedaba con 186,6 HL de más). Así la lista no se queda vieja aunque no se suba el «4. Tránsitos».
+ */
+async function ajusteMantenidos(lectura: LecturaExcelInventario): Promise<AjusteMantenidos | null> {
+  const c = lectura.columnas, dia = lectura.hasta;
+  if (lectura.origen !== 'reporte' || !c.hojaTransitos || dia === null || !estados?.viajes) return null;
+  const llaves = new Map<string, number>();
+  c.fecha.forEach((d, i) => {
+    const x = c.hojaTransitos![i];
+    if (d === dia && x !== null) llaves.set(`${c.centros[c.centro[i]]}${c.materiales[c.material[i]].split('|')[0]}`.toUpperCase(), x);
+  });
+  if (!llaves.size) return null;
+  const guardados = await viajesGuardados();
+  const mant = guardados.get(0) ?? [];
+  const fuera = mant.length ? mantenidosQueNoCuenta(dia, mant, llaves, guardados.get(dia) ?? null) : new Set<string>();
+  if (!fuera.size) return null;
+  const quedan = mant.filter(v => !fuera.has(v.entrega));
+  // Cada carga trae al menos un viaje: si el 3.1 no cuenta ninguno, quedan sin fecha de salida, así ya no suman.
+  const lista = quedan.length ? quedan : mant.map(v => ({ ...v, salida: null }));
+  const zltic: AjusteMantenidos['zltic'] = [];
+  const z = (await pedirComplementos(estados, ['zltic']).catch(() => ({} as ComplementosGuardados))).zltic;
+  if (z) {
+    for (const [d, tran] of [...guardados].sort((a, b) => a[0] - b[0])) {
+      if (d < dia || !tran.length) continue;
+      const guardado = z.fecha.flatMap((f, i) => (f === d ? [{ clave: z.clave[i], valor: z.valor[i] }] : []));
+      const valores = zlticSinViajes(guardado, d, tran, mant, fuera);
+      if (valores) zltic.push({ dia: d, valores });
+    }
+  }
+  return { dia, quitados: mant.filter(v => fuera.has(v.entrega)), lista, zltic };
+}
+/** «8922240001 (salió el 20/11/2026, a AV39, 186,6 Hl)», por entrega. */
+function textoQuitados(viajes: readonly Viaje[]): string {
+  const porEntrega = new Map<string, Viaje[]>();
+  for (const v of viajes) porEntrega.set(v.entrega, [...(porEntrega.get(v.entrega) ?? []), v]);
+  return [...porEntrega].map(([e, l]) => `${e} (${l[0].salida ? `salió el ${fecha(l[0].salida)}, ` : ''}a ${[...new Set(l.map(v => v.cdDest))].join(' y ')}, ${hl(l.reduce((a, v) => a + v.hl, 0))} Hl)`).join('; ');
+}
+
+async function revisar(nombre: string, lectura: LecturaExcelInventario, guardadosTodos: Guardados, aviso: string): Promise<Eleccion | null> {
+  const ajuste = await ajusteMantenidos(lectura).catch(() => null);
   const filas = filasInventario(lectura.columnas);
   const guardados = guardadosTodos.inventario;
   const todos = [...new Set(lectura.columnas.fecha)].sort((a, b) => b - a);
@@ -651,16 +696,20 @@ function revisar(nombre: string, lectura: LecturaExcelInventario, guardadosTodos
     // Fechas que Excel volteó al pegarlas (día y mes cambiados: 08/12 quedó como 12/08): se guardan corregidas.
     const volteadas = [...(tr?.corregidas ? [`Tránsito ${tr.corregidas}`] : []), ...(tb?.tablas ?? []).filter(t => t.corregidas).map(t => `${t.nombre} ${t.corregidas}`)];
     if (volteadas.length) nota(`Hoja Tránsitos: se corrigieron fechas con el día y el mes volteados al pegarlas en Excel (por ejemplo, 08/12 había quedado como 12/08): ${volteadas.join(', ')}. Se guardan con su fecha correcta.`);
+    if (ajuste) nota(`Viajes mantenidos a mano: este 3.1 ya no cuenta ${ajuste.quitados.length && new Set(ajuste.quitados.map(v => v.entrega)).size === 1 ? 'el viaje' : 'los viajes'} ${textoQuitados(ajuste.quitados)} en sus tránsitos del ${fecha(ajuste.dia)}. Se ${new Set(ajuste.quitados.map(v => v.entrega)).size === 1 ? 'quita' : 'quitan'} de la lista guardada${ajuste.zltic.length ? ` y se ${ajuste.zltic.length === 1 ? 'vuelve a armar el Tránsito' : 'vuelven a armar los Tránsitos'} del ${enLista(ajuste.zltic.map(x => fecha(x.dia)))} sin ${new Set(ajuste.quitados.map(v => v.entrega)).size === 1 ? 'él' : 'ellos'}` : ''}.`);
     if (lectura.vacios || lectura.otrasRegionales) nota(`No se guardan ${[lectura.vacios ? plural(lectura.vacios, 'fila vacía', 'filas vacías') : '', lectura.otrasRegionales ? plural(lectura.otrasRegionales, 'registro de otras regionales', 'registros de otras regionales') : ''].filter(Boolean).join(' ni ')} de la ${lectura.origen === 'zexi' ? 'hoja ZEXI' : 'tabla dinámica'}.`);
     cuerpoDialogo.append(notas);
 
-    botonGuardar.disabled = !dias.length && !diasTr.length && !diasTb.length && !diasPl.length;
-    textoGuardar.textContent = !dias.length && !diasTr.length && !diasTb.length && !diasPl.length ? 'No hay días para guardar'
+    botonGuardar.disabled = !dias.length && !diasTr.length && !diasTb.length && !diasPl.length && !ajuste;
+    textoGuardar.textContent = !dias.length && !diasTr.length && !diasTb.length && !diasPl.length ? (ajuste ? 'Guardar la lista de viajes mantenidos' : 'No hay días para guardar')
       : tr ? `Guardar ${[dias.length ? plural(dias.length, 'día de inventario', 'días de inventario') : '', diasTr.length ? plural(diasTr.length, 'día de tránsitos', 'días de tránsitos') : ''].filter(Boolean).join(' y ')}`
         : dias.length === 1 ? `Guardar el ${fecha(dias[0])}` : `Guardar ${plural(dias.length, 'día', 'días')}`;
   }
 
-  elegirDias = () => ({ inventario: elegidos(), transitos: elegidosTr(), tablas: elegidosTb(), plantas: elegidosPl() });
+  elegirDias = () => ({
+    inventario: elegidos(), transitos: elegidosTr(), tablas: elegidosTb(), plantas: elegidosPl(),
+    ...(ajuste ? { viajes: [{ dia: 0, filas: ajuste.lista }], zlticRearmados: ajuste.zltic } : {}),
+  });
   pintar();
   return abrirRevision();
 }
@@ -1985,6 +2034,10 @@ async function partesDe(l: LecturaFormato, dias: Eleccion): Promise<Parte[]> {
   for (const x of dias.viajes ?? []) if (x.filas.length) partes.push(...await armarPartes('viajes', [x.dia], () => columnasViajes(x.dia, x.filas)));
   const vt = dias.vttp;
   if (vt?.filas.length) partes.push(...await armarPartes('vttp', [vt.dia], () => columnasVttp(vt.dia, vt.filas)));
+  for (const z of dias.zlticRearmados ?? []) {
+    const l: LecturaTablaJefa = { tipo: 'zltic', dia: z.valores.map(() => z.dia), clave: z.valores.map(x => x.clave), valor: z.valores.map(x => x.valor), repetidas: 0, descartadas: 0, enCero: 0, conTitulos: true };
+    if (z.valores.length) partes.push(...await armarPartes('zltic', [z.dia], s => columnasTablaJefa(l, s)));
+  }
   return partes;
 }
 async function partesDelFormato(l: LecturaFormato, dias: Eleccion): Promise<Parte[]> {
