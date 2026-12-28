@@ -2,8 +2,8 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { convertirListadoTransitos } from '../src/shared/formato-transitos.ts';
 import {
-  columnasViajes, entraPorMes, leerVttp, mantenidosDeData, transitosDelDia, ubicarVttp, validarColumnasViajes, validarColumnasVttp, columnasVttp,
-  viajesDeData, viajesPorDia, vttpPorDia,
+  columnasViajes, entraPorMes, leerVttp, mantenidosDeData, mantenidosQueNoCuenta, transitosDelDia, ubicarVttp, validarColumnasViajes, validarColumnasVttp, columnasVttp,
+  viajesDeData, viajesPorDia, vttpPorDia, zlticSinViajes,
 } from '../src/shared/viajes.ts';
 import type { Viaje } from '../src/shared/viajes.ts';
 import { combinarColumnas } from '../src/server/cargas.ts';
@@ -100,4 +100,24 @@ test('lo guardado se valida y se junta día por día (el día 0 es la lista de l
   assert.deepEqual([...porDia.keys()], [0, DIA]);
   assert.deepEqual(porDia.get(DIA)!.map(v => v.entrega), ['3']);
   assert.deepEqual(porDia.get(0)!.map(v => v.entrega), ['6110402579']);
+});
+
+test('al subir un 3.1 salen de la lista los viajes mantenidos a mano que ya no cuenta (28/12/2026, Montería)', () => {
+  // La lista: el viaje viejo a Montería (dos productos), uno que sí sigue y uno de 2024 (no suma por el filtro Mes).
+  const mant = [viaje('8922240001', 46329, '2224', 'AV39', 23.76), viaje('8922240001', 46329, '2222', 'AV39', 22.81), viaje('A', 46329, '3617', 'AV13', 129.28), viaje('V', 45336, '3617', 'AV13', 50)];
+  const tran = [viaje('T1', DIA - 1, '2222', 'AV39', 190.08), viaje('T2', DIA - 1, '3617', 'AV13', 100)];
+  // El 3.1: Montería sin el viaje viejo (2224 en 0, 2222 solo con el Tran) y AV13 con el que sigue.
+  const llaves = new Map([['AV392224', 0], ['AV392222', 190.08], ['AV133617', 229.28]]);
+  assert.deepEqual([...mantenidosQueNoCuenta(DIA, mant, llaves, tran)], ['8922240001']);
+  // Sin el Tran de ese día también se ve: el 3.1 trae 0 donde el viaje solo ya suma 23,76.
+  assert.deepEqual([...mantenidosQueNoCuenta(DIA, mant, llaves, null)], ['8922240001']);
+  // Si el 3.1 sí lo cuenta (o no trae sus llaves), se deja; el redondeo a HL enteros tampoco lo saca.
+  assert.equal(mantenidosQueNoCuenta(DIA, mant, new Map([['AV392224', 24], ['AV392222', 213], ['AV133617', 229]]), tran).size, 0);
+  assert.equal(mantenidosQueNoCuenta(DIA, mant, new Map(), tran).size, 0);
+  // El Tránsito guardado ese día, con el viaje sumado: se le resta y queda como armarlo sin él.
+  const guardado = transitosDelDia(DIA, tran, mant).zltic;
+  const sin = zlticSinViajes(guardado, DIA, tran, mant, new Set(['8922240001']));
+  assert.deepEqual(sin?.map(x => [x.clave, Math.round(x.valor * 100) / 100]), [['AV133617', 229.28], ['AV392222', 190.08]]);
+  // Un día en que no sumaba (ya salía en el Tran) no cambia.
+  assert.equal(zlticSinViajes(guardado, DIA, [...tran, ...mant.slice(0, 2)], mant, new Set(['8922240001'])), null);
 });
