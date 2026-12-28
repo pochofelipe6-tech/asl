@@ -197,8 +197,8 @@ const ICO_SUBIR = '<path class="cd-ico-lleno" d="M7 19a4.6 4.6 0 0 1-.6-9.2 6 6 
 
 /**
  * Cada formato pedido como tarjeta: su dibujo, su nombre, la marca (✓ verde si ya se montó el de hoy; en FRC Semanal, el
- * de la semana; lista, queda en amarillo como las demás) y su botón (Ver o Subir). Al pasar el mouse por la marca
- * sale si se montó o no.
+ * de la semana, o si se subió esta semana, también desde el módulo Forecast al subir el cubo o el forecast; lista, queda
+ * en amarillo como las demás) y su botón (Ver o Subir). Al pasar el mouse por la marca sale si se montó o no.
  */
 function pintarFormatos() {
   const hoy = hoyLocal();
@@ -216,22 +216,28 @@ function pintarFormatos() {
     const cargas = partes.map(p => {
       const subida = p.c ? diaDeIso(p.c.hasta) : null, hoja = p.hoja ?? null;
       const hasta = subida === null ? hoja : hoja === null ? subida : Math.max(subida, hoja);
-      const subidoHoy = p.c ? hoyLocalDe(new Date(p.c.creado_en)) === hoy : false;
-      // Diario: ya hay datos de hoy (o se subió hoy). Semanal: ya está el de esta semana.
-      return { ...p, hasta, listo: hasta !== null && (semanal ? lunesDe(hasta) >= lunesDe(hoy) : hasta >= hoy || subidoHoy) };
+      const subidoEl = p.c ? hoyLocalDe(new Date(p.c.creado_en)) : null;
+      const subidoHoy = subidoEl === hoy;
+      // Diario: ya hay datos de hoy (o se subió hoy). Semanal: ya está el de esta semana (o se subió esta semana, también
+      // desde el módulo Forecast, que lo guarda al subir el cubo o el forecast).
+      const subidoEstaSemana = subidoEl !== null && lunesDe(subidoEl) >= lunesDe(hoy);
+      const conLaSemana = hasta !== null && lunesDe(hasta) >= lunesDe(hoy);
+      return { ...p, hasta, conLaSemana, listo: hasta !== null && (semanal ? conLaSemana || subidoEstaSemana : hasta >= hoy || subidoHoy) };
     });
     // FRC Semanal también está listo si la semana de hoy vino en la hoja Tránsitos del 1.1 (la app la usa igual).
     const enHoja = semanal && !!hojaTablas?.semanasFrc.has(semanaDeDia(hoy));
     const listo = (cargas.length > 0 && cargas.every(x => x.listo)) || enHoja;
+    // Semanal lista porque se subió esta semana, aunque lo guardado aún no llegue a la semana de hoy.
+    const soloSubido = semanal && listo && !enHoja && cargas.some(x => !x.conLaSemana);
     const faltan = cargas.length > 1 && cargas.some(x => x.listo) ? cargas.filter(x => !x.listo).map(x => x.que) : [];
     const li = crear('li', `cd-formato${semanal ? ' cd-formato-semanal' : ''}`);
     li.dataset.estado = !estados ? 'consultando' : listo ? 'ok' : 'falta';
     const monta = SE_MONTA[f.formato] ?? 'Inventario';
     const nombre = NOMBRE_TARJETA[f.formato] ?? f.archivo;
     const periodo = semanal ? `el de esta semana (semana ${semanaDeDia(hoy)})` : `el de hoy (${fecha(hoy)})`;
-    const estado = !estados ? 'Consultando…' : listo ? `Ya se montó ${periodo}` : faltan.length ? `Falta montar ${enLista(faltan)} de hoy (${fecha(hoy)})` : `Falta montar ${periodo}`;
+    const estado = !estados ? 'Consultando…' : soloSubido ? `Ya se subió esta semana (semana ${semanaDeDia(hoy)})` : listo ? `Ya se montó ${periodo}` : faltan.length ? `Falta montar ${enLista(faltan)} de hoy (${fecha(hoy)})` : `Falta montar ${periodo}`;
     const filas: FilaTip[] = [
-      { nombre: 'Estado', valor: !estados ? 'Consultando…' : listo ? '✓ Montado' : faltan.length ? `Falta ${enLista(faltan)}` : 'Falta subir', color: listo ? '#16a34a' : '#9ca3af', fuerte: true },
+      { nombre: 'Estado', valor: !estados ? 'Consultando…' : soloSubido ? '✓ Subido esta semana' : listo ? '✓ Montado' : faltan.length ? `Falta ${enLista(faltan)}` : 'Falta subir', color: listo ? '#16a34a' : '#9ca3af', fuerte: true },
       ...cargas.flatMap(({ etiqueta, c, hasta }) => {
         const de = etiqueta ? `${etiqueta} · ` : '';
         return [

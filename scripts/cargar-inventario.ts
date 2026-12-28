@@ -3,8 +3,9 @@
 // Regional Norte». Guarda una carga por mes y tipo (como la página), solo de los días que aún no tienen datos; con
 // --todo guarda todos los días del archivo (los que ya estaban se reemplazan, nunca se duplican). Si algo falla no se
 // guarda nada. Del reporte también guarda el inventario de las plantas (hoja Plantas). Uso:
-//   node --env-file=.env.local scripts/cargar-inventario.ts "1.1. Datos ZEXI H2 2026.xlsx" [--todo] [--solo=tipo] [--desde=aaaa-mm-dd]
-// --solo deja un tipo (inventario, plantas, transitos, transitos_tablas) y --desde solo los días desde esa fecha.
+//   node --env-file=.env.local scripts/cargar-inventario.ts "1.1. Datos ZEXI H2 2026.xlsx" [--todo] [--solo=tipo] [--desde=aaaa-mm-dd] [--hasta=aaaa-mm-dd]
+// --solo deja un tipo (inventario, plantas, transitos, transitos_tablas); --desde y --hasta, solo los días entre esas fechas
+// (por ejemplo, para dejar fuera el día de hoy, que se sube a mano).
 import pg from 'pg';
 import { readFileSync } from 'node:fs';
 import { basename } from 'node:path';
@@ -22,6 +23,7 @@ const argumentos = process.argv.slice(2);
 const todo = argumentos.includes('--todo');
 const solo = argumentos.find(a => a.startsWith('--solo='))?.slice(7);
 const desde = argumentos.find(a => a.startsWith('--desde='))?.slice(8);
+const hasta = argumentos.find(a => a.startsWith('--hasta='))?.slice(8);
 const ruta = argumentos.find(a => !a.startsWith('--'));
 if (!ruta) throw new Error('Indica el Excel, por ejemplo "1.1. Datos ZEXI H2 2026.xlsx".');
 if (!process.env.SUPABASE_DB_URL) throw new Error('Falta SUPABASE_DB_URL.');
@@ -52,6 +54,7 @@ function partes(tipo: Parte['tipo'], fechas: readonly number[], ya: ReadonlySet<
     // Las tablas sin fecha (día 0) se guardan siempre: el archivo trae su versión más reciente.
     if (!todo && ya.has(d) && d !== 0) continue;
     if (desde && d && isoDeDia(d) < desde) continue;
+    if (hasta && d && isoDeDia(d) > hasta) continue;
     const mes = d ? isoDeDia(d).slice(0, 7) : 'sin fecha';
     porMes.set(mes, [...(porMes.get(mes) ?? []), d]);
   }

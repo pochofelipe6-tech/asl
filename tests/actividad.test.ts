@@ -75,7 +75,8 @@ test('el historial junta ingresos, módulos, cargas, preventas, formularios, hoj
     "id not like 'sora:%'": [{ id: 'transitos:hoja:Citas', actualizado_en: hace(2.2) }],
     'from public.ofe_montacargas': [{ placa: 'ABC123', cd: 'AV40', chasis: null, actualizado_en: hace(2.1) }],
     'where aprobado_por like': [{ nombre: 'Pedro Pérez', aprobado_en: hace(2) }],
-    "id like 'sora:uso:%'": [{ id: 'sora:uso:2026-12-21', n: 3 }],
+    // Hace dos días (no una fecha fija): queda entre la aprobación de la cuenta (hace 4 días) y el ingreso de hoy.
+    "id like 'sora:uso:%'": [{ id: `sora:uso:${hace(48).toISOString().slice(0, 10)}`, n: 3 }],
     'select min(creado_en)': [{ desde: hace(10) }],
   });
   const h = (await crearActividad(db as never).historial(ID, '30'))!;
