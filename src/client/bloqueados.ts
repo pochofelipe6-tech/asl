@@ -9,7 +9,7 @@
 // «bloqueados:motivos»). Los cálculos: src/shared/bloqueados.ts.
 // Misma familia visual que Bajas (t1.css y bajas.css); tema, usuario y salida: modulos.ts.
 import { porId } from './dom';
-import { SIN_CONEXION, consultarEstados, crear, fecha, fechaLarga, formatoMomento, pedirBloqueados, pedirDatos, plural, porTexto } from './inventario-comun';
+import { SIN_CONEXION, consultarEstados, crear, fecha, fechaLarga, formatoMomento, mesDeDia, nombreMes, pedirBloqueados, pedirDatos, plural, porTexto } from './inventario-comun';
 import { cargarZexi } from './bloqueados-zexi';
 import type { CargaInventario } from './inventario-comun';
 import {
@@ -63,6 +63,8 @@ let cargaPropia: CargaInventario | null = null;
 let resultado: ResultadoBloqueos | null = null;
 const filtro: Filtro = { dia: 0, cds: [], almacenes: [ALMACEN_POR_DEFECTO], skus: [], condicion: null };
 let diaPorDefecto = true;
+/** El mes que muestra el seguimiento diario («2026-12»); null: los últimos DIAS_SEGUIMIENTO días hasta la fecha de corte. */
+let mesSeguimiento: string | null = null;
 let cargando: Promise<void> | null = null;
 
 const anuncio = porId('bqAnuncio');
@@ -70,6 +72,12 @@ const resumenTexto = porId('bqResumen');
 const tablero = porId('bqTablero');
 const campoFecha = porId<HTMLInputElement>('bqFecha');
 const campoCondicion = porId<HTMLSelectElement>('bqCondicion');
+const campoMes = porId<HTMLSelectElement>('bqMes');
+/** Los días con datos del mes elegido para el seguimiento: del primero al último (null: sin mes o sin datos en él). */
+function diasDelMes(): { desde: number; hasta: number } | null {
+  const dias = mesSeguimiento ? (opciones?.dias ?? []).filter(d => mesDeDia(d) === mesSeguimiento) : [];
+  return dias.length ? { desde: dias[0], hasta: dias[dias.length - 1] } : null;
+}
 
 /** Lo que muestra la página según la condición elegida (sin condición: el seguimiento es de lo bloqueado). */
 const condicionVista = () => filtro.condicion ?? 'bloqueado';
@@ -355,14 +363,15 @@ function pintarGraficos(r: ResultadoBloqueos) {
   // Seguimiento diario: lo bloqueado (o la condición elegida) de los últimos días, con CD y almacén.
   const vista = condicionVista();
   porId('bqGDiaT').textContent = vista === 'bloqueado' ? 'Seguimiento diario de bloqueo' : `Seguimiento diario · ${tituloCondicion(vista)}`;
-  const desde = filtro.dia - DIAS_SEGUIMIENTO + 1;
+  const delMes = diasDelMes();
+  const desde = delMes?.desde ?? Math.max(filtro.dia - DIAS_SEGUIMIENTO + 1, opciones?.dias[0] ?? filtro.dia), hasta = delMes?.hasta ?? filtro.dia;
   const conDatos = r.diario.length;
-  porId('bqGDiaS').textContent = `${NOMBRE_CONDICION[vista]} en HL, del ${fecha(Math.max(desde, opciones?.dias[0] ?? desde))} al ${fecha(filtro.dia)} · ${plural(conDatos, 'día con datos', 'días con datos')} · le afectan el CD y el almacén`;
+  porId('bqGDiaS').textContent = `${NOMBRE_CONDICION[vista]} en HL, ${delMes ? `${nombreMes(mesSeguimiento!).toLocaleLowerCase('es')}: ` : ''}del ${fecha(desde)} al ${fecha(hasta)} · ${plural(conDatos, 'día con datos', 'días con datos')} · le afectan el CD y el almacén`;
   ponerDibujo('bqGDia', () => {
     const porDia = new Map(r.diario.map(d => [d.fecha, d]));
     const columnas: Columna[] = [];
     let anterior: number | null = null;
-    for (let d = Math.max(desde, opciones?.dias[0] ?? desde); d <= filtro.dia; d++) {
+    for (let d = desde; d <= hasta; d++) {
       const x = porDia.get(d);
       const valor = x ? x[vista] : null;
       const filasTip: FilaTip[] = x ? [
@@ -608,6 +617,19 @@ function pintarCausas() {
   b => (b.clave === SIN_MOTIVO ? 'Clic para ir al detalle y elegir los motivos' : 'Clic para ver sus materiales en el detalle')));
 }
 
+/** Cómo se ordena la tabla por motivo: por una columna de números (un motivo va por su posición); null: de más a menos bloqueado. */
+type ColumnaMotivos = 'calidad' | 'bloqueado' | 'total' | 'sinMotivo' | number;
+let ordenMotivos: { columna: ColumnaMotivos; mayorPrimero: boolean } | null = null;
+const valorMotivos = (f: FilaMotivos, c: ColumnaMotivos) => (typeof c === 'number' ? f.porCausa[c] : f[c]);
+const nombreColumnaMotivos = (c: ColumnaMotivos) => (typeof c === 'number' ? CAUSAS_BLOQUEO[c] : { calidad: 'Calidad', bloqueado: 'Bloqueado', total: 'Total HL', sinMotivo: SIN_MOTIVO }[c]);
+/** Primer clic en una columna: de mayor a menor; otro clic en la misma: de menor a mayor, y así. */
+function cambiarOrdenMotivos(columna: ColumnaMotivos) {
+  const mayorPrimero = ordenMotivos?.columna === columna ? !ordenMotivos.mayorPrimero : true;
+  ordenMotivos = { columna, mayorPrimero };
+  anuncio.textContent = `Tabla por motivo ordenada por ${nombreColumnaMotivos(columna)}, de ${mayorPrimero ? 'mayor a menor' : 'menor a mayor'}.`;
+  pintarTablaMotivos();
+  document.querySelector<HTMLButtonElement>(`#bqMotivos button[data-columna="${columna}"]`)?.focus();
+}
 /** La tabla, como la del Excel: por CD, calidad, bloqueado, total y los HL de cada motivo (lo bloqueado más lo en calidad). */
 function pintarTablaMotivos() {
   if (!resultado) return;
@@ -618,7 +640,8 @@ function pintarTablaMotivos() {
   if (aviso) { subTabla.textContent = ''; caja.replaceChildren(vacio(aviso)); return; }
   const t = tablaMotivos(resultado.detalle, motivos);
   if (!t.filas.length) { subTabla.textContent = ''; caja.replaceChildren(vacio('Nada en calidad ni bloqueado con estos filtros.')); return; }
-  subTabla.textContent = `${fecha(resultado.dia)} · ${plural(t.filas.length, 'CD', 'CD')} · ${conHl(t.total.total)} en calidad y bloqueados${t.total.sinMotivo > 0 ? ` · ${conHl(t.total.sinMotivo)} aún sin motivo` : ''} · de más a menos bloqueado`;
+  const orden = ordenMotivos;
+  subTabla.textContent = `${fecha(resultado.dia)} · ${plural(t.filas.length, 'CD', 'CD')} · ${conHl(t.total.total)} en calidad y bloqueados${t.total.sinMotivo > 0 ? ` · ${conHl(t.total.sinMotivo)} aún sin motivo` : ''} · ${orden ? `por ${nombreColumnaMotivos(orden.columna)}, de ${orden.mayorPrimero ? 'mayor a menor' : 'menor a mayor'}` : 'de más a menos bloqueado'}`;
   const tabla = crear('table', 'bq-vs-tabla bq-motivos-tabla');
   const cabeza = tabla.createTHead();
   const grupos = cabeza.insertRow();
@@ -630,9 +653,16 @@ function pintarTablaMotivos() {
   porMotivo.colSpan = CAUSAS_BLOQUEO.length + 1;
   grupos.append(cd, inventario, porMotivo);
   const columnas = cabeza.insertRow();
+  // Cada columna de números se ordena con un clic en su encabezado.
+  const conOrden = (clase: string, columna: ColumnaMotivos) => {
+    const th = crear('th', clase);
+    th.scope = 'col';
+    botonOrden(th, nombreColumnaMotivos(columna), String(columna), orden?.columna === columna, !!orden?.mayorPrimero, () => cambiarOrdenMotivos(columna));
+    return th;
+  };
   columnas.append(
-    crear('th', 'num', 'Calidad'), crear('th', 'num', 'Bloqueado'), crear('th', 'num', 'Total HL'),
-    ...CAUSAS_BLOQUEO.map((c, i) => crear('th', `num bq-mot-causa${i ? '' : ' bq-mot-borde'}`, c)), crear('th', 'num bq-mot-sin', SIN_MOTIVO),
+    conOrden('num', 'calidad'), conOrden('num', 'bloqueado'), conOrden('num', 'total'),
+    ...CAUSAS_BLOQUEO.map((_, i) => conOrden(`num bq-mot-causa${i ? '' : ' bq-mot-borde'}`, i)), conOrden('num bq-mot-sin', 'sinMotivo'),
   );
   const celdas = (f: FilaMotivos) => [
     crear('td', 'num bq-vs-calidad', cantidad(f.calidad)),
@@ -642,7 +672,9 @@ function pintarTablaMotivos() {
     crear('td', `num bq-mot-sin${f.sinMotivo > 0 ? '' : ' bq-cero'}`, cantidad(f.sinMotivo)),
   ];
   const cuerpo = tabla.createTBody();
-  for (const f of t.filas) cuerpo.insertRow().append(crear('td', 'bq-vs-codigo', f.cd), ...celdas(f));
+  // Ordenadas por la columna elegida; los empates, como vienen (de más a menos bloqueado).
+  const filasOrden = orden ? [...t.filas].sort((a, b) => (valorMotivos(b, orden.columna) - valorMotivos(a, orden.columna)) * (orden.mayorPrimero ? 1 : -1)) : t.filas;
+  for (const f of filasOrden) cuerpo.insertRow().append(crear('td', 'bq-vs-codigo', f.cd), ...celdas(f));
   tabla.createTFoot().insertRow().append(crear('th', undefined, `Total · ${plural(t.filas.length, 'CD', 'CD')}`), ...celdas(t.total));
   const desliza = crear('div', 'bq-motivos-scroll');
   desliza.append(tabla);
@@ -710,6 +742,17 @@ function cambiarOrdenVs(tabla: 'cd' | 'sku', columna: ColumnaVs) {
   if (tabla === 'cd') pintarVsCd(); else { paginaSku = 0; pintarVsSku(); }
   document.querySelector<HTMLButtonElement>(`#${tabla === 'cd' ? 'bqVsCd' : 'bqVsSku'} button[data-columna="${columna}"]`)?.focus();
 }
+/** Pone en el encabezado el botón que ordena su columna (activa: la que manda ahora). */
+function botonOrden(th: HTMLTableCellElement, texto: string, columna: string, activa: boolean, mayorPrimero: boolean, alClic: () => void) {
+  th.setAttribute('aria-sort', activa ? (mayorPrimero ? 'descending' : 'ascending') : 'none');
+  const b = crear('button', `bq-orden${activa ? ' bq-orden-activa' : ''}`);
+  b.type = 'button';
+  b.dataset.columna = columna;
+  b.title = activa && mayorPrimero ? 'Ordenar de menor a mayor' : 'Ordenar de mayor a menor';
+  b.append(crear('span', undefined, texto), icono(!activa ? 'm8 9.5 4-4 4 4M8 14.5l4 4 4-4' : mayorPrimero ? 'M12 5v14M6.5 13.5 12 19l5.5-5.5' : 'M12 19V5M6.5 10.5 12 5l5.5 5.5'));
+  b.addEventListener('click', alClic);
+  th.append(b);
+}
 /** Una celda de HL que en 0 va en gris (lo en calidad no la usa: va siempre en amarillo, también en 0). */
 const celdaHl = (n: number, clase: string) => crear('td', `num ${n > 0 ? clase : 'bq-cero'}`, cantidad(n));
 function tablaVs(cual: 'cd' | 'sku', columnas: readonly string[], filasTabla: readonly { primeras: (string | HTMLTableCellElement)[]; x: FilaVsAnterior }[], pie: { texto: string; x: FilaVsAnterior }, diaAntes: number | null) {
@@ -724,15 +767,7 @@ function tablaVs(cual: 'cd' | 'sku', columnas: readonly string[], filasTabla: re
     if (i < fijas) { th.textContent = t; return; }
     // Las columnas de números se ordenan con un clic en su encabezado.
     const columna = COLUMNAS_VS[i - fijas];
-    const activa = orden?.columna === columna;
-    th.setAttribute('aria-sort', activa ? (orden.mayorPrimero ? 'descending' : 'ascending') : 'none');
-    const b = crear('button', `bq-orden${activa ? ' bq-orden-activa' : ''}`);
-    b.type = 'button';
-    b.dataset.columna = columna;
-    b.title = activa && orden.mayorPrimero ? 'Ordenar de menor a mayor' : 'Ordenar de mayor a menor';
-    b.append(crear('span', undefined, t), icono(!activa ? 'm8 9.5 4-4 4 4M8 14.5l4 4 4-4' : orden.mayorPrimero ? 'M12 5v14M6.5 13.5 12 19l5.5-5.5' : 'M12 19V5M6.5 10.5 12 5l5.5 5.5'));
-    b.addEventListener('click', () => cambiarOrdenVs(cual, columna));
-    th.append(b);
+    botonOrden(th, t, columna, orden?.columna === columna, !!orden?.mayorPrimero, () => cambiarOrdenVs(cual, columna));
   });
   const cuerpo = tabla.createTBody();
   for (const f of filasTabla) {
@@ -815,7 +850,7 @@ function pintarResumen(r: ResultadoBloqueos) {
 
 function pintar() {
   if (!filas) return;
-  resultado = calcularBloqueos(filas, filtro);
+  resultado = calcularBloqueos(filas, { ...filtro, seguimiento: diasDelMes() ?? undefined });
   // El día anterior con datos, para el cambio de las tarjetas.
   const dias = opciones?.dias ?? [];
   const i = dias.indexOf(filtro.dia);
@@ -966,6 +1001,12 @@ function pintarFiltros() {
   campoFecha.min = isoDeDia(opciones.dias[0]);
   campoFecha.max = isoDeDia(opciones.dias[opciones.dias.length - 1]);
   campoCondicion.value = filtro.condicion ?? '';
+  // Los meses con datos, del más reciente al más viejo.
+  const meses = [...new Set(opciones.dias.map(mesDeDia))].sort().reverse();
+  if (mesSeguimiento && !meses.includes(mesSeguimiento)) mesSeguimiento = null;
+  campoMes.replaceChildren(new Option('Últimos 31 días', ''), ...meses.map(m => new Option(nombreMes(m), m)));
+  campoMes.value = mesSeguimiento ?? '';
+  campoMes.classList.toggle('t1-con-valor', mesSeguimiento !== null);
   llenarMultis();
   // Filtros aplicados, cada uno con su botón para quitarlo.
   const lista = porId('bqActivos');
@@ -974,6 +1015,7 @@ function pintarFiltros() {
     ...filtro.almacenes.map(v => [() => alternar('almacenes', v), `Almacén: ${nombreTipoAlmacen(v)}`] as [() => void, string]),
     ...filtro.skus.map(v => { const d = descripcionSku(v); return [() => alternar('skus', v), `SKU: ${v}${d ? ` · ${recortar(d, 30)}` : ''}`] as [() => void, string]; }),
     ...(filtro.condicion ? [[() => ponerCondicion(null), `Condición: ${CONDICION_SAP[filtro.condicion]}`] as [() => void, string]] : []),
+    ...(mesSeguimiento ? [[() => ponerMes(null), `Seguimiento: ${nombreMes(mesSeguimiento)}`] as [() => void, string]] : []),
   ];
   lista.hidden = !activos.length;
   lista.replaceChildren(...activos.map(([quitar, texto]) => {
@@ -998,6 +1040,14 @@ campoFecha.addEventListener('change', () => {
   recalcular();
 });
 campoCondicion.addEventListener('change', () => ponerCondicion((campoCondicion.value || null) as Condicion | null));
+/** El mes del seguimiento diario: solo mueve esa gráfica. */
+function ponerMes(mes: string | null) {
+  mesSeguimiento = mes;
+  anuncio.textContent = mes ? `Seguimiento diario de ${nombreMes(mes)}.` : 'Seguimiento diario de los últimos 31 días.';
+  pintarFiltros();
+  recalcular();
+}
+campoMes.addEventListener('change', () => ponerMes(campoMes.value || null));
 // Las tarjetas también filtran por su condición (la del total quita el filtro).
 for (const tarjeta of tarjetas) {
   tarjeta.tabIndex = 0;
@@ -1014,6 +1064,7 @@ porId('bqLimpiar').addEventListener('click', () => {
   filtro.almacenes = [ALMACEN_POR_DEFECTO];
   filtro.skus = [];
   filtro.condicion = null;
+  mesSeguimiento = null;
   if (opciones?.dias.length) filtro.dia = opciones.dias[opciones.dias.length - 1];
   diaPorDefecto = true;
   anuncio.textContent = 'Se quitaron los filtros (el almacén vuelve a Producto).';

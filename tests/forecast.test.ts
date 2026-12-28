@@ -5,7 +5,7 @@ import { gzipSync } from 'node:zlib';
 import { baseFalsa } from './base-cargas-falsa.ts';
 import { rutasForecast } from '../src/server/t1.ts';
 import {
-  TABLAS_FORECAST, calcularTabla, forecastVacio, frcDiaDe, frcSemanalDe, fuenteFrc, itemsDe, lunesIso, pasarSemanaAFrc, semanaIso, tdCuboW,
+  TABLAS_FORECAST, calcularTabla, cuboReciente, forecastVacio, frcDiaDe, frcSemanalDe, mesesQueFaltan, fuenteFrc, itemsDe, lunesIso, pasarSemanaAFrc, semanaIso, tdCuboW,
   textoPagina, validarColumnasForecast,
 } from '../src/shared/forecast.ts';
 import { fotosComplemento, validarColumnasComplemento } from '../src/shared/formatos-carga.ts';
@@ -95,6 +95,30 @@ test('FRC Semanal para el Inventario: suma de FRC Día por Llave 3 (CD & SKU & S
   assert.deepEqual(fotos.map(f => f.dia), [L51], 'solo la semana 51');
   assert.equal(fotos[0].valores.get('ag01251251'), 12);
   assert.equal(frcSemanalDe(r, L51 + 7), null, 'sin semanas desde ahí');
+});
+
+test('semana 53 de 2026: el FRC W suma solo los días de diciembre, como el 3.1 del 28/12, y no avisa que falta enero', () => {
+  // Lunes 28/12/2026 a sábado 02/01/2027. En el Cubo 2026, AG01 2222 trae 21 hl en la semana 53 (mes 12).
+  const L53 = 46384;
+  const c: ColumnasForecast = { ...forecastVacio(), cubo: [cubo(53, 'AG01', 2222, 21)], origen: { frc: '', validacion: '', cubo: 'Cubo 2026.xlsx' } };
+  const td = tdCuboW(c, 53);
+  assert.deepEqual(td.dias, [L53, L53 + 1, L53 + 2, L53 + 3, L53 + 4, L53 + 5]);
+  assert.deepEqual(mesesQueFaltan(c.cubo, 53, td.dias), [], 'en el cubo la semana 53 termina el 31/12: enero no le falta');
+  const r = pasarSemanaAFrc(c, td);
+  assert.deepEqual(fotosComplemento(frcDiaDe(r, L53)).map(f => f.valores.get('ag012222')), [3.5, 3.5, 3.5, 3.5, 3.5, 3.5], 'FRC = hl ÷ 6 los 6 días');
+  const w = fotosComplemento(frcSemanalDe(r, L53));
+  assert.deepEqual(w.map(f => f.dia), [L53]);
+  assert.equal(w[0].valores.get('ag01222253'), 14, 'FRC W = 4 × 3,5: sin el 1 y el 2 de enero');
+});
+
+test('del libro «Cubo» (todo el año) quedan las semanas desde 5 antes de hoy; una exportación corta queda entera', () => {
+  const L53 = 46384;
+  const anio = [44, 45, 46, 47, 48, 49, 50, 51, 52, 53].map(s => cubo(s, 'AG01', 2222, s));
+  const r = cuboReciente(anio, L53);
+  assert.deepEqual(r.anteriores, [44, 45, 46, 47]);
+  assert.deepEqual(r.filas.map(f => f[3]), [48, 49, 50, 51, 52, 53]);
+  const corta = anio.slice(2);
+  assert.deepEqual(cuboReciente(corta, L53), { filas: corta, anteriores: [] });
 });
 
 test('FRC Día para el Inventario: el Forecast Día de cada CD & SKU y día, como lo busca el FRC del 1.1', () => {
