@@ -310,7 +310,10 @@ function pintarTarjetas(r: ResultadoBloqueos, previo: ResultadoBloqueos | null) 
   porId('bqKpiTotal').textContent = hay ? conHl(t.total) : '—';
   for (const k of CONDICIONES) {
     const id = k.charAt(0).toUpperCase() + k.slice(1);
-    porId(`bqKpi${id}`).textContent = hay ? conHl(t[k]) : '—';
+    const valor = porId(`bqKpi${id}`);
+    valor.textContent = hay ? conHl(t[k]) : '—';
+    // En amarillo si queda en 0 HL, como el cambio en 0,0 % y las tablas.
+    valor.classList.toggle('bq-t-cero', hay && cantidad(t[k]) === cantidad(0));
     // Inventario total y disponible para venta van sin el cambio frente al día anterior.
     if (k !== 'disponible') pintarCambio(porId(`bqKpi${id}Pie`), t[k], p ? p[k] : null, previo?.dia ?? null);
   }
