@@ -92,7 +92,11 @@ export function opcionesBloqueos(filas: readonly FilaBloqueo[]): OpcionesBloqueo
  * Los filtros de la página. CD y almacén vacíos: todos (los CD sin las plantas, como en Inventario); almacén = tipos.
  * SKU vacío o sin dar: todos.
  */
-export interface FiltrosBloqueos { dia: number; cds: readonly string[]; almacenes: readonly string[]; condicion: Condicion | null; skus?: readonly string[] }
+export interface FiltrosBloqueos {
+  dia: number; cds: readonly string[]; almacenes: readonly string[]; condicion: Condicion | null; skus?: readonly string[];
+  /** Los días del seguimiento diario (p. ej. un mes); sin él, los últimos DIAS_SEGUIMIENTO días hasta «dia». */
+  seguimiento?: { desde: number; hasta: number };
+}
 /** El filtro de SKU como conjunto (null: todos). */
 const conjuntoSkus = (skus: readonly string[] | undefined) => (skus?.length ? new Set(skus) : null);
 
@@ -112,7 +116,7 @@ export interface ResultadoBloqueos {
   distribucion: Cantidades;
   /** Por tipo de almacén virtual: la condición elegida o, sin condición, calidad + bloqueado; con sus almacenes. */
   porAlmacen: { tipo: string; valor: number; calidad: number; bloqueado: number; almacenes: { alm: string; valor: number }[] }[];
-  /** Día por día hasta el día elegido (los últimos DIAS_SEGUIMIENTO días de calendario): CD y almacén. */
+  /** Día por día en los días del seguimiento (sin ellos, los últimos DIAS_SEGUIMIENTO hasta el día elegido): CD y almacén. */
   diario: ({ fecha: number } & Cantidades)[];
   /** Lo que está en calidad o bloqueado (con una condición de calidad o bloqueo, solo esa). De más a menos bloqueado. */
   detalle: DetalleBloqueo[];
@@ -139,7 +143,7 @@ export function calcularBloqueos(filas: readonly FilaBloqueo[], filtro: FiltrosB
   const almOk = (alm: string) => !almacenes || almacenes.has(tipoAlmacen(alm));
   const skus = conjuntoSkus(filtro.skus);
   const { condicion, dia } = filtro;
-  const desde = dia - DIAS_SEGUIMIENTO + 1;
+  const desde = filtro.seguimiento?.desde ?? dia - DIAS_SEGUIMIENTO + 1, hasta = filtro.seguimiento?.hasta ?? dia;
 
   const tarjetas = cero(), distribucion = cero();
   const materiales = new Set<string>();
@@ -150,12 +154,15 @@ export function calcularBloqueos(filas: readonly FilaBloqueo[], filtro: FiltrosB
   const detalle = new Map<string, DetalleBloqueo>();
 
   for (const f of filas) {
-    if (f.fecha > dia || f.fecha < desde || !cdOk(f.cd) || (skus && !skus.has(f.codigo))) continue;
+    const enDiario = f.fecha >= desde && f.fecha <= hasta;
+    if ((f.fecha !== dia && !enDiario) || !cdOk(f.cd) || (skus && !skus.has(f.codigo))) continue;
     if (f.fecha === dia) sumar(distribucion, f);
     if (!almOk(f.alm)) continue;
-    let d = diario.get(f.fecha);
-    if (!d) diario.set(f.fecha, d = cero());
-    sumar(d, f);
+    if (enDiario) {
+      let d = diario.get(f.fecha);
+      if (!d) diario.set(f.fecha, d = cero());
+      sumar(d, f);
+    }
     if (f.fecha !== dia) continue;
 
     sumar(tarjetas, f);

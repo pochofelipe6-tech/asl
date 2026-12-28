@@ -20,6 +20,14 @@ const FILAS: FilaBloqueo[] = [
   fila(HOY - DIAS_SEGUIMIENTO, 'Turbaco', '1001', 'B', 1, 1, 1),
 ];
 
+test('el seguimiento diario de un mes no cambia lo del día de corte', () => {
+  const todo = calcularBloqueos(FILAS, { dia: HOY, cds: [], almacenes: [], condicion: null });
+  // Noviembre: solo el día de hace 31 días (el 21/11/2026); las tarjetas y tablas siguen siendo las del 22/12.
+  const mes = calcularBloqueos(FILAS, { dia: HOY, cds: [], almacenes: [], condicion: null, seguimiento: { desde: d('2026-11-01'), hasta: d('2026-11-30') } });
+  assert.deepEqual(mes.diario.map(x => [x.fecha, x.bloqueado]), [[HOY - DIAS_SEGUIMIENTO, 1]]);
+  assert.deepEqual({ ...mes, diario: [] }, { ...todo, diario: [] });
+});
+
 test('lee las columnas guardadas del inventario y deja fuera las filas en cero', () => {
   const c = {
     tipo: 'inventario', version: 1, fecha: [HOY, HOY, AYER], cd: [0, 1, 0], cds: ['Riohacha', 'Turbaco'], centro: [0, 1, 0], centros: ['AV30', 'AV10'],

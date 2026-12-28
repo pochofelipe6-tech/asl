@@ -16,7 +16,7 @@ import { maestrosBaseDatos } from '../shared/base-datos';
 import { maestrosIf } from '../shared/if-cd';
 import {
   BLANCO, COLUMNAS_CUBO, COLUMNAS_FRC, COLUMNAS_VALIDACION, SEGMENTADORES, TABLAS_FORECAST, calcularTabla, claveDato,
-  diasDeSemanaCubo, frcDiaDe, frcSemanalDe, fuenteCubo, fuenteFrc, fuentePlana, fuenteValidacion, itemsDe, juntarForecast,
+  cuboReciente, diasDeSemanaCubo, frcDiaDe, frcSemanalDe, fuenteCubo, fuenteFrc, fuentePlana, fuenteValidacion, itemsDe, juntarForecast,
   leerArchivoForecast, mesesQueFaltan, pasaFiltro, pasarSemanaAFrc, semanaDe, semanaIso, semanasCubo, tdCuboW, textoPagina,
 } from '../shared/forecast';
 import type {
@@ -1413,7 +1413,7 @@ function pasosTd(c: ColumnasForecast, td: TdCuboW | null): HTMLElement {
 
 // ---------- Dibujo de la hoja ----------
 
-const SIN_CUBO = 'Aún no hay CuboW: sube el libro o el CuboW que sale del cubo.';
+const SIN_CUBO = 'Aún no hay CuboW: sube el «Cubo 2026» (con él el FRC sale igual al del Excel), el libro o el CuboW que sale del cubo.';
 function pintar() {
   if (!columnas || !fuentes) return;
   cerrarFiltro(false);
@@ -1500,6 +1500,7 @@ async function leerArchivo(a: File) {
       if (pct !== ultimo) { ultimo = pct; avance(`Leyendo ${a.name}: hoja ${NOMBRE_HOJA[h] ?? h} · ${pct} %`); }
     });
     avance('');
+    if (l.cubo) { const r = cuboReciente(l.cubo, hoyLocal()); if (r.anteriores.length) { l.cubo = r.filas; l.cuboAnteriores = r.anteriores; } }
     revisarArchivo(l, a.name);
   } catch (error) {
     avance(error instanceof TypeError ? 'No se pudo leer el archivo. ¿Es un Excel (.xlsx, .xlsm, .xls o .xlsb)?' : (error as Error).message, 'error');
@@ -1525,6 +1526,8 @@ function abrirDialogo(titulo: string, detalle: string, lineas: readonly (string 
   alGuardar = guardar;
   dialogo.showModal();
 }
+/** «1 a 47» si las semanas van seguidas; si no, la lista. */
+const listaSemanas = (s: readonly number[]) => s.length > 2 && s.every((x, i) => !i || x === s[i - 1] + 1) ? `${s[0]} a ${s[s.length - 1]}` : s.join(', ');
 const rangoDias = (dias: readonly number[]) => { const r = minMax(dias); return r ? `del ${fecha(r[0])} al ${fecha(r[1])}` : ''; };
 
 function revisarArchivo(l: LecturaForecast, archivo: string) {
@@ -1534,6 +1537,7 @@ function revisarArchivo(l: LecturaForecast, archivo: string) {
   if (l.cubo) {
     const semanas = [...new Set(l.cubo.map(f => f[3]).filter((s): s is number => typeof s === 'number'))].sort((a, b) => a - b);
     lineas.push(`CuboW: ${plural(l.cubo.length, 'fila', 'filas')}${semanas.length ? ` de la${semanas.length === 1 ? '' : 's'} semana${semanas.length === 1 ? '' : 's'} ${semanas.join(', ')}` : ''}.${l.frc ? '' : ' Después, en la hoja TD Cubo W, pasa la semana al FRC Día.'}`);
+    if (l.cuboAnteriores?.length) lineas.push(`El archivo trae el pronóstico de todo el año: se toman las semanas ${semanas.join(', ')}. Las anteriores (${listaSemanas(l.cuboAnteriores)}) ya pasaron y no se guardan.`);
     if (l.cuboOmitidas) lineas.push(`Del cubo se toma solo el Pronóstico de la regional Norte, como el CuboW del libro: se dejan ${plural(l.cuboOmitidas, 'fila', 'filas')} de Venta, Agotado, otras regionales y los filtros de Power BI.`);
     const juntado = juntarForecast(columnas, l, archivo);
     for (const s of semanas) {

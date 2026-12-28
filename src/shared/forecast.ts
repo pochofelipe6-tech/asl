@@ -142,6 +142,8 @@ export interface LecturaForecast {
    * también Venta, Agotado, las otras regionales y una fila con los filtros aplicados; el CuboW de la jefa no).
    */
   cuboOmitidas?: number;
+  /** Las semanas del libro que no se tomaron por viejas (cuboReciente). */
+  cuboAnteriores?: number[];
 }
 
 const normal = (s: unknown) => String(s ?? '').normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/\s+/g, ' ').trim().toLowerCase();
@@ -184,7 +186,12 @@ function reconocer(fila: readonly ValorCelda[]): { que: Que; col: Record<string,
   fila.forEach((v, i) => { const k = normal(v).replace(/^cod$/, 'cod.'); if (k && col[k] === undefined) col[k] = i; });
   const tiene = (l: readonly string[]) => l.every(k => col[k] !== undefined);
   if (tiene(TITULOS.frc.obligatorios)) return { que: 'frc', col };
-  if (tiene(TITULOS.cubo.obligatorios) && (col['sku desc'] !== undefined || col.deposito !== undefined)) return { que: 'cubo', col };
+  // La hoja Data del libro «Cubo» (donde se pegan las exportaciones del cubo) trae Material y Sku_Demanda_Descripcion
+  // en vez de SKU y SKU Desc.
+  const cubo = { ...col };
+  if (cubo.sku === undefined && cubo.material !== undefined) cubo.sku = cubo.material;
+  if (cubo['sku desc'] === undefined && cubo.sku_demanda_descripcion !== undefined) cubo['sku desc'] = cubo.sku_demanda_descripcion;
+  if (TITULOS.cubo.obligatorios.every(k => cubo[k] !== undefined) && (cubo['sku desc'] !== undefined || cubo.deposito !== undefined)) return { que: 'cubo', col: cubo };
   if (tiene(TITULOS.validacion.obligatorios)) return { que: 'validacion', col };
   return null;
 }
@@ -319,7 +326,7 @@ export async function leerArchivoForecast(archivo: Blob, alAvance?: (hoja: strin
   // El orden de las tablas dinámicas sale de sus partes XML: un .xls o .xlsb no lo trae (y un {} borraría el guardado).
   if (r.frc && hojas.size) r.ordenExcel = await ordenesDelLibro(archivo, partes, hojas).catch(() => undefined);
   if (!r.frc && !r.validacion && !r.cubo) {
-    throw new Error('No se encontró el forecast. Sube el «5. Forecast Diario» (hojas FRC Día, Validación diaria y CuboW) o el CuboW exportado del cubo (columnas Tipo, Año, Mes, Semana, CD, SKU, hl…).');
+    throw new Error('No se encontró el forecast. Sube el «5. Forecast Diario» (hojas FRC Día, Validación diaria y CuboW), el libro «Cubo 2026» (hoja Data) o el CuboW exportado del cubo (columnas Tipo, Año, Mes, Semana, CD, SKU, hl…).');
   }
   return r;
 }
@@ -735,13 +742,32 @@ export function semanasCubo(c: ColumnasForecast): number[] {
 /**
  * Los meses (1 a 12) de una semana que cruza de mes y que el CuboW no trae: pasa cuando se exporta del cubo filtrando
  * por mes (la semana queda sin los días del otro mes y su forecast sale corto). Vacío si está completa o si las filas
- * no traen el mes (así venía la semana 51 del CuboW de la jefa).
+ * no traen el mes (así venía la semana 51 del CuboW de la jefa). Los días de otro año no cuentan: en el cubo la semana
+ * se corta el 31 de diciembre (la 53 de 2026 trae solo diciembre y el 1 de enero de 2027 ya es de la semana 1).
  */
 export function mesesQueFaltan(filas: readonly FilaCubo[], semana: number, dias: readonly number[]): number[] {
-  const conMes = new Set(filas.filter(f => f[3] === semana && typeof f[2] === 'number').map(f => f[2] as number));
+  const deLaSemana = filas.filter(f => f[3] === semana);
+  const conMes = new Set(deLaSemana.filter(f => typeof f[2] === 'number').map(f => f[2] as number));
   if (!conMes.size) return [];
-  const delCalendario = new Set(dias.map(d => Number(isoDeDia(d).slice(5, 7))));
+  const ano = deLaSemana.find(f => typeof f[1] === 'number')?.[1];
+  const delCalendario = new Set(dias.filter(d => typeof ano !== 'number' || anoDe(d) === ano).map(d => Number(isoDeDia(d).slice(5, 7))));
   return [...delCalendario].filter(m => !conMes.has(m)).sort((a, b) => a - b);
+}
+/**
+ * El libro «Cubo» (su hoja Data) trae el pronóstico de todo el año; para pasar la semana a FRC Día solo sirven las de
+ * ahora. Si el archivo trae más de 8 semanas, se dejan las que empiezan desde 5 semanas antes de «hoy» (día de Excel)
+ * en adelante; una exportación del cubo (pocas semanas) queda entera. anteriores: las semanas que se dejaron.
+ */
+export function cuboReciente(filas: FilaCubo[], hoy: number): { filas: FilaCubo[]; anteriores: number[] } {
+  if (new Set(filas.map(f => `${f[1]}|${f[3]}`)).size <= 8) return { filas, anteriores: [] };
+  const desde = hoy - 35;
+  const anteriores = new Set<number>();
+  const quedan = filas.filter(f => {
+    if (typeof f[1] !== 'number' || typeof f[3] !== 'number' || lunesIso(f[1], f[3]) >= desde) return true;
+    anteriores.add(f[3]);
+    return false;
+  });
+  return quedan.length ? { filas: quedan, anteriores: [...anteriores].sort((a, b) => a - b) } : { filas, anteriores: [] };
 }
 /** Los 6 días (lunes a sábado) de una semana del CuboW, como G1:L1 de TD Cubo W. */
 export function diasDeSemanaCubo(c: ColumnasForecast, semana: number): number[] {
@@ -811,6 +837,9 @@ export function pasarSemanaAFrc(c: ColumnasForecast, td: TdCuboW, maestros?: Mae
  * Día por Semana y Llave 3 (Cód. & SKU & Semana). Va al Inventario como la tabla de la jefa «frc_semanal»
  * (formatos-carga.ts), con el lunes de su semana, y de ahí salen el FRC W y el FRC de cada día. Solo las semanas que
  * empiezan desde «desde» (las anteriores ya quedaron en el historial del inventario). null si no hay ninguna.
+ * Como esa tabla dinámica filtra el Año (el del libro), una semana que cruza de año suma solo los días del año de su
+ * lunes: el 28/12/2026 el 3.1 trae de FRC W los 4 días de diciembre de la semana 53 (4 × hl ÷ 6), sin el 1 y el 2 de
+ * enero de 2027, en sus 1.252 llaves.
  */
 export function frcSemanalDe(c: ColumnasForecast, desde: number): ColumnasComplemento | null {
   const inicio = lunesDe(desde);
@@ -818,8 +847,9 @@ export function frcSemanalDe(c: ColumnasForecast, desde: number): ColumnasComple
   for (let i = 0; i < c.fecha.length; i++) {
     const dia = c.fecha[i];
     if (dia < inicio) continue;
-    const clave = `${c.cods[c.cod[i]]}${c.skus[c.sku[i]]}${semanaDe(c, dia)}`;
     const lunes = lunesDe(dia);
+    if (anoDe(dia) !== anoDe(lunes)) continue;
+    const clave = `${c.cods[c.cod[i]]}${c.skus[c.sku[i]]}${semanaDe(c, dia)}`;
     const x = suma.get(clave);
     if (!x) suma.set(clave, { lunes, valor: c.valor[i] });
     else { x.valor += c.valor[i]; if (lunes < x.lunes) x.lunes = lunes; }

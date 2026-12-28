@@ -79,6 +79,16 @@ test('Forecast: el CuboW exportado se lee igual en .xlsx, .xlsm, .xlsb y .xls (y
   }
 });
 
+test('Forecast: lee la hoja Data del libro «Cubo 2026» (Material y Sku_Demanda_Descripcion en vez de SKU y SKU Desc)', async () => {
+  const titulos = ['Tipo', 'Año', 'Mes', 'Semana', 'Regional', 'Regional OP', 'CD', 'Deposito', 'Material', 'Sku_Demanda_Descripcion', 'Categoria', 'Marca', 'Envase', 'Capacidad', 'hl', 'Llave', 'Descripción Material', 'Mes 1', 'CD'];
+  const fila = (tipo: string, regional: string, cd: string, hl: number): Celda[] => [tipo, 2026, 12, 53, regional, 'Costa Atlántica', cd, 'Barranquilla', 2222, 'Producto', 'Cervezas', 'Marca', 'Lata', '330 cc', hl, `${cd}2222`, 'Producto', 'diciembre', 'Barranquilla'];
+  const data = [titulos, fila('Pronostico', 'Norte', 'AG01', 21), fila('Venta', 'Norte', 'AG01', 5), fila('Pronostico', 'Andes', 'AV37', 219)];
+  const l = await leerArchivoForecast(libro({ Data: data, 'FRC W': [['Tipo', 'Pronostico'], [], ['Semana', 'CD', 'Material', 'FRC Día', 'hl']] }, 'xlsx'));
+  assert.deepEqual(l.cubo, [['Pronostico', 2026, 12, 53, 'Norte', 'Costa Atlántica', 'AG01', 'Barranquilla', 2222, 'Producto', 'Cervezas', 'Marca', 'Lata', '330 cc', 21]]);
+  assert.equal(l.cuboOmitidas, 2);
+  assert.deepEqual(l.hojas.map(h => h.que), ['cubo']);
+});
+
 test('Forecast: un .xls con una hoja llena hasta la fila 65.536 (cortada por Excel) no se acepta', async () => {
   const frc = (n: number): Celda[][] => [['Fecha', 'Cód.', 'SKU', 'Forecast Día'], ...Array.from({ length: n }, (_, i): Celda[] => [46023 + (i % 365), 'AV10', 1428, 1])];
   await assert.rejects(leerArchivoForecast(libro({ 'FRC Día': frc(65_535) }, 'biff8')), /65\.536.*cortada/);
