@@ -286,16 +286,20 @@ function ponerDibujo(id: string, dibujo: () => void) {
 // ---------- Pintar ----------
 
 const tarjetas = [...document.querySelectorAll<HTMLElement>('.bq-kpi')];
-/** El cambio frente al día anterior con datos, con el porcentaje. En calidad y bloqueado, más es peor: roja si sube, verde si baja. */
+/**
+ * El cambio frente al día anterior con datos, con el porcentaje. En calidad y bloqueado, más es peor: roja si sube, verde
+ * si baja y amarilla si queda en 0,0 % (como las tablas).
+ */
 function pintarCambio(el: HTMLElement, hoy: number, antes: number | null, diaAntes: number | null) {
   el.className = 'bq-t-cambio';
   if (antes === null || diaAntes === null) { el.textContent = 'Sin día anterior para comparar'; el.removeAttribute('title'); return; }
   const cambio = antes ? (hoy - antes) / antes : hoy ? 1 : 0;
   const sube = cambio >= 0;
   const empeora = cambio > 0;
-  el.classList.add(empeora ? 'bq-mal' : 'bq-bien');
+  const igual = Math.round(Math.abs(cambio) * 1000) === 0; // se ve 0,0 %
+  el.classList.add(igual ? 'bq-igual' : empeora ? 'bq-mal' : 'bq-bien');
   const flecha = nodo('svg', { viewBox: '0 0 20 20', class: 'bq-flecha', 'aria-hidden': 'true' });
-  flecha.append(nodo('circle', { cx: 10, cy: 10, r: 10, fill: empeora ? '#ef4444' : '#22c55e' }), nodo('path', { d: sube ? 'M10 15V5.5M6 9.5l4-4 4 4' : 'M10 5v9.5M6 10.5l4 4 4-4', fill: 'none', stroke: '#fff', 'stroke-width': 2.4, 'stroke-linecap': 'round', 'stroke-linejoin': 'round' }));
+  flecha.append(nodo('circle', { cx: 10, cy: 10, r: 10, fill: igual ? '#eab308' : empeora ? '#ef4444' : '#22c55e' }), nodo('path', { d: igual ? 'M6 10h8' : sube ? 'M10 15V5.5M6 9.5l4-4 4 4' : 'M10 5v9.5M6 10.5l4 4 4-4', fill: 'none', stroke: '#fff', 'stroke-width': 2.4, 'stroke-linecap': 'round', 'stroke-linejoin': 'round' }));
   const pct = `${(Math.abs(cambio) * 100).toLocaleString('es-CO', { minimumFractionDigits: 1, maximumFractionDigits: 1 })}%`;
   el.replaceChildren(flecha, crear('b', undefined, pct), 'vs. día anterior');
   el.title = `Frente al ${fecha(diaAntes)}: ${conHl(antes)}`;
