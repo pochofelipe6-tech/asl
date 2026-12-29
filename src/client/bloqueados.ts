@@ -9,16 +9,16 @@
 // «bloqueados:motivos»). Los cálculos: src/shared/bloqueados.ts.
 // Misma familia visual que Bajas (t1.css y bajas.css); tema, usuario y salida: modulos.ts.
 import { porId } from './dom';
-import { SIN_CONEXION, consultarEstados, crear, fecha, fechaLarga, formatoMomento, mesDeDia, nombreMes, pedirBloqueados, pedirDatos, plural, porTexto } from './inventario-comun';
+import { MES_CORTO, SIN_CONEXION, consultarEstados, crear, fecha, fechaLarga, formatoMomento, mesDeDia, nombreMes, pedirBloqueados, pedirDatos, plural, porTexto } from './inventario-comun';
 import { cargarZexi } from './bloqueados-zexi';
 import type { CargaInventario } from './inventario-comun';
 import {
-  ALMACEN_POR_DEFECTO, CAUSAS_BLOQUEO, CONDICIONES, CONDICION_SAP, DIAS_SEGUIMIENTO, ID_MOTIVOS, NOMBRE_CONDICION, SIN_MOTIVO,
+  ALMACEN_POR_DEFECTO, CAUSAS_BLOQUEO, CONDICIONES, CONDICION_SAP, DIAS_POR_FECHA, DIAS_SEGUIMIENTO, ID_MOTIVOS, NOMBRE_CONDICION, SIN_MOTIVO,
   calcularBloqueos, causaDeLista, causasBloqueo, conMotivo, deCondicion, filasBloqueos, finesTipoAlmacen, leerMotivos,
-  nombreTipoAlmacen, opcionesBloqueos, tablaMotivos, tablasVsAnterior,
+  nombreTipoAlmacen, opcionesBloqueos, tablaMotivos, tablaPorFecha, tablasVsAnterior,
 } from '../shared/bloqueados';
 import type {
-  Cantidades, Condicion, DetalleBloqueo, FilaBloqueo, FilaMotivos, FilaVsAnterior, ListaMotivos, OpcionesBloqueos, ResultadoBloqueos, TablasVsAnterior,
+  Cantidades, Condicion, DetalleBloqueo, FilaBloqueo, FilaMotivos, FilaVsAnterior, ListaMotivos, OpcionesBloqueos, ResultadoBloqueos, TablaPorFecha, TablasVsAnterior,
 } from '../shared/bloqueados';
 import { diaDeIso, fechaDeDia, isoDeDia } from '../shared/t1';
 
@@ -689,23 +689,32 @@ let tablasVs: TablasVsAnterior | null = null;
 const SKU_POR_PAGINA = 15;
 let paginaSku = 0;
 const buscarSku = porId<HTMLInputElement>('bqVsBuscar');
-/** «Vs día anterior (del total de HL)»: verde si baja, rojo si sube y amarillo si queda en 0 % (como el formato condicional del Excel). */
+/** Entero con su signo («+28», «-338»); con un decimal si es de menos de 1, y «0» si ni así se nota. */
+function conSigno(n: number): string {
+  const decimales = Math.abs(n) < 1 ? 1 : 0;
+  const r = Math.round(n * 10 ** decimales) / 10 ** decimales || 0;
+  return `${r > 0 ? '+' : ''}${r.toLocaleString('es-CO', { minimumFractionDigits: r ? decimales : 0, maximumFractionDigits: decimales })}`;
+}
+/**
+ * «Vs día anterior (del total de HL)»: cuántos HL cambió el total y, entre paréntesis, el porcentaje. Verde si baja,
+ * rojo si sube y amarillo si queda en 0 (como el formato condicional del Excel).
+ */
 function celdaCambio(x: FilaVsAnterior, diaAntes: number | null): HTMLTableCellElement {
   const td = crear('td', 'bq-vs-cambio');
   if (x.antes === null || diaAntes === null) { td.textContent = '—'; td.classList.add('bq-vs-igual'); td.title = 'Sin día anterior para comparar'; return td; }
-  td.title = `${fecha(diaAntes)}: ${conHl(x.antes)} · hoy: ${conHl(x.total)}`;
-  if (x.cambio === null) {
-    // Ayer no tenía nada en calidad ni bloqueado.
-    td.textContent = x.total > 0 ? 'Nuevo' : '0%';
-    td.classList.add(x.total > 0 ? 'bq-vs-sube' : 'bq-vs-cero');
-    return td;
+  const dif = x.total - x.antes;
+  td.title = `${fecha(diaAntes)}: ${conHl(x.antes)} · hoy: ${conHl(x.total)} · diferencia: ${conSigno(dif)} HL`;
+  // El porcentaje: ayer en 0 es «nuevo»; entero como en el Excel, con un decimal si es de menos de 1 %.
+  let pct = x.total > 0 ? 'nuevo' : '0%';
+  if (x.cambio !== null) {
+    const exacto = x.cambio * 100;
+    const decimales = Math.abs(exacto) < 1 ? 1 : 0;
+    const p = Math.round(exacto * 10 ** decimales) / 10 ** decimales || 0;
+    pct = `${p.toLocaleString('es-CO', { minimumFractionDigits: p ? decimales : 0, maximumFractionDigits: decimales })}%`;
   }
-  // Entero como en el Excel; con un decimal si el cambio es de menos de 1 %, y 0 % si ni así se nota.
-  const exacto = x.cambio * 100;
-  const decimales = Math.abs(exacto) < 1 ? 1 : 0;
-  const pct = Math.round(exacto * 10 ** decimales) / 10 ** decimales || 0;
-  td.textContent = `${pct.toLocaleString('es-CO', { minimumFractionDigits: pct ? decimales : 0, maximumFractionDigits: decimales })}%`;
-  td.classList.add(pct < 0 ? 'bq-vs-baja' : pct > 0 ? 'bq-vs-sube' : 'bq-vs-cero');
+  const hl = conSigno(dif);
+  td.append(crear('span', 'bq-vs-dif', hl), crear('span', 'bq-vs-pct', ` (${pct})`));
+  td.classList.add(hl === '0' ? 'bq-vs-cero' : dif < 0 ? 'bq-vs-baja' : 'bq-vs-sube');
   return td;
 }
 /** Cómo se ordena cada tabla: por una de sus columnas de números, de mayor a menor o de menor a mayor (null: como el Excel). */
@@ -715,13 +724,13 @@ const COLUMNAS_VS: readonly ColumnaVs[] = ['calidad', 'bloqueado', 'total', 'cam
 const ordenVs: { cd: OrdenVs | null; sku: OrdenVs | null } = { cd: null, sku: null };
 const NOMBRE_COLUMNA_VS: Record<ColumnaVs, string> = { calidad: 'HL en calidad', bloqueado: 'HL bloqueados', total: 'Total HL', cambio: 'Vs día anterior' };
 /**
- * El valor con que se ordena una fila. «Vs día anterior»: lo nuevo (ayer en 0) cuenta como la subida más grande; sin
- * día anterior no hay con qué ordenar (NaN: va al final).
+ * El valor con que se ordena una fila. «Vs día anterior»: cuántos HL cambió; sin día anterior no hay con qué ordenar
+ * (NaN: va al final).
  */
 function valorVs(x: FilaVsAnterior, columna: ColumnaVs): number {
   if (columna !== 'cambio') return x[columna];
   if (x.antes === null) return Number.NaN;
-  return x.cambio ?? (x.total > 0 ? Number.POSITIVE_INFINITY : 0);
+  return x.total - x.antes;
 }
 /** Las filas en el orden elegido (sin orden, como vienen). Las que no tienen valor, al final; los empates, como vienen. */
 function ordenarVs<T extends FilaVsAnterior>(lista: readonly T[], orden: OrdenVs | null): T[] {
@@ -834,6 +843,73 @@ function pintarVsSku() {
 }
 buscarSku.addEventListener('input', () => { paginaSku = 0; pintarVsSku(); });
 
+// ---------- Bloqueado total por CD y fecha (como la tabla dinámica «Bloqueado Total» del Excel) ----------
+
+let porFecha: TablaPorFecha | null = null;
+/** El orden de la tabla por fecha: por la columna de un día, o null: como el Excel (de mayor a menor por la suma de los días). */
+let ordenFechas: { dia: number; mayorPrimero: boolean } | null = null;
+/** «16-sep», como los encabezados del Excel. */
+const diaMes = (dia: number) => { const f = fechaDeDia(dia); return `${f.getUTCDate()}-${MES_CORTO[f.getUTCMonth()]}`; };
+/** Para comparar con el día anterior sin el ruido de los decimales de las sumas. */
+const milesimas = (n: number) => Math.round(n * 1000);
+/** Lo que se ve en la celda, para comparar con el día anterior: 0 («-»), «<1» o el entero. */
+const aLaVista = (n: number) => (milesimas(n) <= 0 ? 0 : n < 0.5 ? 0.5 : Math.round(n));
+/**
+ * Una celda frente al día anterior (más es peor): roja si sube, amarilla si se mantiene y verde si baja; el primer día
+ * va sin color. En cero sale «-».
+ */
+function celdaFecha(v: number, antes: number | null, dia: number, diaAntes: number | null): HTMLTableCellElement {
+  const hoy = aLaVista(v);
+  const td = crear('td', `num${hoy ? '' : ' bq-fechas-cero'}`, hoy ? cantidad(v) : '-');
+  const texto = (n: number) => (aLaVista(n) ? conHl(n) : 'en cero');
+  td.title = `${fecha(dia)}: ${texto(v)}`;
+  if (antes !== null && diaAntes !== null) {
+    const ayer = aLaVista(antes);
+    td.classList.add(hoy > ayer ? 'bq-vs-sube' : hoy < ayer ? 'bq-vs-baja' : 'bq-vs-cero');
+    td.title += ` · ${fecha(diaAntes)}: ${texto(antes)}`;
+  }
+  return td;
+}
+/** Primer clic en un día: de mayor a menor; otro clic en el mismo: de menor a mayor, y así. */
+function cambiarOrdenFechas(dia: number) {
+  const mayorPrimero = ordenFechas?.dia === dia ? !ordenFechas.mayorPrimero : true;
+  ordenFechas = { dia, mayorPrimero };
+  anuncio.textContent = `Tabla por fecha ordenada por el ${fecha(dia)}, de ${mayorPrimero ? 'mayor a menor' : 'menor a mayor'}.`;
+  pintarFechas();
+  document.querySelector<HTMLButtonElement>(`#bqFechas button[data-columna="${dia}"]`)?.focus();
+}
+function pintarFechas() {
+  const t = porFecha;
+  if (!t) return;
+  const caja = porId('bqFechas'), sub = porId('bqFechasS');
+  const rango = t.dias.length ? `del ${fecha(t.dias[0])} al ${fecha(t.dias[t.dias.length - 1])}` : '';
+  if (!t.filas.length) { sub.textContent = rango; caja.replaceChildren(vacio('Nada en calidad ni bloqueado con estos filtros.')); return; }
+  const orden = ordenFechas && t.dias.includes(ordenFechas.dia) ? ordenFechas : null;
+  sub.textContent = `HL en calidad + bloqueados · ${rango} · ${plural(t.filas.length, 'CD', 'CD')} · ${orden ? `por el ${diaMes(orden.dia)}, de ${orden.mayorPrimero ? 'mayor a menor' : 'menor a mayor'}` : 'de mayor a menor en esos días'}`;
+  const tabla = crear('table', 'bq-vs-tabla bq-fechas-tabla');
+  const cabeza = tabla.createTHead().insertRow();
+  const cd = crear('th', undefined, 'CD');
+  cd.scope = 'col';
+  cabeza.append(cd);
+  for (const d of t.dias) {
+    // Cada día se ordena con un clic en su encabezado.
+    const th = crear('th', 'num');
+    th.scope = 'col';
+    botonOrden(th, diaMes(d), String(d), orden?.dia === d, !!orden?.mayorPrimero, () => cambiarOrdenFechas(d));
+    cabeza.append(th);
+  }
+  const celdas = (valores: readonly number[]) => valores.map((v, i) => celdaFecha(v, i ? valores[i - 1] : null, t.dias[i], i ? t.dias[i - 1] : null));
+  const i = orden ? t.dias.indexOf(orden.dia) : -1;
+  // Ordenadas por el día elegido; los empates, como vienen.
+  const lista = orden ? [...t.filas].sort((a, b) => (b.valores[i] - a.valores[i]) * (orden.mayorPrimero ? 1 : -1)) : t.filas;
+  const cuerpo = tabla.createTBody();
+  for (const f of lista) cuerpo.insertRow().append(crear('td', 'bq-vs-codigo', f.cd), ...celdas(f.valores));
+  tabla.createTFoot().insertRow().append(crear('th', undefined, 'Total general'), ...celdas(t.total));
+  const desliza = crear('div', 'bq-vs-scroll');
+  desliza.append(tabla);
+  caja.replaceChildren(desliza);
+}
+
 function textoCds() {
   if (!filtro.cds.length) return `${plural(opciones?.cds.length ?? 0, 'CD', 'CD')} (sin plantas)`;
   return filtro.cds.length === 1 ? filtro.cds[0] : `${filtro.cds.length} CD`;
@@ -856,6 +932,9 @@ function pintar() {
   const i = dias.indexOf(filtro.dia);
   const previo = i > 0 ? calcularBloqueos(filas, { ...filtro, dia: dias[i - 1] }) : null;
   tablasVs = tablasVsAnterior(filas, filtro, i > 0 ? dias[i - 1] : null);
+  // La tabla por fecha: los días con datos de los últimos DIAS_POR_FECHA días hasta la fecha de corte.
+  porFecha = tablaPorFecha(filas, filtro, dias.filter(d => d > filtro.dia - DIAS_POR_FECHA && d <= filtro.dia));
+  pintarFechas();
   paginaSku = 0;
   pintarVsCd();
   pintarVsSku();
