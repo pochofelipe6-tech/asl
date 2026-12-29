@@ -696,24 +696,16 @@ function conSigno(n: number): string {
   return `${r > 0 ? '+' : ''}${r.toLocaleString('es-CO', { minimumFractionDigits: r ? decimales : 0, maximumFractionDigits: decimales })}`;
 }
 /**
- * «Vs día anterior (del total de HL)»: cuántos HL cambió el total y, entre paréntesis, el porcentaje. Verde si baja,
- * rojo si sube y amarillo si queda en 0 (como el formato condicional del Excel).
+ * «Vs día anterior (del total de HL)»: cuántos HL cambió el total (sin porcentaje). Verde si baja, rojo si sube y
+ * amarillo si queda en 0 (como el formato condicional del Excel).
  */
 function celdaCambio(x: FilaVsAnterior, diaAntes: number | null): HTMLTableCellElement {
   const td = crear('td', 'bq-vs-cambio');
   if (x.antes === null || diaAntes === null) { td.textContent = '—'; td.classList.add('bq-vs-igual'); td.title = 'Sin día anterior para comparar'; return td; }
   const dif = x.total - x.antes;
   td.title = `${fecha(diaAntes)}: ${conHl(x.antes)} · hoy: ${conHl(x.total)} · diferencia: ${conSigno(dif)} HL`;
-  // El porcentaje: ayer en 0 es «nuevo»; entero como en el Excel, con un decimal si es de menos de 1 %.
-  let pct = x.total > 0 ? 'nuevo' : '0%';
-  if (x.cambio !== null) {
-    const exacto = x.cambio * 100;
-    const decimales = Math.abs(exacto) < 1 ? 1 : 0;
-    const p = Math.round(exacto * 10 ** decimales) / 10 ** decimales || 0;
-    pct = `${p.toLocaleString('es-CO', { minimumFractionDigits: p ? decimales : 0, maximumFractionDigits: decimales })}%`;
-  }
   const hl = conSigno(dif);
-  td.append(crear('span', 'bq-vs-dif', hl), crear('span', 'bq-vs-pct', ` (${pct})`));
+  td.textContent = hl;
   td.classList.add(hl === '0' ? 'bq-vs-cero' : dif < 0 ? 'bq-vs-baja' : 'bq-vs-sube');
   return td;
 }
@@ -846,8 +838,12 @@ buscarSku.addEventListener('input', () => { paginaSku = 0; pintarVsSku(); });
 // ---------- Bloqueado total por CD y fecha (como la tabla dinámica «Bloqueado Total» del Excel) ----------
 
 let porFecha: TablaPorFecha | null = null;
-/** El orden de la tabla por fecha: por la columna de un día, o null: como el Excel (de mayor a menor por la suma de los días). */
-let ordenFechas: { dia: number; mayorPrimero: boolean } | null = null;
+/**
+ * El orden de la tabla por fecha: por la columna de un día o por el Total general; null: como el Excel (de mayor a menor
+ * por el Total general).
+ */
+let ordenFechas: { dia: number | 'total'; mayorPrimero: boolean } | null = null;
+const suma = (v: readonly number[]) => v.reduce((s, x) => s + x, 0);
 /** «16-sep», como los encabezados del Excel. */
 const diaMes = (dia: number) => { const f = fechaDeDia(dia); return `${f.getUTCDate()}-${MES_CORTO[f.getUTCMonth()]}`; };
 /** Para comparar con el día anterior sin el ruido de los decimales de las sumas. */
@@ -870,11 +866,11 @@ function celdaFecha(v: number, antes: number | null, dia: number, diaAntes: numb
   }
   return td;
 }
-/** Primer clic en un día: de mayor a menor; otro clic en el mismo: de menor a mayor, y así. */
-function cambiarOrdenFechas(dia: number) {
+/** Primer clic en un día (o en el Total general): de mayor a menor; otro clic en el mismo: de menor a mayor, y así. */
+function cambiarOrdenFechas(dia: number | 'total') {
   const mayorPrimero = ordenFechas?.dia === dia ? !ordenFechas.mayorPrimero : true;
   ordenFechas = { dia, mayorPrimero };
-  anuncio.textContent = `Tabla por fecha ordenada por el ${fecha(dia)}, de ${mayorPrimero ? 'mayor a menor' : 'menor a mayor'}.`;
+  anuncio.textContent = `Tabla por fecha ordenada por ${dia === 'total' ? 'el Total general' : `el ${fecha(dia)}`}, de ${mayorPrimero ? 'mayor a menor' : 'menor a mayor'}.`;
   pintarFechas();
   document.querySelector<HTMLButtonElement>(`#bqFechas button[data-columna="${dia}"]`)?.focus();
 }
@@ -884,8 +880,9 @@ function pintarFechas() {
   const caja = porId('bqFechas'), sub = porId('bqFechasS');
   const rango = t.dias.length ? `del ${fecha(t.dias[0])} al ${fecha(t.dias[t.dias.length - 1])}` : '';
   if (!t.filas.length) { sub.textContent = rango; caja.replaceChildren(vacio('Nada en calidad ni bloqueado con estos filtros.')); return; }
-  const orden = ordenFechas && t.dias.includes(ordenFechas.dia) ? ordenFechas : null;
-  sub.textContent = `HL en calidad + bloqueados · ${rango} · ${plural(t.filas.length, 'CD', 'CD')} · ${orden ? `por el ${diaMes(orden.dia)}, de ${orden.mayorPrimero ? 'mayor a menor' : 'menor a mayor'}` : 'de mayor a menor en esos días'}`;
+  const orden = ordenFechas && (ordenFechas.dia === 'total' || t.dias.includes(ordenFechas.dia)) ? ordenFechas : null;
+  const porQue = orden ? `por ${orden.dia === 'total' ? 'el Total general' : `el ${diaMes(orden.dia)}`}, de ${orden.mayorPrimero ? 'mayor a menor' : 'menor a mayor'}` : 'de mayor a menor por el Total general';
+  sub.textContent = `HL en calidad + bloqueados · ${rango} · ${plural(t.filas.length, 'CD', 'CD')} · ${porQue}`;
   const tabla = crear('table', 'bq-vs-tabla bq-fechas-tabla');
   const cabeza = tabla.createTHead().insertRow();
   const cd = crear('th', undefined, 'CD');
@@ -898,10 +895,21 @@ function pintarFechas() {
     botonOrden(th, diaMes(d), String(d), orden?.dia === d, !!orden?.mayorPrimero, () => cambiarOrdenFechas(d));
     cabeza.append(th);
   }
-  const celdas = (valores: readonly number[]) => valores.map((v, i) => celdaFecha(v, i ? valores[i - 1] : null, t.dias[i], i ? t.dias[i - 1] : null));
-  const i = orden ? t.dias.indexOf(orden.dia) : -1;
-  // Ordenadas por el día elegido; los empates, como vienen.
-  const lista = orden ? [...t.filas].sort((a, b) => (b.valores[i] - a.valores[i]) * (orden.mayorPrimero ? 1 : -1)) : t.filas;
+  // Total general: la suma de los días de cada CD (como la columna del total en la tabla dinámica), sin color.
+  const thTotal = crear('th', 'num bq-fechas-total');
+  thTotal.scope = 'col';
+  botonOrden(thTotal, 'Total general', 'total', orden?.dia === 'total', !!orden?.mayorPrimero, () => cambiarOrdenFechas('total'));
+  cabeza.append(thTotal);
+  const celdaTotal = (valores: readonly number[]) => {
+    const n = suma(valores);
+    const td = crear('td', 'num bq-fechas-total', aLaVista(n) ? cantidad(n) : '-');
+    td.title = `Total general ${rango}: ${conHl(n)}`;
+    return td;
+  };
+  const celdas = (valores: readonly number[]) => [...valores.map((v, i) => celdaFecha(v, i ? valores[i - 1] : null, t.dias[i], i ? t.dias[i - 1] : null)), celdaTotal(valores)];
+  const valor = (f: { valores: readonly number[] }) => (orden?.dia === 'total' ? suma(f.valores) : f.valores[t.dias.indexOf(orden?.dia as number)]);
+  // Ordenadas por la columna elegida; los empates, como vienen.
+  const lista = orden ? [...t.filas].sort((a, b) => (valor(b) - valor(a)) * (orden.mayorPrimero ? 1 : -1)) : t.filas;
   const cuerpo = tabla.createTBody();
   for (const f of lista) cuerpo.insertRow().append(crear('td', 'bq-vs-codigo', f.cd), ...celdas(f.valores));
   tabla.createTFoot().insertRow().append(crear('th', undefined, 'Total general'), ...celdas(t.total));
