@@ -227,62 +227,84 @@ async function cacheDeHoja(archivo: Blob, partes: Map<string, EntradaZip>, hoja:
   return registros ? { def, registros } : null;
 }
 
+/** Una fila de la segunda tabla de la hoja Ocupación (PT Piso con las descargas del día), tal como está en el Excel. */
+export interface FilaPisoHoja {
+  piso: number | null; calidad: number | null; concepto: string; descargaT1: number | null; hl: number | null; preventa: number | null;
+  descargaT1D1: number | null; noShow: number | null; noShowD1: number | null; inventario: number | null; capacidad: number | null;
+  /** La fila pintada a mano con un color de fondo (como Turbaco en amarillo el 29/12/2026). */
+  resaltada: boolean;
+}
 /** Lo que la hoja Ocupación del reporte tiene escrito o traído de otros archivos (no sale de la tabla dinámica). */
-interface DatosOcupacionHoja {
+export interface DatosOcupacionHoja {
   /** Primera tabla: fecha del último inventario (Inventarios) y Preventa de cada CD. */
   tabla1: Map<string, { inventario: number | null; preventa: number | null }>;
   /** Segunda tabla (PT Piso con las descargas del día): lo que se pega o se escribe a mano en el Excel. */
-  tabla2: Map<string, { piso: number | null; descargaT1: number | null; descargaT1D1: number | null; noShow: number | null; noShowD1: number | null; inventario: number | null; capacidad: number | null }>;
+  tabla2: Map<string, FilaPisoHoja>;
 }
 /**
- * Las tablas de la hoja empiezan con «CD» en la columna A: la fila de títulos dice dónde está cada dato, y las filas de
- * abajo (hasta «Regional») son los CD. La primera tiene «Inventarios» y «Preventa»; la segunda «Descarga T1».
+ * Las tablas de la hoja empiezan con un título «CD» (en cualquier columna: la segunda, desde el 29/12/2026, va en la
+ * BC, al lado de otras): la fila de títulos dice dónde está cada dato, y las filas de abajo (hasta «Regional») son los
+ * CD. La primera tiene «Inventarios» y «Preventa»; la segunda «Descarga T1». Con «fondo», también si el CD está pintado.
  */
-function datosOcupacionReporte(xml: string, compartidos: readonly string[]): DatosOcupacionHoja {
-  const filas: ValorCeldaHoja[][] = [];
-  const lector = new LectorHoja(compartidos, (fila, v) => { if (fila <= 120) filas[fila] = [...v]; }, 30);
+export function datosOcupacionReporte(xml: string, compartidos: readonly string[], fondo?: (estilo: number) => string | null): DatosOcupacionHoja {
+  const filas: ValorCeldaHoja[][] = [], estilos: number[][] = [];
+  const lector = new LectorHoja(compartidos, (fila, v, e) => { if (fila <= 120) { filas[fila] = [...v]; estilos[fila] = [...e]; } }, 100, true);
   lector.agregar(xml);
   const r: DatosOcupacionHoja = { tabla1: new Map(), tabla2: new Map() };
   const cifra = (v: ValorCeldaHoja | undefined) => (typeof v === 'number' && Number.isFinite(v) ? v : null);
   for (let f = 1; f < filas.length; f++) {
-    const titulos = filas[f];
-    if (!titulos || normal(titulos[0]) !== 'cd') continue;
-    const col = (nombre: string) => titulos.findIndex(x => normal(x) === nombre);
-    const esSegunda = col('descarga t1') >= 0;
-    const esPrimera = !esSegunda && col('inventarios') >= 0;
-    if (!esPrimera && !esSegunda) continue;
-    const [cInv, cPre] = [col('inventarios'), titulos.map(normal).lastIndexOf('preventa')];
-    const [cPiso, cD1, cD2, cNs, cNsd, cCap] = ['pt piso', 'descarga t1', 'descarga t1 d+1', 'no show', 'no show tms d+1', 'capacidad'].map(col);
-    const en = (v: readonly ValorCeldaHoja[], c: number) => (c >= 0 ? cifra(v[c]) : null);
-    for (let g = f + 1; g < filas.length; g++) {
-      const v = filas[g];
-      const cd = typeof v?.[0] === 'string' ? normal(v[0]) : '';
-      if (!cd || cd === 'regional' || cd === 'cd') break;
-      if (esPrimera) { const inv = en(v, cInv); r.tabla1.set(cd, { inventario: inv === null ? null : Math.floor(inv), preventa: en(v, cPre) }); }
-      if (esSegunda) {
-        // La fecha del último inventario va en la columna de al lado de No Show TMS D+1 (en el Excel, sin título).
-        const inv = cNsd >= 0 ? en(v, cNsd + 1) : null;
-        // Su capacidad también se pega a mano: puede no ser la de la primera tabla (que la busca en Capacidades País).
-        r.tabla2.set(cd, { piso: en(v, cPiso), descargaT1: en(v, cD1), descargaT1D1: en(v, cD2), noShow: en(v, cNs), noShowD1: en(v, cNsd), inventario: inv === null || inv < 1 ? null : Math.floor(inv), capacidad: en(v, cCap) });
+    const fila = filas[f];
+    if (!fila) continue;
+    // Cada «CD» de la fila empieza una tabla, que llega hasta el siguiente «CD» (o al final).
+    const inicios = fila.flatMap((x, c) => (normal(x) === 'cd' ? [c] : []));
+    inicios.forEach((c0, k) => {
+      const titulos = fila.slice(c0, inicios[k + 1] ?? fila.length).map(normal);
+      const col = (nombre: string) => { const i = titulos.indexOf(nombre); return i < 0 ? -1 : c0 + i; };
+      const esSegunda = col('descarga t1') >= 0;
+      const esPrimera = !esSegunda && col('inventarios') >= 0;
+      if (!esPrimera && !esSegunda) return;
+      const ultimaPreventa = titulos.lastIndexOf('preventa');
+      const [cInv, cPre] = [col('inventarios'), ultimaPreventa < 0 ? -1 : c0 + ultimaPreventa];
+      const [cPiso, cCal, cCon, cD1, cHl, cD2, cNs, cNsd, cCap] = ['pt piso', 'calidad', 'concepto', 'descarga t1', 'hl', 'descarga t1 d+1', 'no show', 'no show tms d+1', 'capacidad'].map(col);
+      const en = (v: readonly ValorCeldaHoja[], c: number) => (c >= 0 ? cifra(v[c]) : null);
+      for (let g = f + 1; g < filas.length; g++) {
+        const v = filas[g];
+        const cd = typeof v?.[c0] === 'string' ? normal(v[c0]) : '';
+        if (!cd || cd === 'regional' || cd === 'cd') break;
+        if (esPrimera) { const inv = en(v, cInv); r.tabla1.set(cd, { inventario: inv === null ? null : Math.floor(inv), preventa: en(v, cPre) }); }
+        if (esSegunda) {
+          // La fecha del último inventario va en la columna de al lado de No Show TMS D+1 (en el Excel, sin título).
+          const inv = cNsd >= 0 ? en(v, cNsd + 1) : null;
+          const concepto = cCon >= 0 && v[cCon] !== null && v[cCon] !== undefined ? String(v[cCon]).trim() : '';
+          const color = (fondo?.(estilos[g]?.[c0] ?? 0) ?? '').replace('*', '');
+          // Su capacidad también se pega a mano: puede no ser la de la primera tabla (que la busca en Capacidades País).
+          r.tabla2.set(cd, {
+            piso: en(v, cPiso), calidad: en(v, cCal), concepto, descargaT1: en(v, cD1), hl: en(v, cHl), preventa: en(v, cPre),
+            descargaT1D1: en(v, cD2), noShow: en(v, cNs), noShowD1: en(v, cNsd), inventario: inv === null || inv < 1 ? null : Math.floor(inv), capacidad: en(v, cCap),
+            resaltada: color !== '' && color !== 'FFFFFF',
+          });
+        }
       }
-    }
+    });
   }
   return r;
 }
 
 async function leerReporte(archivo: Blob, partes: Map<string, EntradaZip>, hojas: Map<string, EntradaZip>, alAvance?: (f: number) => void): Promise<LecturaExcelInventario> {
   const ocupacion = hojas.get('ocupacion');
-  const [{ def, registros }, textos, xml, cachePlantas] = await Promise.all([
+  const estilosXml = partes.get('xl/styles.xml');
+  const [{ def, registros }, textos, xml, cachePlantas, estilos] = await Promise.all([
     cacheInventario(archivo, partes),
     compartidos(archivo, partes),
     ocupacion ? textoEntrada(archivo, ocupacion) : Promise.resolve(null),
     cacheDeHoja(archivo, partes, hojas.get('plantas')),
+    estilosXml ? textoEntrada(archivo, estilosXml) : Promise.resolve(null),
   ]);
   // La hoja Plantas usa otra caché (la de las plantas); si es la misma del inventario no hay nada más que leer.
   const plantas = cachePlantas && cachePlantas.registros.nombre !== registros.nombre ? cachePlantas : null;
   const total = registros.tamano + (plantas?.registros.tamano ?? 0);
   const caps = xml ? capacidadesDeHoja(xml, textos) : new Map<string, number>();
-  const datosHoja = xml ? datosOcupacionReporte(xml, textos) : null;
+  const datosHoja = xml ? datosOcupacionReporte(xml, textos, estilos ? formatosLibro(estilos) : undefined) : null;
   const armador = armadorInventario(def, caps);
   const lector = new LectorRegistrosCache(def, armador.agregar);
   let ultimo = 0;
@@ -312,6 +334,19 @@ async function leerReporte(archivo: Blob, partes: Map<string, EntradaZip>, hojas
       columnas.hojaNoShowD1 = columnas.fecha.map((_, i) => de(i)?.noShowD1 ?? null);
       columnas.hojaInventario = columnas.fecha.map((_, i) => de(i)?.inventario ?? null);
       columnas.hojaCapacidad = columnas.fecha.map((_, i) => de(i)?.capacidad ?? null);
+      columnas.hojaCalidad = columnas.fecha.map((_, i) => de(i)?.calidad ?? null);
+      columnas.hojaHl = columnas.fecha.map((_, i) => de(i)?.hl ?? null);
+      columnas.hojaPreventa = columnas.fecha.map((_, i) => de(i)?.preventa ?? null);
+      columnas.hojaResaltada = columnas.fecha.map((_, i) => (de(i)?.resaltada ? 1 : null));
+      // El Concepto es texto: va como índice en la lista (0: sin concepto).
+      const conceptos = [''];
+      columnas.hojaConcepto = columnas.fecha.map((_, i) => {
+        const t = (de(i)?.concepto ?? '').slice(0, 200);
+        let p = conceptos.indexOf(t);
+        if (p < 0) { p = conceptos.length; conceptos.push(t); }
+        return p;
+      });
+      columnas.hojaConceptos = conceptos;
     }
   }
   // Tránsitos por llave del archivo enlazado (hoja Llave TSO): en las filas del último día; la llave que no está, 0

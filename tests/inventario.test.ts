@@ -6,6 +6,8 @@ import {
 } from '../src/shared/inventario.ts';
 import type { ColumnasInventario } from '../src/shared/inventario.ts';
 import { combinarColumnas } from '../src/server/cargas.ts';
+import { datosOcupacionReporte } from '../src/shared/inventario-excel.ts';
+import { formatosLibro } from '../src/shared/hoja-xml.ts';
 import { diaDeIso } from '../src/shared/t1.ts';
 
 const d = diaDeIso;
@@ -178,6 +180,49 @@ test('la segunda tabla de Ocupación guarda su capacidad (pegada a mano) y llega
   assert.equal(f.capacidad, 38445.26);
   assert.equal(f.hojaPiso?.capacidad, 40000);
   assert.equal(f.hojaPiso?.piso, 31767.93);
+});
+
+test('la segunda tabla de Ocupación se lee en cualquier columna (en la BC desde el 29/12/2026) con Calidad, Concepto, HL, Preventa y la fila pintada', () => {
+  const textos = ['CD', 'PT Piso', 'Calidad', 'Concepto', 'Descarga T1', 'HL', 'Preventa', 'Descarga T1 D+1', 'No Show', 'Capacidad', 'No Show TMS D+1', 'Turbaco', 'Cartagena KA', 'Piso', 'Regional', 'Inventarios', 'HL Preventa'];
+  const compartidos = textosCompartidos(`<sst>${textos.map(t => `<si><t xml:space="preserve"> ${t}</t></si>`).join('')}</sst>`);
+  const t = (ref: string, i: number, estilo = 0) => `<c r="${ref}" s="${estilo}" t="s"><v>${i}</v></c>`;
+  const n = (ref: string, v: number) => `<c r="${ref}"><v>${v}</v></c>`;
+  const hoja = `<worksheet><sheetData>
+    <row r="1">${t('AO1', 0)}${t('AP1', 16)}${['BC1', 'BD1', 'BE1', 'BF1', 'BG1', 'BH1', 'BI1', 'BJ1', 'BK1', 'BL1'].map((r, i) => t(r, i)).join('')}${t('BO1', 10)}</row>
+    <row r="2">${t('AO2', 11)}${n('AP2', 13)}${t('BC2', 12)}${n('BD2', 7531.6)}${n('BE2', 766)}${t('BF2', 13)}${n('BL2', 6325.2)}${n('BP2', 46357)}</row>
+    <row r="3">${t('BC3', 11, 1)}${n('BD3', 34703.7)}${n('BG3', 1680)}${n('BJ3', 10446)}${n('BK3', 2000)}${n('BL3', 38541.9)}${n('BP3', 46357)}</row>
+    <row r="4">${t('BC4', 14)}</row>
+    <row r="13">${t('A13', 0)}${t('N13', 15)}</row>
+    <row r="14">${t('A14', 11)}${n('N14', 46350)}</row>
+    <row r="15">${t('A15', 14)}</row></sheetData></worksheet>`;
+  const estilos = formatosLibro('<styleSheet><fills><fill><patternFill patternType="none"/></fill><fill><patternFill patternType="gray125"/></fill><fill><patternFill patternType="solid"><fgColor rgb="FFFFFF99"/></patternFill></fill></fills><fonts><font/></fonts><cellXfs><xf fillId="0"/><xf fillId="2"/></cellXfs></styleSheet>');
+  const r = datosOcupacionReporte(hoja, compartidos, estilos);
+  assert.deepEqual(r.tabla1.get('turbaco'), { inventario: 46350, preventa: null });
+  assert.deepEqual(r.tabla2.get('turbaco'), {
+    piso: 34703.7, calidad: null, concepto: '', descargaT1: 1680, hl: null, preventa: null, descargaT1D1: 10446, noShow: 2000, noShowD1: null, inventario: 46357, capacidad: 38541.9, resaltada: true,
+  });
+  assert.deepEqual(r.tabla2.get('cartagena ka'), {
+    piso: 7531.6, calidad: 766, concepto: 'Piso', descargaT1: null, hl: null, preventa: null, descargaT1D1: null, noShow: null, noShowD1: null, inventario: 46357, capacidad: 6325.2, resaltada: false,
+  });
+  assert.equal(r.tabla2.size, 2);
+});
+
+test('Calidad, Concepto, HL, Preventa y la fila pintada de la segunda tabla se guardan y llegan a la fila; sin ellos sigue valiendo', () => {
+  const base = { tipo: 'inventario', version: 1, fecha: [10, 10], cd: [0, 0], cds: ['Cúcuta'], centro: [0, 0], centros: ['AV51'], material: [0, 0], materiales: ['1|x'],
+    canal: [0, 0], canales: [''], categoria: [0, 0], categorias: [''], empaque: [0, 0], empaques: [''], portafolio: [0, 0], portafolios: [''],
+    piso: [1, 1], calidad: [0, 0], bloqueado: [0, 0], transitos: [0, 0], frc: [0, 0], tms: [0, 0], tmsD1: [0, 0], so: [0, 0], noShow: [0, 0], soMtd: [0, 0], noShowMtd: [0, 0], unidades: [0, 0], capacidad: [1, 1],
+    safety: [null, null], maximo: [null, null] };
+  const columnas = { ...base, hojaCalidad: [766, null], hojaHl: [5, null], hojaPreventa: [7, null], hojaResaltada: [1, null], hojaConcepto: [1, 0], hojaConceptos: ['', 'Piso'] } as unknown as ColumnasInventario;
+  assert.equal(validarColumnasInventario(columnas), null);
+  const [a, b] = filasInventario(columnas);
+  assert.deepEqual([a.hojaPiso?.calidad, a.hojaPiso?.concepto, a.hojaPiso?.hl, a.hojaPiso?.preventa, a.hojaPiso?.resaltada], [766, 'Piso', 5, 7, true]);
+  assert.equal(b.hojaPiso, null);
+  assert.equal(validarColumnasInventario({ ...columnas, hojaConcepto: [2, 0] } as unknown as ColumnasInventario), 'La columna hojaConcepto no es válida.');
+  // Al juntar con una carga sin Concepto (las de antes o las del ZEXI de SAP), sus filas quedan sin concepto.
+  const sinConcepto = { ...base, fecha: [11, 11] } as unknown as ColumnasInventario;
+  const junta = combinarColumnas(ESQUEMA_INVENTARIO, columnas as never, columnas.fecha, sinConcepto as never, sinConcepto.fecha) as unknown as ColumnasInventario;
+  assert.equal(validarColumnasInventario(junta), null);
+  assert.deepEqual(filasInventario(junta).map(x => x.hojaPiso?.concepto ?? ''), ['Piso', '', '', '']);
 });
 
 test('capacidades de la hoja «Ocupación»: solo la primera tabla; la segunda (pegada a mano) no la pisa', () => {

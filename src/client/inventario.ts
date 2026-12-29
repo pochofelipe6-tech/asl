@@ -79,7 +79,11 @@ const vacio = (texto = 'Sin datos con estos filtros.') => crear('p', 't1-grafico
 // Lo que en el Excel se escribe a mano o sale de otros archivos (Preventa Regional Norte, Inventario Fiscal, descargas
 // del día) aquí se escribe en la misma tabla y se guarda en este navegador: por día y CD, y la fecha del último
 // inventario por CD.
-interface ValoresDia { preventa?: number; descargaT1?: number; descargaT1D1?: number; noShow?: number; noShowD1?: number }
+interface ValoresDia {
+  preventa?: number; descargaT1?: number; descargaT1D1?: number; noShow?: number; noShowD1?: number;
+  /** Calidad, Concepto, HL y Preventa de la segunda tabla (la «preventa» de arriba es la de la primera). */
+  calidad?: number; concepto?: string; hl?: number; preventaPiso?: number;
+}
 type CampoManual = keyof ValoresDia;
 interface Manual { dias: Record<string, Record<string, ValoresDia>>; inventarios: Record<string, number> }
 const CLAVE_MANUAL = 'inventario-ocupacion-manual';
@@ -93,7 +97,7 @@ function leerManual(): Manual {
 const manual = leerManual();
 function guardarManual() { try { localStorage.setItem(CLAVE_MANUAL, JSON.stringify(manual)); } catch { /* Sin espacio: queda solo en la página. */ } }
 const valoresDe = (dia: number, cd: string): ValoresDia => manual.dias[dia]?.[cd] ?? {};
-function ponerValor(dia: number, cd: string, campo: CampoManual, v: number | undefined) {
+function ponerValor<K extends CampoManual>(dia: number, cd: string, campo: K, v: ValoresDia[K] | undefined) {
   const delDia = (manual.dias[dia] ??= {});
   const delCd = (delDia[cd] ??= {});
   if (v === undefined) delete delCd[campo]; else delCd[campo] = v;
@@ -182,6 +186,24 @@ function entrada(clave: string, columna: string, valor: number | undefined, etiq
   return i;
 }
 /** Fecha del último inventario del CD (en el Excel sale del archivo Inventario Fiscal): verde si ya pasó, amarillo si es hoy y rojo si es más adelante. */
+/** Una casilla de texto (el Concepto de la segunda tabla): vacía, vale lo del Excel. */
+function entradaTexto(clave: string, columna: string, valor: string | undefined, etiqueta: string, alGuardar: (v: string | undefined) => void): HTMLInputElement {
+  const i = crear('input', 'oc-entrada oc-entrada-texto');
+  i.type = 'text';
+  i.autocomplete = 'off';
+  i.maxLength = 60;
+  i.value = valor ?? '';
+  i.dataset.clave = clave;
+  i.dataset.columna = columna;
+  i.setAttribute('aria-label', etiqueta);
+  i.addEventListener('focus', () => i.select());
+  i.addEventListener('change', () => { alGuardar(i.value.trim() || undefined); programarRepinte(); });
+  i.addEventListener('keydown', e => {
+    if (e.key === 'Enter') { e.preventDefault(); bajar(i, e.shiftKey ? -1 : 1); }
+    if (e.key === 'Escape') { i.value = valor ?? ''; i.blur(); }
+  });
+  return i;
+}
 function celdaInventario(td: HTMLTableCellElement, cd: string, tablaId: string, valorExcel: number | null) {
   const d = manual.inventarios[cd] ?? valorExcel ?? undefined;
   const hoy = hoyComoDia();
@@ -267,54 +289,72 @@ function tablaOcupacion(r: ResultadoInventario, porCd: readonly OcupacionCd[]): 
 }
 
 /**
- * Tabla de PT Piso con las descargas del día (filas 40 a 57 de la hoja): la segunda ocupación suma lo que se descarga y
- * resta el No Show. En el Excel esta tabla se pega y se escribe a mano: si el reporte subido la trae para este día, se
- * muestra igual (PT Piso, descargas, No Show y fecha del inventario); lo que se escriba aquí manda sobre eso.
+ * Tabla de PT Piso con las descargas del día (en el Excel, desde el 29/12/2026, en las columnas BC a BR de la hoja): la
+ * segunda ocupación suma lo que se descarga y resta el No Show. En el Excel esta tabla se pega y se escribe a mano: si
+ * el reporte subido la trae para este día, se muestra igual (PT Piso, Calidad, Concepto, descargas, HL, Preventa, No
+ * Show, capacidad, fecha del inventario y las filas pintadas de amarillo); lo que se escriba aquí manda sobre eso.
  */
 function tablaPiso(r: ResultadoInventario, porCd: readonly OcupacionCd[]): HTMLTableElement {
   const t = crear('table', 'oc-tabla oc-tabla-2');
   t.createCaption().textContent = `Ocupación con PT Piso y descargas, ${fecha(r.dia)}`;
   t.caption!.className = 'cc-oculto';
   encabezados(t.createTHead().insertRow(), [
-    'CD', ['PT Piso', '', 'Como en el Excel: el HL total del CD (el de la primera tabla)'], 'Descarga T1', 'Descarga T1 D+1', 'No Show', 'Capacidad',
+    'CD', ['PT Piso', '', 'Como en el Excel: lo que tiene pegado su segunda tabla; si el Excel no la trae, el HL total del CD (el de la primera tabla)'],
+    'Calidad', 'Concepto', 'Descarga T1', 'HL', 'Preventa', 'Descarga T1 D+1', 'No Show', 'Capacidad',
     ['% Ocupación', '', 'PT Piso ÷ Capacidad'], ['% Ocupación', '', '(PT Piso + Descarga T1 + Descarga T1 D+1 − No Show) ÷ Capacidad'],
-    ['No Show TMS D+1', 'oc-cab-negra'], ['Inventarios', 'oc-cab-gris', 'Fecha del último inventario'],
+    ['No Show TMS D+1', 'oc-cab-negra'], ['Inventarios', 'oc-cab-gris', 'Fecha del último inventario'], ['Día', 'oc-cab-gris', 'Día de la semana del último inventario'],
   ]);
   const cuerpo = t.createTBody();
-  const s = { piso: 0, d1: 0, d2: 0, ns: 0, cap: 0, nsd: 0 };
+  const s = { piso: 0, d1: 0, hl: 0, pre: 0, d2: 0, ns: 0, cap: 0, nsd: 0 };
   const delExcel = new Map<string, NonNullable<FilaInventario['hojaPiso']>>();
   for (const f of fuenteInventario.porFecha.get(r.dia) ?? []) if (f.hojaPiso && !delExcel.has(f.cd)) delExcel.set(f.cd, f.hojaPiso);
   for (const o of porCd) {
     const tr = cuerpo.insertRow();
     const x = delExcel.get(o.cd);
     const m = valoresDe(r.dia, o.cd);
-    const v = { descargaT1: m.descargaT1 ?? x?.descargaT1 ?? undefined, descargaT1D1: m.descargaT1D1 ?? x?.descargaT1D1 ?? undefined, noShow: m.noShow ?? x?.noShow ?? undefined, noShowD1: m.noShowD1 ?? x?.noShowD1 ?? undefined };
+    const v = {
+      descargaT1: m.descargaT1 ?? x?.descargaT1 ?? undefined, descargaT1D1: m.descargaT1D1 ?? x?.descargaT1D1 ?? undefined, noShow: m.noShow ?? x?.noShow ?? undefined, noShowD1: m.noShowD1 ?? x?.noShowD1 ?? undefined,
+      calidad: m.calidad ?? x?.calidad ?? undefined, concepto: m.concepto ?? (x?.concepto || undefined), hl: m.hl ?? x?.hl ?? undefined, preventa: m.preventaPiso ?? x?.preventa ?? undefined,
+    };
     const [d1, d2, ns, nsd] = [v.descargaT1 ?? 0, v.descargaT1D1 ?? 0, v.noShow ?? 0, v.noShowD1 ?? 0];
+    // La fila que se pinta a mano en el Excel (como Turbaco el 29/12/2026) va igual, en su amarillo claro.
+    const amarilla = x?.resaltada ? ' oc-amarilla-suave' : '';
     // En la columna «PT Piso» de esta tabla la jefa pega el HL total del CD (el de la primera tabla), no el PT Piso:
     // así lo hizo el 28/11 y el 12/12/2026. Se pone lo mismo.
     const piso = x?.piso ?? o.total;
-    celda(tr, o.cd, 'oc-cd', true);
-    celda(tr, num(piso));
-    celda(tr, entrada(`d1|${o.cd}`, 'd1', v.descargaT1, `Descarga T1 de ${o.cd}`, x => ponerValor(r.dia, o.cd, 'descargaT1', x)), 'oc-escribir');
-    celda(tr, entrada(`d2|${o.cd}`, 'd2', v.descargaT1D1, `Descarga T1 D+1 de ${o.cd}`, x => ponerValor(r.dia, o.cd, 'descargaT1D1', x)), 'oc-escribir');
-    celda(tr, entrada(`ns|${o.cd}`, 'ns', v.noShow, `No Show de ${o.cd}`, x => ponerValor(r.dia, o.cd, 'noShow', x)), 'oc-escribir');
+    celda(tr, o.cd, `oc-cd${amarilla}`, true);
+    celda(tr, num(piso), amarilla);
+    celda(tr, entrada(`cal|${o.cd}`, 'cal', v.calidad, `Calidad de ${o.cd}`, x => ponerValor(r.dia, o.cd, 'calidad', x)), `oc-escribir${amarilla}`);
+    celda(tr, entradaTexto(`con|${o.cd}`, 'con', v.concepto, `Concepto de ${o.cd}`, x => ponerValor(r.dia, o.cd, 'concepto', x)), `oc-escribir${amarilla}`);
+    celda(tr, entrada(`d1|${o.cd}`, 'd1', v.descargaT1, `Descarga T1 de ${o.cd}`, x => ponerValor(r.dia, o.cd, 'descargaT1', x)), `oc-escribir${amarilla}`);
+    celda(tr, entrada(`hl|${o.cd}`, 'hl', v.hl, `HL de ${o.cd}`, x => ponerValor(r.dia, o.cd, 'hl', x)), `oc-escribir${amarilla}`);
+    celda(tr, entrada(`pre|${o.cd}`, 'pre', v.preventa, `Preventa de ${o.cd}`, x => ponerValor(r.dia, o.cd, 'preventaPiso', x)), `oc-escribir${amarilla}`);
+    celda(tr, entrada(`d2|${o.cd}`, 'd2', v.descargaT1D1, `Descarga T1 D+1 de ${o.cd}`, x => ponerValor(r.dia, o.cd, 'descargaT1D1', x)), `oc-escribir${amarilla}`);
+    celda(tr, entrada(`ns|${o.cd}`, 'ns', v.noShow, `No Show de ${o.cd}`, x => ponerValor(r.dia, o.cd, 'noShow', x)), `oc-escribir${amarilla}`);
     // La capacidad de esta tabla también se pega a mano en el Excel: si el reporte la trae, va la suya.
     const capacidad = x?.capacidad ?? o.capacidad;
-    celda(tr, num(capacidad));
+    celda(tr, num(capacidad), amarilla);
     const ocup = capacidad ? piso / capacidad : null;
     const conDescargas = capacidad ? (piso + d1 + d2 - ns) / capacidad : null;
-    celda(tr, conLuz(ocup, LIMITES_OCUPACION_PISO), 'oc-negrita');
-    celda(tr, conLuz(conDescargas, LIMITES_OCUPACION_PISO), 'oc-negrita');
+    celda(tr, conLuz(ocup, LIMITES_OCUPACION_PISO), `oc-negrita${amarilla}`);
+    celda(tr, conLuz(conDescargas, LIMITES_OCUPACION_PISO), `oc-negrita${amarilla}`);
     celda(tr, entrada(`nsd|${o.cd}`, 'nsd', v.noShowD1, `No Show TMS D+1 de ${o.cd}`, x => ponerValor(r.dia, o.cd, 'noShowD1', x)), 'oc-escribir');
     celdaInventario(celda(tr, '', 'oc-inv'), o.cd, '2', x?.inventario ?? o.inventarioFiscal);
-    s.piso += piso; s.d1 += d1; s.d2 += d2; s.ns += ns; s.cap += capacidad; s.nsd += nsd;
+    const inventario = manual.inventarios[o.cd] ?? x?.inventario ?? o.inventarioFiscal ?? null;
+    celda(tr, inventario ? diaSemana(inventario) : '', 'oc-dia');
+    s.piso += piso; s.d1 += d1; s.hl += v.hl ?? 0; s.pre += v.preventa ?? 0; s.d2 += d2; s.ns += ns; s.cap += capacidad; s.nsd += nsd;
   }
+  // Regional, como el Excel: suma todo menos la Calidad (que allí no tiene total) y el Concepto.
   const pie = t.createTFoot().insertRow();
   celda(pie, 'Regional', 'oc-cd', true);
-  for (const x of [s.piso, s.d1, s.d2, s.ns, s.cap]) celda(pie, num(x));
+  celda(pie, num(s.piso));
+  celda(pie, '');
+  celda(pie, '');
+  for (const x of [s.d1, s.hl, s.pre, s.d2, s.ns, s.cap]) celda(pie, num(x));
   celda(pie, conLuz(s.cap ? s.piso / s.cap : null, LIMITES_OCUPACION_PISO));
   celda(pie, conLuz(s.cap ? (s.piso + s.d1 + s.d2 - s.ns) / s.cap : null, LIMITES_OCUPACION_PISO));
   celda(pie, num(s.nsd), 'oc-pie-negro');
+  celda(pie, '', 'oc-sin-borde');
   celda(pie, '', 'oc-sin-borde');
   return t;
 }
@@ -349,7 +389,7 @@ function pintarOcupacion(r: ResultadoInventario) {
     porId('ocRanking').replaceChildren(tablaRanking(hlPorCd(filas ?? [], { dia: r.dia, cds: cdsRanking(), canales: filtro.canales, categorias: filtro.categorias })));
   }
   porId('ocNota').textContent = 'Semáforo como en el Excel: en la primera tabla, verde por debajo de 85 %, amarillo de 85 % a 90 % y rojo desde 90 % (esas filas van en amarillo); en la segunda, 90 % y 95 %. '
-    + 'Inventarios, Descarga T1, Descarga T1 D+1, No Show y PT Piso de la segunda tabla salen de lo que tiene escrito la hoja Ocupación del Excel subido. Si escribes en una casilla (acepta cuentas como =6*200), se guarda en este navegador y manda sobre el Excel.';
+    + 'PT Piso, Calidad, Concepto, Descarga T1, HL, Preventa, Descarga T1 D+1, No Show, Capacidad, Inventarios y las filas en amarillo de la segunda tabla salen de lo que tiene escrito la hoja Ocupación del Excel subido. Si escribes en una casilla (acepta cuentas como =6*200), se guarda en este navegador y manda sobre el Excel.';
 }
 
 // ---------- Pintar ----------
