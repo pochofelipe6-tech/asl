@@ -1192,13 +1192,15 @@ var MAX_FILAS_INVENTARIO = 8e5;
 var NUMEROS = ["piso", "calidad", "bloqueado", "transitos", "frc", "tms", "tmsD1", "so", "noShow", "soMtd", "noShowMtd", "unidades", "capacidad"];
 var OPCIONALES = ["safety", "maximo"];
 var DATOS_OCUPACION = ["inventarioFiscal", "preventaRegional"];
-var DATOS_PISO = ["hojaPiso", "hojaDescargaT1", "hojaDescargaT1D1", "hojaNoShow", "hojaNoShowD1", "hojaInventario", "hojaCapacidad"];
+var DATOS_PISO = ["hojaPiso", "hojaDescargaT1", "hojaDescargaT1D1", "hojaNoShow", "hojaNoShowD1", "hojaInventario", "hojaCapacidad", "hojaCalidad", "hojaHl", "hojaPreventa", "hojaResaltada"];
 var DATOS_DIA = [...DATOS_PISO, "hojaTransitos"];
 var MARCAS = ["deExcel"];
 var INDICES = { cd: "cds", centro: "centros", material: "materiales", canal: "canales", categoria: "categorias", empaque: "empaques", portafolio: "portafolios" };
 var ZEXI_NUMEROS = ["libre", "inControl", "bloqueado1", "brr", "factor", "cc", "capacidadZexi", "preventa", "frcW", "bajasYtd"];
 var ZEXI_INDICES = { alm: "alms", um: "ums", produccion: "producciones", focosSai: "focosSais" };
-var TODOS_INDICES = { ...INDICES, ...ZEXI_INDICES };
+var HOJA_INDICES = { hojaConcepto: "hojaConceptos" };
+var INDICES_OPCIONALES = { ...ZEXI_INDICES, ...HOJA_INDICES };
+var TODOS_INDICES = { ...INDICES, ...INDICES_OPCIONALES };
 var ESQUEMA_INVENTARIO = {
   filas: ["fecha", ...NUMEROS, ...OPCIONALES, ...ZEXI_NUMEROS, ...DATOS_OCUPACION, ...DATOS_DIA, ...MARCAS],
   indices: TODOS_INDICES,
@@ -1215,7 +1217,7 @@ function validarColumnasInventario(datos) {
   for (const k of OPCIONALES) if (!numeros(d[k], true)) return `La columna ${k} no es v\xE1lida.`;
   for (const k of ZEXI_NUMEROS) if (d[k] !== void 0 && !numeros(d[k], true)) return `La columna ${k} no es v\xE1lida.`;
   for (const k of [...DATOS_OCUPACION, ...DATOS_DIA, ...MARCAS]) if (d[k] !== void 0 && !numeros(d[k], true)) return `La columna ${k} no es v\xE1lida.`;
-  const indices = Object.entries(INDICES).concat(Object.entries(ZEXI_INDICES).filter(([col, lista]) => d[col] !== void 0 || d[lista] !== void 0));
+  const indices = Object.entries(INDICES).concat(Object.entries(INDICES_OPCIONALES).filter(([col, lista]) => d[col] !== void 0 || d[lista] !== void 0));
   for (const [col, lista] of indices) {
     const valores = d[lista];
     if (!Array.isArray(valores) || !valores.every((v) => typeof v === "string" && v.length <= 200)) return `La lista ${lista} no es v\xE1lida.`;
