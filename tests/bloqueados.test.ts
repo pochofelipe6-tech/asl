@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { ALMACEN_POR_DEFECTO, CAUSAS_BLOQUEO, DIAS_SEGUIMIENTO, SIN_MOTIVO, calcularBloqueos, causaDeLista, causasBloqueo, tablaMotivos, nombreTipoAlmacen, tipoAlmacen, conMotivo, filasBloqueos, leerMotivos, motivosUsados, opcionesBloqueos, resumenBloqueos, tablasVsAnterior } from '../src/shared/bloqueados.ts';
+import { ALMACEN_POR_DEFECTO, CAUSAS_BLOQUEO, DIAS_SEGUIMIENTO, SIN_MOTIVO, calcularBloqueos, causaDeLista, causasBloqueo, tablaMotivos, nombreTipoAlmacen, tipoAlmacen, conMotivo, filasBloqueos, leerMotivos, motivosUsados, opcionesBloqueos, resumenBloqueos, tablaPorFecha, tablasVsAnterior } from '../src/shared/bloqueados.ts';
 import type { FilaBloqueo } from '../src/shared/bloqueados.ts';
 import type { ColumnasInventario, FilaInventario } from '../src/shared/inventario.ts';
 import { diaDeIso } from '../src/shared/t1.ts';
@@ -137,6 +137,15 @@ test('las tablas por CD y por SKU: calidad, bloqueado, total y el cambio frente 
   const o = tablasVsAnterior(otro, { dia: HOY, cds: [], almacenes: [] }, AYER);
   assert.deepEqual(o.porSku.map(x => [x.codigo, x.descripcion, x.total, x.antes, x.cambio]), [['Y', 'Producto Y', 4, 0, null], ['X', 'Producto X', 0, 8, -1]]);
   assert.deepEqual(o.porCd.map(x => [x.cd, x.total, x.antes, x.cambio]), [['Galapa', 4, 8, -0.5]]);
+});
+
+test('tabla por CD y fecha: calidad + bloqueado de cada día, sin plantas, de mayor a menor por la suma; con almacén y SKU', () => {
+  const t = tablaPorFecha(FILAS, { cds: [], almacenes: [] }, [AYER, HOY]);
+  assert.deepEqual(t, { dias: [AYER, HOY], filas: [{ cd: 'Riohacha', valores: [20, 45] }, { cd: 'Turbaco', valores: [10, 25] }], total: [30, 70] });
+  // Un CD sin nada un día queda en 0 ese día; los días que no están en la lista no cuentan.
+  assert.deepEqual(tablaPorFecha(FILAS, { cds: [], almacenes: ['99'] }, [AYER, HOY]).filas, [{ cd: 'Riohacha', valores: [0, 15] }]);
+  assert.deepEqual(tablaPorFecha(FILAS, { cds: [], almacenes: [], skus: ['B'] }, [AYER, HOY]).filas, [{ cd: 'Turbaco', valores: [10, 20] }]);
+  assert.deepEqual(tablaPorFecha(FILAS, { cds: ['Barranquilla'], almacenes: [] }, [HOY]).filas, [{ cd: 'Barranquilla', valores: [200] }]);
 });
 
 test('filtro de SKU: la lista de SKU con su descripción y, con unos elegidos, toda la página y las tablas solo con ellos', () => {

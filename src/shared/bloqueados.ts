@@ -290,6 +290,46 @@ export function tablasVsAnterior(filas: readonly FilaBloqueo[], filtro: Pick<Fil
   return { dia: filtro.dia, diaAntes, porCd, porSku, total: filaVs(suma('calidad'), suma('bloqueado'), hay ? [...antesCd.values()].reduce((s, v) => s + v, 0) : null) };
 }
 
+// ---------- Bloqueado total por CD y fecha (la tabla dinámica «Bloqueado Total» del Excel) ----------
+
+/** Cuántos días de calendario (hasta la fecha de corte) muestra la tabla por fecha. */
+export const DIAS_POR_FECHA = 10;
+export interface TablaPorFecha {
+  /** Los días con datos, de más viejo a más nuevo (las columnas). */
+  dias: number[];
+  /** Por CD, los HL en calidad + bloqueados de cada día (0: nada ese día). De mayor a menor por la suma de los días. */
+  filas: { cd: string; valores: number[] }[];
+  /** El «Total general» de cada día. */
+  total: number[];
+}
+/**
+ * Por CD (filas) y día (columnas), lo que está en calidad y bloqueado en los días dados. Usa los CD, los almacenes y
+ * los SKU de los filtros (no la condición), como las tablas frente al día anterior.
+ */
+export function tablaPorFecha(filas: readonly FilaBloqueo[], filtro: Pick<FiltrosBloqueos, 'cds' | 'almacenes' | 'skus'>, dias: readonly number[]): TablaPorFecha {
+  const cds = filtro.cds.length ? new Set(filtro.cds) : null;
+  const almacenes = filtro.almacenes.length ? new Set(filtro.almacenes) : null;
+  const skus = conjuntoSkus(filtro.skus);
+  const columna = new Map(dias.map((d, i) => [d, i]));
+  const porCd = new Map<string, number[]>();
+  for (const f of filas) {
+    if (!f.calidad && !f.bloqueado) continue;
+    const i = columna.get(f.fecha);
+    if (i === undefined) continue;
+    if (cds ? !cds.has(f.cd) : PLANTAS.has(f.cd)) continue;
+    if (almacenes && !almacenes.has(tipoAlmacen(f.alm))) continue;
+    if (skus && !skus.has(f.codigo)) continue;
+    let v = porCd.get(f.cd);
+    if (!v) porCd.set(f.cd, v = dias.map(() => 0));
+    v[i] += f.calidad + f.bloqueado;
+  }
+  const suma = (v: readonly number[]) => v.reduce((s, x) => s + x, 0);
+  const lista = [...porCd].map(([cd, valores]) => ({ cd, valores, n: suma(valores) }))
+    .sort((a, b) => b.n - a.n || porTexto(a.cd, b.cd))
+    .map(({ cd, valores }) => ({ cd, valores }));
+  return { dias: [...dias], filas: lista, total: dias.map((_, i) => lista.reduce((s, x) => s + x.valores[i], 0)) };
+}
+
 // ---------- Motivos de bloqueo y de calidad (hoja manual «bloqueados:motivos») ----------
 
 export const ID_MOTIVOS = 'bloqueados:motivos';
