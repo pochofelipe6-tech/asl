@@ -503,7 +503,7 @@ var REFERENCIAS_CERTIFICADAS = [
   "Envase Flint 175R",
   "Envase Flint 330R",
   "Envase Flint 750R",
-  "Envase Green 320R",
+  "Envase Green 330R",
   "Envase Marron 330R",
   "Envase Marron 750R",
   "Envase Marron Budweiser 250Cc R",

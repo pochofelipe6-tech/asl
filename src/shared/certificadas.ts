@@ -218,7 +218,8 @@ export function leerPlantillaCertificadas(hojas: readonly (readonly (readonly un
   recorrerArchivo(datos, col, r => {
     const fila = r.fila + desfase;
     const cd = opcionDe(CDS_REGIONAL_NORTE, r.cd, r.cdTexto);
-    const referencia = opcionDe(REFERENCIAS_CERTIFICADAS, r.referencia);
+    // «Envase Green 320R» era un error de la lista: es la 330R (material 3500232).
+    const referencia = opcionDe(REFERENCIAS_CERTIFICADAS, r.referencia.replace(/green\s*320\s*r\b/i, 'Green 330R'));
     const destino = opcionDe(DESTINOS_CERTIFICADAS, r.destino);
     const fecha = isoDeDia(r.dia);
     if (!cd) return error(fila, `el CD «${r.cdTexto || r.cd}» no está en la lista.`);

@@ -170,6 +170,14 @@ test('la plantilla: una fila por envío, con las listas del formulario; las fila
   ]], hoy);
   assert.deepEqual(forms.envios.map(e => e.respuestas), [{ cd: 'Galapa', referencia: 'Envase Marron 330R', estibas: 12, destino: 'Planta Barranquilla', placa: 'QWE456', fecha: '2026-12-22' }]);
 
+  // La Green es la 330R (como en SAP); la «320R» que tenía la lista también se acepta.
+  const green = leerPlantillaCertificadas([[[...COLUMNAS_PLANTILLA],
+    ['Galapa', 'Envase Green 330R', 4, 'Planta Palmar', 'AAA111', '21/12/2026'],
+    ['Galapa', 'Envase Green 320R', 2, 'Planta Palmar', 'AAA111', '21/12/2026'],
+  ]], hoy);
+  assert.equal(green.conError, 0);
+  assert.deepEqual(green.envios.map(e => e.respuestas.referencia), ['Envase Green 330R', 'Envase Green 330R']);
+
   // Lo que ya está en el módulo (mismo día, CD, referencia, estibas, destino y placa) no se repite.
   const ya = filasDeFormulario([{ id: 'x', creado_en: '', respuestas: lectura.envios[0].respuestas }]);
   const r = sinRepetidos(lectura.envios, ya);
