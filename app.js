@@ -511,6 +511,32 @@ var REFERENCIAS_CERTIFICADAS = [
   "Estiba Cerv Madera 1280X1080X120"
 ];
 var DESTINOS_CERTIFICADAS = ["Planta Barranquilla", "Planta Palmar", "Planta Itag\xFC\xED"];
+var ORIGENES_AVERIAS = ["Atl\xE1ntico", "Barranquilla", "Tocancip\xE1", "Tibasosa", "Yumbo", "Bucaramanga", "Itag\xFC\xED"];
+var DESTINOS_AVERIAS = [
+  "Caucasia",
+  "Corozal",
+  "Cucuta",
+  "Curumani",
+  "Fonseca",
+  "Galapa",
+  "La Arenosa",
+  "Magangue",
+  "Monteria",
+  "Riohacha",
+  "San Andres",
+  "Santa Marta",
+  "Turbaco",
+  "Valledupar"
+];
+var CAUSAS_AVERIAS = [
+  "Faltantes",
+  "Producto fecha corta",
+  "Estibas en mal estado",
+  "Error de facturaci\xF3n",
+  "Aver\xEDas",
+  "Microperforaci\xF3n",
+  "Novedad en cargue"
+];
 var UNIDADES = { tipo: "numero", entero: true, minimo: 0 };
 var EN_UNIDADES = "Indique todas las respuestas en unidades";
 var FORMULARIOS = [
@@ -577,6 +603,35 @@ var FORMULARIOS = [
           { id: "destino", titulo: "Destino de env\xEDo", corto: "Destino", tipo: "opcion", obligatoria: true, opciones: DESTINOS_CERTIFICADAS },
           { id: "placa", titulo: "Indique la placa del veh\xEDculo", corto: "Placa", tipo: "texto", obligatoria: true },
           { id: "fecha", titulo: "Indique la fecha de env\xEDo", corto: "Fecha de env\xEDo", tipo: "fecha", obligatoria: true }
+        ]
+      }
+    ]
+  },
+  {
+    // Copia del Forms «REGISTRO DE AVERIAS - REGIONAL NORTE» (las mismas preguntas, en el mismo orden). Lo llena el módulo
+    // Seguimiento averías (src/client/averias.ts). En el Forms ninguna es obligatoria; aquí sí el origen, el CD, la fecha y
+    // la causa, porque sin ellos la novedad no se puede ubicar en los gráficos.
+    id: "averias",
+    titulo: "REGISTRO DE AVERIAS - REGIONAL NORTE",
+    descripcion: "Registro de todas las aver\xEDas que se ocasionen en el proceso de atenci\xF3n de recepci\xF3n de veh\xEDculos de T1",
+    secciones: [
+      {
+        titulo: "Registro de aver\xEDas",
+        preguntas: [
+          { id: "origen", titulo: "Seleccione el origen", corto: "Origen", tipo: "lista", obligatoria: true, opciones: ORIGENES_AVERIAS },
+          { id: "destino", titulo: "Seleccione el destino", corto: "CD", tipo: "lista", obligatoria: true, opciones: DESTINOS_AVERIAS },
+          { id: "fecha", titulo: "Fecha de recepci\xF3n", corto: "Fecha de recepci\xF3n", tipo: "fecha", obligatoria: true },
+          { id: "placa", titulo: "Placa de veh\xEDculo (Cabezote)", corto: "Placa cabezote", tipo: "texto" },
+          { id: "trailer", titulo: "Placa de trailer", corto: "Placa tr\xE1iler", tipo: "texto" },
+          { id: "parales", titulo: "\xBFEl tr\xE1iler posee parales log\xEDsticos?", corto: "Parales log\xEDsticos", tipo: "opcion", opciones: ["Si", "No"] },
+          { id: "transporte", titulo: "Indicar el numero del transporte", corto: "Transporte", tipo: "texto" },
+          { id: "sku", titulo: "Escriba el c\xF3digo del SKU afectado", corto: "SKU", tipo: "texto" },
+          { id: "vencimiento", titulo: "Fecha de vencimiento del SKU afectado", corto: "Vencimiento", tipo: "fecha" },
+          { id: "estibas_revisar", titulo: "Indique la cantidad de estibas a revisar", corto: "Estibas a revisar", ...UNIDADES },
+          { id: "estibas_afectadas", titulo: "Indique la cantidad de estibas afectadas", corto: "Estibas afectadas", ...UNIDADES },
+          { id: "unidades", titulo: "Indique la cantidad de unidades afectadas", corto: "Unidades afectadas", ...UNIDADES },
+          { id: "causa", titulo: "Causa de la novedad", corto: "Causa", tipo: "lista", obligatoria: true, opciones: CAUSAS_AVERIAS },
+          { id: "descripcion", titulo: "Descripci\xF3n breve de la novedad", corto: "Descripci\xF3n", tipo: "parrafo" }
         ]
       }
     ]
@@ -1255,7 +1310,7 @@ var PLANTAS = new Set(CDS_PLANTA);
 
 // src/shared/sora-explicacion.ts
 var GRUPOS = [
-  { id: "warehouse", nombre: "Warehouse", rutas: ["/t1", "/wip", "/activos", "/formularios", "/ofe", "/bajas", "/estibas", "/estibas-certificadas", "/bloqueados", "/solicitudes"] },
+  { id: "warehouse", nombre: "Warehouse", rutas: ["/t1", "/wip", "/activos", "/formularios", "/ofe", "/bajas", "/estibas", "/estibas-certificadas", "/bloqueados", "/averias", "/solicitudes"] },
   { id: "service-level", nombre: "Service Level", rutas: ["/panel", "/preventas", "/inventario", "/carga-datos", "/if", "/forecast"] }
 ];
 var NOMBRE = String.raw`[\p{Lu}][\p{L}.]*(?: [\p{L}.]+)*?`;
@@ -1464,6 +1519,7 @@ var PAGINAS = [
   { nombre: "Control de estibas", ruta: "/estibas", claves: ["estibas", "control estibas", "control de estibas", "z45", "facturacion de estibas"], filtros: ["cd", "planta"], fechas: true },
   { nombre: "Estibas certificadas", ruta: "/estibas-certificadas", claves: ["estibas certificadas", "envio de estibas certificadas", "envio de estibas", "estibas certificadas enviadas", "sider", "envio sider", "sider certificados"] },
   { nombre: "Productos bloqueados", ruta: "/bloqueados", claves: ["productos bloqueados", "producto bloqueado", "seguimiento de productos bloqueados", "seguimiento de bloqueados", "seguimiento bloqueados", "inventario bloqueado", "pendiente de baja", "pendientes de baja", "motivos de bloqueo"] },
+  { nombre: "Seguimiento aver\xEDas", ruta: "/averias", claves: ["averias", "averia", "seguimiento averias", "seguimiento de averias", "registro de averias", "novedades de recepcion", "novedades en recepcion"] },
   { nombre: "Solicitudes de material", ruta: "/solicitudes", claves: ["solicitudes", "solicitudes de material", "solicitud de material", "pedidos de material"] },
   { nombre: "Warehouse", ruta: "/modulos#warehouse", claves: ["warehouse", "almacen", "modulos de almacen", "bodega"] },
   { nombre: "Service Level", ruta: "/modulos#service-level", claves: ["service level", "nivel de servicio"] },
@@ -3596,6 +3652,7 @@ var MODULO_DE_PAGINA = {
   "/estibas": "Control de estibas",
   "/estibas-certificadas": "Estibas certificadas",
   "/bloqueados": "Productos bloqueados",
+  "/averias": "Seguimiento aver\xEDas",
   "/if": "IF",
   "/forecast": "Forecast",
   "/inventario": "Inventario Regional Norte",
@@ -3631,7 +3688,8 @@ var nombreCarga = (tipo) => NOMBRE_CARGA[tipo] ?? tipo.replace(/_/g, " ").toUppe
 var NOMBRE_FORMULARIO = {
   "control-inventarios": "Control de inventarios",
   "solicitudes-material": "Solicitud de material",
-  "estibas-certificadas": "Env\xEDo de estibas certificadas"
+  "estibas-certificadas": "Env\xEDo de estibas certificadas",
+  averias: "Registro de aver\xEDas"
 };
 function nombreHoja(id) {
   if (id === "sku:pendientes") return "SKU pendientes (Inventario)";
@@ -4141,6 +4199,7 @@ app.get("/bajas", paginaProtegida("bajas.html"));
 app.get("/estibas", paginaProtegida("estibas.html"));
 app.get("/bloqueados", paginaProtegida("bloqueados.html"));
 app.get("/estibas-certificadas", paginaProtegida("certificadas.html"));
+app.get("/averias", paginaProtegida("averias.html"));
 app.get("/if", paginaProtegida("if.html"));
 app.get("/forecast", paginaProtegida("forecast.html"));
 app.get("/inventario", paginaProtegida("inventario.html"));
