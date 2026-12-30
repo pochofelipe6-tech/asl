@@ -46,7 +46,7 @@ export const CDS_REGIONAL_NORTE = [
 /** Las referencias y los destinos del Forms «ENVIO SIDER CERTIFICADOS / REGIONAL NORTE», como están allá. */
 export const REFERENCIAS_CERTIFICADAS = [
   'Botella Flint 1000R', 'Botella Flint 250 Cc', 'Botella Marron 1000Cc', 'Botella Marron 225R', 'Botella Marron 250 Cc', 'Botella Marron 850 Ml R',
-  'Envase Costeñita 175R', 'Envase Flint 175R', 'Envase Flint 330R', 'Envase Flint 750R', 'Envase Green 320R', 'Envase Marron 330R',
+  'Envase Costeñita 175R', 'Envase Flint 175R', 'Envase Flint 330R', 'Envase Flint 750R', 'Envase Green 330R', 'Envase Marron 330R',
   'Envase Marron 750R', 'Envase Marron Budweiser 250Cc R', 'Envase Marron Club Col 330R', 'Estiba Cerv Madera 1280X1080X120',
 ] as const;
 export const DESTINOS_CERTIFICADAS = ['Planta Barranquilla', 'Planta Palmar', 'Planta Itagüí'] as const;
