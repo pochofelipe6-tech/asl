@@ -88,12 +88,12 @@ html:not([data-tema="claro"]) .in-mapa td{text-shadow:0 1px 2px #0009}
 html:not([data-tema="claro"]) .in-page{--oc-gris:#2a2f38;--oc-borde:#596273;--oc-fondo:#181c23;--oc-texto:#eef1f5}
 .oc-hoja{display:grid;gap:28px;padding:18px 20px}
 .oc-fila{display:flex;flex-wrap:wrap;gap:24px 48px;align-items:flex-start;justify-content:space-between}
-/* La tabla de PT Piso y descargas con todo su ancho (sin barra para correrla); Reglas Reserva en lo que queda, o abajo. */
-.oc-fila-piso{display:grid;grid-template-columns:max-content minmax(280px,1fr);gap:20px;align-items:start}
-.oc-fila-piso>.oc-bloque{width:100%;min-width:0}
+/* La tabla de PT Piso y descargas con todo su ancho (sin barra para correrla); Reglas Reserva al lado si cabe, o abajo. */
+.oc-fila-piso{display:flex;flex-wrap:wrap;gap:20px;align-items:flex-start;justify-content:flex-start}
+.oc-fila-piso>.oc-bloque{flex:0 1 auto;min-width:0}
+.oc-fila-piso>.oc-lado{flex:1 1 280px}
 .oc-fila-piso .oc-reglas{width:100%;max-width:none;table-layout:fixed}
 .oc-fila-piso .oc-reglas tbody td{white-space:normal}
-@media(max-width:1500px){.oc-fila-piso{grid-template-columns:minmax(0,1fr)}.oc-fila-piso>.oc-bloque:first-child{width:max-content;max-width:100%}}
 .oc-bloque{display:grid;gap:6px;min-width:0;max-width:100%}
 .oc-scroll{max-width:100%;overflow-x:auto}
 .oc-fecha{margin:0;color:var(--t1-texto);font:700 13px/1.2 Calibri,'Segoe UI',system-ui,sans-serif}
@@ -147,6 +147,8 @@ html:not([data-tema="claro"]) .oc-tabla td.oc-inv:not(.oc-inv-pasado,.oc-inv-hoy
 .oc-reglas .oc-un-dia{background:#ff0;color:#111;font-weight:700}
 .oc-reglas .oc-tres-dias{background:#e2efda;color:#111;font-weight:700}
 .oc-nota{margin:0;color:var(--t1-suave);font-size:12.5px;line-height:1.45;max-width:110ch}
+.oc-nota.oc-aviso-error{color:var(--t1-alerta);font-weight:600}
+.oc-tabla .oc-entrada[readonly]{border-bottom-color:transparent;cursor:default}
 /* Celdas compactas como las del Excel: las entradas no agrandan la fila ni la columna. */
 .oc-tabla :is(td,th):has(.oc-entrada){height:20px;padding-block:0}
 .oc-tabla input.oc-entrada{display:block;width:78px;min-width:0;height:20px;min-height:0;margin:0;padding:0 4px;line-height:20px;box-shadow:none}
