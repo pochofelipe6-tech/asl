@@ -17,11 +17,6 @@
 .av-detalle .av-causa i{flex:none;width:10px;height:10px;border-radius:3px;background:var(--c)}
 .av-detalle .av-no{color:#dc2626;font-weight:800}
 html:not([data-tema="claro"]) .av-detalle .av-no{color:#f87171}
-.av-borrar{display:grid;place-items:center;width:30px;height:30px;border:1px solid var(--t1-borde-campo);border-radius:8px;background:transparent;color:var(--t1-suave);cursor:pointer}
-.av-borrar:hover{border-color:#dc2626;color:#dc2626}
-.av-borrar:disabled{opacity:.5;cursor:wait}
-.av-borrar svg{width:16px;height:16px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
-html[data-solo-lectura] .av-detalle .av-col-borrar{display:none}
 .av-form .ce-control[type="date"]{max-width:220px}
 .av-form textarea.ce-control{height:auto;min-height:92px;padding:10px 12px;resize:vertical;line-height:1.4}
 @media(max-width:900px){.av-kpis{grid-template-columns:repeat(2,minmax(0,1fr))}}
