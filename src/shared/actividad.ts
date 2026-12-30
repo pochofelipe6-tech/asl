@@ -53,6 +53,7 @@ export const MODULO_DE_PAGINA: Record<string, string> = {
   '/estibas': 'Control de estibas',
   '/estibas-certificadas': 'Estibas certificadas',
   '/bloqueados': 'Productos bloqueados',
+  '/averias': 'Seguimiento averías',
   '/if': 'IF',
   '/forecast': 'Forecast',
   '/inventario': 'Inventario Regional Norte',
@@ -76,6 +77,7 @@ export const NOMBRE_FORMULARIO: Record<string, string> = {
   'control-inventarios': 'Control de inventarios',
   'solicitudes-material': 'Solicitud de material',
   'estibas-certificadas': 'Envío de estibas certificadas',
+  averias: 'Registro de averías',
 };
 
 /** Nombre de una hoja editada a mano (t1_hojas_manuales). */

@@ -408,6 +408,7 @@ export const PAGINAS: Pagina[] = [
   { nombre: 'Control de estibas', ruta: '/estibas', claves: ['estibas', 'control estibas', 'control de estibas', 'z45', 'facturacion de estibas'], filtros: ['cd', 'planta'], fechas: true },
   { nombre: 'Estibas certificadas', ruta: '/estibas-certificadas', claves: ['estibas certificadas', 'envio de estibas certificadas', 'envio de estibas', 'estibas certificadas enviadas', 'sider', 'envio sider', 'sider certificados'] },
   { nombre: 'Productos bloqueados', ruta: '/bloqueados', claves: ['productos bloqueados', 'producto bloqueado', 'seguimiento de productos bloqueados', 'seguimiento de bloqueados', 'seguimiento bloqueados', 'inventario bloqueado', 'pendiente de baja', 'pendientes de baja', 'motivos de bloqueo'] },
+  { nombre: 'Seguimiento averías', ruta: '/averias', claves: ['averias', 'averia', 'seguimiento averias', 'seguimiento de averias', 'registro de averias', 'novedades de recepcion', 'novedades en recepcion'] },
   { nombre: 'Solicitudes de material', ruta: '/solicitudes', claves: ['solicitudes', 'solicitudes de material', 'solicitud de material', 'pedidos de material'] },
   { nombre: 'Warehouse', ruta: '/modulos#warehouse', claves: ['warehouse', 'almacen', 'modulos de almacen', 'bodega'] },
   { nombre: 'Service Level', ruta: '/modulos#service-level', claves: ['service level', 'nivel de servicio'] },

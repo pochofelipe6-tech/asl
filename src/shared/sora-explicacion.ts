@@ -28,7 +28,7 @@ const lista = (l: readonly string[]) => (l.length < 2 ? l.join('') : `${l.slice(
 export type GrupoModulo = 'warehouse' | 'service-level';
 /** Los grupos y sus páginas, en el orden del menú. */
 export const GRUPOS: readonly { id: GrupoModulo; nombre: string; rutas: readonly string[] }[] = [
-  { id: 'warehouse', nombre: 'Warehouse', rutas: ['/t1', '/wip', '/activos', '/formularios', '/ofe', '/bajas', '/estibas', '/estibas-certificadas', '/bloqueados', '/solicitudes'] },
+  { id: 'warehouse', nombre: 'Warehouse', rutas: ['/t1', '/wip', '/activos', '/formularios', '/ofe', '/bajas', '/estibas', '/estibas-certificadas', '/bloqueados', '/averias', '/solicitudes'] },
   { id: 'service-level', nombre: 'Service Level', rutas: ['/panel', '/preventas', '/inventario', '/carga-datos', '/if', '/forecast'] },
 ];
 export const NOMBRE_GRUPO: Record<GrupoModulo, string> = { warehouse: 'Warehouse', 'service-level': 'Service Level' };
@@ -66,6 +66,7 @@ const QUE_MIDE: Record<string, string> = {
   '/estibas': 'las estibas que se facturan en el mes (Z45 de SAP) y las estibas vacías, que son madera facturada de más frente a la carga.',
   '/estibas-certificadas': 'las estibas que los CD envían certificadas a las plantas (Palmar y Barranquilla) frente a la meta del mes, con el Forms de envío de estibas certificadas.',
   '/bloqueados': 'el inventario por condición de SAP, en HL: disponible para venta, en calidad (revisión de calidad, reempaque, rentas o averías) y bloqueado, que no saldrá al mercado y queda pendiente de baja.',
+  '/averias': 'las novedades en la recepción de vehículos de T1 (faltantes, fecha corta, estibas en mal estado, averías…) que registran los CD con el formulario de registro de averías: por día, causa, CD, origen, mes y SKU.',
   '/bajas': 'el valor neto en pesos de las bajas de producto del mes en SAP, por CD y por motivo (las anulaciones restan).',
   '/wip': 'qué tanto usan el WIP los CD: el promedio de armado, verificación y montacargas sobre los DT del día. La meta es 99 %.',
   '/ofe': 'cuánto trabajan los montacargas: las horas de movimiento y de carga sobre 24 h. El ralentí son las horas encendidos sin trabajar.',

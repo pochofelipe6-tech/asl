@@ -353,6 +353,7 @@ app.get('/bajas', paginaProtegida('bajas.html'));
 app.get('/estibas', paginaProtegida('estibas.html'));
 app.get('/bloqueados', paginaProtegida('bloqueados.html'));
 app.get('/estibas-certificadas', paginaProtegida('certificadas.html'));
+app.get('/averias', paginaProtegida('averias.html'));
 app.get('/if', paginaProtegida('if.html'));
 app.get('/forecast', paginaProtegida('forecast.html'));
 app.get('/inventario', paginaProtegida('inventario.html'));

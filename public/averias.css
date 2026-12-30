@@ -1,0 +1,28 @@
+/* Módulo Seguimiento averías (/averias). Usa t1.css, bajas.css, bloqueados.css y certificadas.css (gráficos, dona, detalle
+   y el formulario); aquí va lo propio: los colores de las tarjetas, la línea por día a lo ancho y el detalle. */
+.av-kpis .av-kpi-novedades{--k:#dc2626}
+.av-kpis .av-kpi-unidades{--k:#f59e0b}
+.av-kpis .av-kpi-estibas{--k:#c99700}
+.av-kpis .av-kpi-parales{--k:#3b82f6}
+
+/* La línea por día va a lo ancho del tablero; los demás gráficos, de a tres (los SKU, a doble ancho, para cerrar la fila). */
+.ce-tablero3>.av-ancha{grid-column:1/-1}
+.ce-tablero3>.av-doble{grid-column:span 2}
+@media(max-width:820px){.ce-tablero3>.av-doble{grid-column:auto}}
+#avDetalle{margin-top:4px}
+.av-detalle{min-width:1500px}
+.av-detalle td{white-space:nowrap}
+.av-detalle td.av-desc{min-width:240px;max-width:380px;white-space:normal;line-height:1.35}
+.av-detalle .av-causa{display:inline-flex;align-items:center;gap:6px;font-weight:700}
+.av-detalle .av-causa i{flex:none;width:10px;height:10px;border-radius:3px;background:var(--c)}
+.av-detalle .av-no{color:#dc2626;font-weight:800}
+html:not([data-tema="claro"]) .av-detalle .av-no{color:#f87171}
+.av-borrar{display:grid;place-items:center;width:30px;height:30px;border:1px solid var(--t1-borde-campo);border-radius:8px;background:transparent;color:var(--t1-suave);cursor:pointer}
+.av-borrar:hover{border-color:#dc2626;color:#dc2626}
+.av-borrar:disabled{opacity:.5;cursor:wait}
+.av-borrar svg{width:16px;height:16px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
+html[data-solo-lectura] .av-detalle .av-col-borrar{display:none}
+.av-form .ce-control[type="date"]{max-width:220px}
+.av-form textarea.ce-control{height:auto;min-height:92px;padding:10px 12px;resize:vertical;line-height:1.4}
+@media(max-width:900px){.av-kpis{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media(max-width:520px){.av-kpis{grid-template-columns:1fr}.bj-buscar input{width:100%}}

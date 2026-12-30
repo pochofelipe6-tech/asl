@@ -51,6 +51,16 @@ export const REFERENCIAS_CERTIFICADAS = [
 ] as const;
 export const DESTINOS_CERTIFICADAS = ['Planta Barranquilla', 'Planta Palmar', 'Planta Itagüí'] as const;
 
+/** Las listas del Forms «REGISTRO DE AVERIAS - REGIONAL NORTE», como están allá (sin los espacios de más). */
+export const ORIGENES_AVERIAS = ['Atlántico', 'Barranquilla', 'Tocancipá', 'Tibasosa', 'Yumbo', 'Bucaramanga', 'Itagüí'] as const;
+export const DESTINOS_AVERIAS = [
+  'Caucasia', 'Corozal', 'Cucuta', 'Curumani', 'Fonseca', 'Galapa', 'La Arenosa', 'Magangue', 'Monteria', 'Riohacha', 'San Andres',
+  'Santa Marta', 'Turbaco', 'Valledupar',
+] as const;
+export const CAUSAS_AVERIAS = [
+  'Faltantes', 'Producto fecha corta', 'Estibas en mal estado', 'Error de facturación', 'Averías', 'Microperforación', 'Novedad en cargue',
+] as const;
+
 /** Cantidades contadas en unidades: enteras y sin negativos. */
 const UNIDADES = { tipo: 'numero', entero: true, minimo: 0 } as const;
 const EN_UNIDADES = 'Indique todas las respuestas en unidades';
@@ -119,6 +129,35 @@ export const FORMULARIOS: readonly Formulario[] = [
           { id: 'destino', titulo: 'Destino de envío', corto: 'Destino', tipo: 'opcion', obligatoria: true, opciones: DESTINOS_CERTIFICADAS },
           { id: 'placa', titulo: 'Indique la placa del vehículo', corto: 'Placa', tipo: 'texto', obligatoria: true },
           { id: 'fecha', titulo: 'Indique la fecha de envío', corto: 'Fecha de envío', tipo: 'fecha', obligatoria: true },
+        ],
+      },
+    ],
+  },
+  {
+    // Copia del Forms «REGISTRO DE AVERIAS - REGIONAL NORTE» (las mismas preguntas, en el mismo orden). Lo llena el módulo
+    // Seguimiento averías (src/client/averias.ts). En el Forms ninguna es obligatoria; aquí sí el origen, el CD, la fecha y
+    // la causa, porque sin ellos la novedad no se puede ubicar en los gráficos.
+    id: 'averias',
+    titulo: 'REGISTRO DE AVERIAS - REGIONAL NORTE',
+    descripcion: 'Registro de todas las averías que se ocasionen en el proceso de atención de recepción de vehículos de T1',
+    secciones: [
+      {
+        titulo: 'Registro de averías',
+        preguntas: [
+          { id: 'origen', titulo: 'Seleccione el origen', corto: 'Origen', tipo: 'lista', obligatoria: true, opciones: ORIGENES_AVERIAS },
+          { id: 'destino', titulo: 'Seleccione el destino', corto: 'CD', tipo: 'lista', obligatoria: true, opciones: DESTINOS_AVERIAS },
+          { id: 'fecha', titulo: 'Fecha de recepción', corto: 'Fecha de recepción', tipo: 'fecha', obligatoria: true },
+          { id: 'placa', titulo: 'Placa de vehículo (Cabezote)', corto: 'Placa cabezote', tipo: 'texto' },
+          { id: 'trailer', titulo: 'Placa de trailer', corto: 'Placa tráiler', tipo: 'texto' },
+          { id: 'parales', titulo: '¿El tráiler posee parales logísticos?', corto: 'Parales logísticos', tipo: 'opcion', opciones: ['Si', 'No'] },
+          { id: 'transporte', titulo: 'Indicar el numero del transporte', corto: 'Transporte', tipo: 'texto' },
+          { id: 'sku', titulo: 'Escriba el código del SKU afectado', corto: 'SKU', tipo: 'texto' },
+          { id: 'vencimiento', titulo: 'Fecha de vencimiento del SKU afectado', corto: 'Vencimiento', tipo: 'fecha' },
+          { id: 'estibas_revisar', titulo: 'Indique la cantidad de estibas a revisar', corto: 'Estibas a revisar', ...UNIDADES },
+          { id: 'estibas_afectadas', titulo: 'Indique la cantidad de estibas afectadas', corto: 'Estibas afectadas', ...UNIDADES },
+          { id: 'unidades', titulo: 'Indique la cantidad de unidades afectadas', corto: 'Unidades afectadas', ...UNIDADES },
+          { id: 'causa', titulo: 'Causa de la novedad', corto: 'Causa', tipo: 'lista', obligatoria: true, opciones: CAUSAS_AVERIAS },
+          { id: 'descripcion', titulo: 'Descripción breve de la novedad', corto: 'Descripción', tipo: 'parrafo' },
         ],
       },
     ],
