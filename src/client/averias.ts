@@ -4,7 +4,7 @@
 // los SKU con más novedades y el detalle. Los cálculos: src/shared/averias.ts.
 // Misma familia visual que Estibas certificadas (t1.css, bajas.css, bloqueados.css y certificadas.css).
 import { porId } from './dom';
-import { SIN_CONEXION, crear, fecha, fechaLarga, formatoMomento, nombreMes, plural, porTexto } from './inventario-comun';
+import { SIN_CONEXION, crear, fecha, fechaLarga, nombreMes, plural, porTexto } from './inventario-comun';
 import { NOMBRE_MEDIDA, calcularAverias, filasDeAverias, opcionesAverias, valorMedida } from '../shared/averias';
 import type { FilaAveria, Grupo, MedidaAverias, OpcionesAverias, RegistroAveria, ResultadoAverias, Totales } from '../shared/averias';
 import { MESES, diaDeIso, fechaDeDia, isoDeDia } from '../shared/t1';
@@ -410,7 +410,7 @@ function pintarGraficos(r: ResultadoAverias) {
 const POR_PAGINA = 15;
 let paginaDetalle = 0;
 const buscar = porId<HTMLInputElement>('avBuscar');
-const textoBuscable = (f: FilaAveria) => `${f.cd} ${f.origen} ${f.causa} ${f.placa} ${f.trailer} ${f.transporte} ${f.sku} ${f.descripcion} ${f.usuario}`.toLocaleLowerCase('es');
+const textoBuscable = (f: FilaAveria) => `${f.cd} ${f.origen} ${f.causa} ${f.placa} ${f.trailer} ${f.transporte} ${f.sku} ${f.descripcion}`.toLocaleLowerCase('es');
 const cifraOVacio = (n: number | null) => (n === null ? '' : entero(n));
 function pintarDetalle() {
   const caja = porId('avDetalle');
@@ -426,12 +426,9 @@ function pintarDetalle() {
   const columnas: [string, boolean][] = [
     ['Recepción', false], ['CD', false], ['Origen', false], ['Causa', false], ['SKU', false], ['Vencimiento', false], ['Estibas a revisar', true],
     ['Estibas afectadas', true], ['Unidades afectadas', true], ['Placa cabezote', false], ['Placa tráiler', false], ['Parales', false],
-    ['Transporte', false], ['Descripción', false], ['Registró', false],
+    ['Transporte', false], ['Descripción', false],
   ];
   for (const [t, num] of columnas) cabeza.append(crear('th', num ? 'num' : undefined, t));
-  const thBorrar = crear('th', 'av-col-borrar');
-  thBorrar.append(crear('span', 'cc-oculto', 'Eliminar'));
-  cabeza.append(thBorrar);
   const cuerpo = tabla.createTBody();
   for (const f of lista.slice(paginaDetalle * POR_PAGINA, (paginaDetalle + 1) * POR_PAGINA)) {
     const tr = cuerpo.insertRow();
@@ -441,23 +438,11 @@ function pintarDetalle() {
     i.style.setProperty('--c', colorCausa(f.causa));
     marca.append(i, f.causa);
     causa.append(marca);
-    const registrado = new Date(f.creado);
-    const quien = crear('td', 'bj-doc', f.usuario || '—');
-    if (!Number.isNaN(registrado.getTime())) quien.title = `Registrado el ${formatoMomento.format(registrado)}`;
-    const borrar = crear('td', 'av-col-borrar');
-    const boton = crear('button', 'av-borrar');
-    boton.type = 'button';
-    boton.dataset.escribe = '';
-    boton.title = 'Eliminar esta novedad';
-    boton.setAttribute('aria-label', `Eliminar la novedad de ${f.cd} del ${fecha(f.dia)}`);
-    boton.append(icono('M4 7h16M9 7V4.5h6V7M6.5 7l1 13h9l1-13M10 11v5.5M14 11v5.5'));
-    boton.addEventListener('click', () => void eliminar(f, boton));
-    borrar.append(boton);
     tr.append(
       crear('td', 'bj-fecha', fecha(f.dia)), crear('td', undefined, f.cd), crear('td', undefined, f.origen), causa, crear('td', undefined, f.sku),
       crear('td', 'bj-fecha', f.vencimiento === null ? '' : fecha(f.vencimiento)), crear('td', 'num', cifraOVacio(f.revisar)),
       crear('td', 'num', cifraOVacio(f.afectadas)), crear('td', 'num', cifraOVacio(f.unidades)), crear('td', undefined, f.placa), crear('td', undefined, f.trailer),
-      crear('td', f.parales === 'No' ? 'av-no' : undefined, f.parales), crear('td', undefined, f.transporte), crear('td', 'av-desc', f.descripcion), quien, borrar,
+      crear('td', f.parales === 'No' ? 'av-no' : undefined, f.parales), crear('td', undefined, f.transporte), crear('td', 'av-desc', f.descripcion),
     );
   }
   const pie = crear('div', 'bj-paginas');
@@ -477,23 +462,6 @@ function pintarDetalle() {
   caja.replaceChildren(desliza, pie);
 }
 buscar.addEventListener('input', () => { paginaDetalle = 0; pintarDetalle(); });
-
-async function eliminar(f: FilaAveria, boton: HTMLButtonElement) {
-  if (!confirm(`¿Eliminar la novedad de ${f.cd} del ${fecha(f.dia)} (${f.causa}${f.sku ? `, SKU ${f.sku}` : ''})?`)) return;
-  boton.disabled = true;
-  try {
-    const r = await fetch(`/api/formularios/respuestas/${encodeURIComponent(f.id)}`, { method: 'DELETE' });
-    if (r.status === 401) { location.replace('/'); return; }
-    const cuerpo = await r.json().catch(() => ({}));
-    if (!r.ok) throw new Error(cuerpo.error || 'No se pudo eliminar. Reintenta en un momento.');
-    anuncio.textContent = 'Novedad eliminada.';
-    avance(`Se eliminó la novedad de ${f.cd} del ${fecha(f.dia)}.`, 'ok');
-    await cargar();
-  } catch (falla) {
-    boton.disabled = false;
-    avance(`No se eliminó la novedad: ${falla instanceof TypeError ? SIN_CONEXION : (falla as Error).message}`, 'error');
-  }
-}
 
 function pintarResumen(r: ResultadoAverias) {
   const t = r.tarjetas;
@@ -726,7 +694,7 @@ function cargar(): Promise<void> {
   return cargando;
 }
 
-// El aviso de lo que pasó al registrar o eliminar una novedad.
+// El aviso de lo que pasó al registrar una novedad.
 const progreso = porId('avProgreso');
 const progresoTexto = porId('avProgresoTexto');
 function avance(textoAviso: string, tipo: '' | 'ok' | 'error' = '') {
